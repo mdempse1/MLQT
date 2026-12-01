@@ -57,7 +57,7 @@ public sealed class ClassFacadeTools
                  "annotations hidden unless includeAnnotations=true - copy edit text with them shown), " +
                  "'interface' (how to use it: parameters, connectors, extends, inherited members included), " +
                  "'elements' (every declaration, with defaults, modifications and comments), 'behavior' " +
-                 "(equations and algorithms), 'connections' (its connect equations), 'documentation' (its Info " +
+                 "(equations and algorithms, and each base class's, nearest first), 'connections' (its connect equations), 'documentation' (its Info " +
                  "and revisions, and its base classes' Info, nearest first), 'layout' (component placements on the diagram) and 'resources' (the files it " +
                  "loads). Each class answers each view as the view's own tool would, an error included; an " +
                  "unknown class answers once, with the nearest ids. At most 20 classes. An answer is kept to about " +
@@ -120,29 +120,40 @@ public sealed class ClassFacadeTools
     }
 
     /// <summary>
-    /// <paramref name="classes"/> with each base's documentation given once: where an earlier class's
-    /// documentation view gave a base, a later one names it with <c>givenWith</c> and leaves its text out.
-    /// Classes asked for together usually share their interfaces, and five on one interface carried its
-    /// documentation five times, which the answer's size budget then spent on repeats.
+    /// <paramref name="classes"/> with each base's documentation and behavior given once: where an
+    /// earlier class's view gave a base, a later one names it with <c>givenWith</c> and leaves its text
+    /// out. Classes asked for together usually share their interfaces, and five on one interface carried
+    /// its documentation five times, which the answer's size budget then spent on repeats.
     /// </summary>
     internal static IReadOnlyList<ClassViews> EachBaseOnce(IReadOnlyList<ClassViews> classes)
     {
-        var given = new Dictionary<string, string>(StringComparer.Ordinal);
+        var givenDocumentation = new Dictionary<string, string>(StringComparer.Ordinal);
+        var givenBehavior = new Dictionary<string, string>(StringComparer.Ordinal);
         var answer = new List<ClassViews>(classes.Count);
         foreach (var views in classes)
         {
-            if (views.Documentation is not ClassDocumentationResult { Bases: { Count: > 0 } bases } doc)
+            var once = views;
+            if (views.Documentation is ClassDocumentationResult { Bases: { Count: > 0 } docBases } doc)
             {
-                answer.Add(views);
-                continue;
+                var bases = docBases.Select(b => givenDocumentation.TryGetValue(b.ClassId, out var first)
+                        ? new BaseDocumentation(b.ClassId, null, null, GivenWith: first)
+                        : b)
+                    .ToList();
+                foreach (var b in docBases)
+                    givenDocumentation.TryAdd(b.ClassId, views.ClassId);
+                once = once with { Documentation = doc with { Bases = bases } };
             }
-            var once = bases.Select(b => given.TryGetValue(b.ClassId, out var first)
-                    ? new BaseDocumentation(b.ClassId, null, null, GivenWith: first)
-                    : b)
-                .ToList();
-            foreach (var b in bases)
-                given.TryAdd(b.ClassId, views.ClassId);
-            answer.Add(views with { Documentation = doc with { Bases = once } });
+            if (views.Behavior is ClassBehaviorResult { BasesWithBehavior: { Count: > 0 } behaviorBases } behavior)
+            {
+                var bases = behaviorBases.Select(b => givenBehavior.TryGetValue(b.ClassId, out var first)
+                        ? new BaseBehavior(b.ClassId, null, null, null, GivenWith: first)
+                        : b)
+                    .ToList();
+                foreach (var b in behaviorBases)
+                    givenBehavior.TryAdd(b.ClassId, views.ClassId);
+                once = once with { Behavior = behavior with { BasesWithBehavior = bases } };
+            }
+            answer.Add(once);
         }
         return answer;
     }

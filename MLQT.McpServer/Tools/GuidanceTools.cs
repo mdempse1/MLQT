@@ -274,7 +274,11 @@ public sealed class GuidanceTools
               includeProtected=true.
             - 'behavior': the class's OWN equations, connect() statements and algorithm statements;
               connections inside a for/if/when equation carry 'within' naming their branches. Inherited
-              behaviour is NOT merged — basesWithBehavior points to the base classes that declare it.
+              behaviour is given too, not merged: basesWithBehavior holds each base class that declares
+              some, nearest first, with its own equations, connections and statements under its class id -
+              edit an equation in the class that declares it. A base whose library is not loaded is named
+              under unloadedBases; a long chain is cut at a size cap and the rest named under moreBases.
+              In a call for several classes a base is given once, and later classes name it with givenWith.
             - 'connections': its connect equations, nested ones included.
             - 'documentation': the description plus the Documentation(info/revisions) prose;
               documentationFormat 'text' strips HTML, 'html' returns it raw. It also gives each base

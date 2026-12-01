@@ -6,6 +6,7 @@ namespace MLQT.McpServer.Services;
 /// <summary>The generated contracts behind <see cref="McpServerJson"/>: every result and argument record
 /// in <c>Dtos/</c>, which <c>ObfuscationReadinessTests</c> holds this list to.</summary>
 [JsonSerializable(typeof(AnalyzeDependenciesResult))]
+[JsonSerializable(typeof(BaseBehavior))]
 [JsonSerializable(typeof(BehaviorLineView))]
 [JsonSerializable(typeof(CandidateItem))]
 [JsonSerializable(typeof(ChangeImpactResult))]

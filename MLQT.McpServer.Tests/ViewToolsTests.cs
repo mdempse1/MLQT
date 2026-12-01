@@ -406,7 +406,7 @@ public class ViewToolsTests
     }
 
     [Fact]
-    public void Behavior_OwnOnly_PlusBasesPointer()
+    public void Behavior_OwnNotMerged_BasesGivenUnderTheirIds()
     {
         const string pkg = """
             within;
@@ -430,7 +430,9 @@ public class ViewToolsTests
         var res = ToolAssert.Ok<ClassBehaviorResult>(view.GetClassBehavior("B.Der"));
         Assert.Contains(res.Equations, e => e.Text == "d = 2*time");
         Assert.DoesNotContain(res.Equations, e => e.Text.Contains("e = 1")); // inherited behavior NOT merged
-        Assert.Contains("B.Base", res.BasesWithBehavior);                    // pointer to the base instead
+        var b = Assert.Single(res.BasesWithBehavior);                       // given under the base instead
+        Assert.Equal("B.Base", b.ClassId);
+        Assert.Equal(["e = 1"], b.Equations!.Select(e => e.Text));
     }
 
     [Fact]

@@ -186,18 +186,36 @@ public sealed record ConnectionsResult(
     IReadOnlyList<ConnectionView> Connections,
     IReadOnlyList<string> BasesWithConnections);
 
-/// <summary>The behavior a class declares itself, plus base classes that declare behavior (not merged —
-/// query those base classes to see theirs). Members are merged in the interface views, but behavior is
-/// left in its declaring class.</summary>
 /// <summary>An equation or statement plus any // or /* */ comments written immediately before it.</summary>
 public sealed record BehaviorLineView(string Text, IReadOnlyList<string> LeadingComments);
 
+/// <summary>
+/// The behavior a class declares itself, and under <see cref="BasesWithBehavior"/> the behavior of each
+/// base class that declares some, nearest base first, each under its own class id - so one call gives
+/// everything the class does, as the documentation view gives everything written about it. A base's
+/// behavior stays labelled with that base rather than merged into the class's own lists, since where an
+/// equation is written is what an edit needs. A long chain is cut at a size cap and the rest named under
+/// <see cref="MoreBases"/>; a base written in an extends clause that does not resolve is named under
+/// <see cref="UnloadedBases"/>, since without it the chain read as complete.
+/// </summary>
 public sealed record ClassBehaviorResult(
     string ClassId,
     IReadOnlyList<BehaviorLineView> Equations,
     IReadOnlyList<ConnectionView> Connections,
     IReadOnlyList<BehaviorLineView> Statements,
-    IReadOnlyList<string> BasesWithBehavior);
+    IReadOnlyList<BaseBehavior> BasesWithBehavior,
+    IReadOnlyList<string>? MoreBases = null,
+    IReadOnlyList<string>? UnloadedBases = null);
+
+/// <summary>One base class's own behavior in a class's behavior view; a kind it has none of is left out.
+/// In a call for several classes a base is given once: where an earlier class's view already gave it,
+/// <see cref="GivenWith"/> names that class and the lists are left out.</summary>
+public sealed record BaseBehavior(
+    string ClassId,
+    IReadOnlyList<BehaviorLineView>? Equations,
+    IReadOnlyList<ConnectionView>? Connections,
+    IReadOnlyList<BehaviorLineView>? Statements,
+    string? GivenWith = null);
 
 /// <summary>Result of mlqt_check's references check: <c>Id</c> is the class or library checked,
 /// <c>Checked</c> the references looked at across <c>ClassesChecked</c> classes, and <c>Unresolved</c> one page

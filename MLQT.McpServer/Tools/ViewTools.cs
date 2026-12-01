@@ -354,44 +354,59 @@ public sealed class ViewTools
             return error!;
 
         var behavior = BehaviorExtractor.ExtractFromCode(node!.Definition.ModelicaCode ?? string.Empty);
-        var connections = behavior.Connections.Select(ConnectionView.Of).ToList();
-        BehaviorLineView ToLine(ModelicaParser.DataTypes.BehaviorLine l) => new(l.Text, l.LeadingComments);
+        var (bases, more, unloaded) = BaseBehaviors(node);
         return new ClassBehaviorResult(
             classId,
             behavior.Equations.Select(ToLine).ToList(),
-            connections,
+            behavior.Connections.Select(ConnectionView.Of).ToList(),
             behavior.Statements.Select(ToLine).ToList(),
-            CollectBasesWithBehavior(classId));
+            bases,
+            more.Count > 0 ? more : null,
+            unloaded.Count > 0 ? unloaded : null);
     }
 
-    // Ancestors (via extends) whose own bodies declare equations, connections or statements.
-    private List<string> CollectBasesWithBehavior(string classId)
+    private static BehaviorLineView ToLine(ModelicaParser.DataTypes.BehaviorLine l) => new(l.Text, l.LeadingComments);
+
+    /// <summary>
+    /// The most characters of base behavior one behavior view holds, as
+    /// <see cref="MaxBaseDocumentationCharacters"/> is for documentation: the nearest base with behavior
+    /// is given whole whatever its size, and the bases past the cap are named, to read on their own.
+    /// </summary>
+    internal const int MaxBaseBehaviorCharacters = 12_000;
+
+    /// <summary>
+    /// The behavior of each base of <paramref name="node"/> that declares some, nearest first. Each
+    /// base's own behavior only: a base reached through several paths is given once, and its own bases
+    /// follow it in the chain rather than being nested inside it, so nothing is given twice.
+    /// </summary>
+    private (List<BaseBehavior> Bases, List<string> More, List<string> Unloaded) BaseBehaviors(ModelNode node)
     {
-        var result = new List<string>();
-        var visited = new HashSet<string>(StringComparer.Ordinal) { classId };
-
-        void Walk(string id, int depth)
+        var (chain, unloaded) = BasesNearestFirst(_libraries.CombinedGraph, node);
+        var bases = new List<BaseBehavior>();
+        var more = new List<string>();
+        var used = 0;
+        foreach (var baseNode in chain)
         {
-            if (depth > 32)
-                return;
-            var tree = _libraries.GetModelById(id)?.Definition.EnsureParsed();
-            if (tree is null)
-                return;
-            var iface = ClassInterfaceExtractor.Extract(tree);
-            var imports = iface.Elements.Where(e => e.Kind == ClassElementKind.Import).Select(e => e.Name).ToList();
-            foreach (var ext in iface.Elements.Where(e => e.Kind == ClassElementKind.Extends))
+            var behavior = BehaviorExtractor.ExtractFromCode(baseNode.Definition.ModelicaCode ?? string.Empty);
+            if (!behavior.HasAny)
+                continue;
+            var size = behavior.Equations.Sum(SizeOf) + behavior.Statements.Sum(SizeOf)
+                       + behavior.Connections.Sum(c => c.PortA.Length + c.PortB.Length);
+            if (more.Count > 0 || (bases.Count > 0 && used + size > MaxBaseBehaviorCharacters))
             {
-                var baseNode = TypeResolver.Resolve(_libraries.CombinedGraph, id, ext.Type, imports);
-                if (baseNode is null || !visited.Add(baseNode.Id))
-                    continue;
-                if (BehaviorExtractor.ExtractFromCode(baseNode.Definition.ModelicaCode ?? string.Empty).HasAny)
-                    result.Add(baseNode.Id);
-                Walk(baseNode.Id, depth + 1);
+                more.Add(baseNode.Id);
+                continue;
             }
+            bases.Add(new BaseBehavior(
+                baseNode.Id,
+                behavior.Equations.Count > 0 ? behavior.Equations.Select(ToLine).ToList() : null,
+                behavior.Connections.Count > 0 ? behavior.Connections.Select(ConnectionView.Of).ToList() : null,
+                behavior.Statements.Count > 0 ? behavior.Statements.Select(ToLine).ToList() : null));
+            used += size;
         }
+        return (bases, more, unloaded);
 
-        Walk(classId, 0);
-        return result;
+        static int SizeOf(ModelicaParser.DataTypes.BehaviorLine l) => l.Text.Length + l.LeadingComments.Sum(c => c.Length);
     }
 
     /// <summary>The id of a references check given no target, which covers every library loaded.</summary>
