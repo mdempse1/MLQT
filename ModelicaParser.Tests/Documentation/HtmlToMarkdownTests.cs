@@ -79,17 +79,26 @@ public class HtmlToMarkdownTests
 
     // ---- what is and is not a tag -------------------------------------------------------------------
 
+    // Text, and where it would read as a tag to a Markdown reader its "<" is escaped.
     [Theory]
-    [InlineData("x<y and z>w", "x<y and z>w")]
+    [InlineData("x<y and z>w", "x\\<y and z>w")]
     [InlineData("a < b", "a < b")]
     [InlineData("<1>", "<1>")]
-    [InlineData("<starttime nout=2>", "<starttime nout=2>")]
-    [InlineData("a <b", "a <b")]
-    [InlineData("<pre\">x", "<pre\">x")]
-    [InlineData("<a href=\"x>y", "<a href=\"x>y")]
-    [InlineData("<", "<")]
+    [InlineData("<starttime nout=2>", "\\<starttime nout=2>")]
+    [InlineData("a <b", "a \\<b")]
+    [InlineData("<pre\">x", "\\<pre\">x")]
+    [InlineData("<a href=\"x>y", "\\<a href=\"x>y")]
+    [InlineData("<", "\\<")]   // at the end of a text, whatever comes next may be a letter
     public void TextThatIsNotATag_IsText(string html, string expected) =>
         Assert.Equal(expected, Md(html));
+
+    [Fact]
+    public void ProseAboutATag_KeepsItAsText()
+    {
+        Assert.Equal("Wrap it in \\<html> and \\</html>, or \\<!-- a comment -->; a < b",
+            Md("Wrap it in &lt;html&gt; and &lt;/html&gt;, or &lt;!-- a comment --&gt;; a &lt; b"));
+        Assert.Equal("`<html>`", Md("<code>&lt;html&gt;</code>"));
+    }
 
     [Fact]
     public void Attributes_ReadInEveryForm()
@@ -164,6 +173,33 @@ public class HtmlToMarkdownTests
     }
 
     [Fact]
+    public void Code_KeepsItsOuterSpacesOutside_AndAWhitespaceOnlySpanIsASpace()
+    {
+        Assert.Equal("uses `noEvent` around", Md("uses<code> noEvent </code>around"));
+        Assert.Equal("**elseif** *expression*", Md("<b>elseif</b><tt>&nbsp;</tt><i>expression</i>"));
+        Assert.Equal("ab", Md("a<code></code>b"));
+    }
+
+    [Fact]
+    public void MarkupCharactersInProse_AreEscaped_ButAnUnderscoreInsideAWordIsNot()
+    {
+        Assert.Equal("cv\\*m\\*der(T) with m_flow, \\_start\\_ and \\`x\\`", Md("cv*m*der(T) with m_flow, _start_ and `x`"));
+        Assert.Equal("a\n\\| b \\| c", Md("a<br>| b | c"));
+    }
+
+    [Fact]
+    public void APipeInACell_IsEscapedOnce_WhetherProseOrCode()
+    {
+        Assert.Equal("| a | b |\n| --- | --- |\n| x \\| y | `p\\|q` |", Md("<table><tr><td>a<td>b<tr><td>x | y<td><code>p|q</code></table>"));
+    }
+
+    [Fact]
+    public void ALinkWithASpaceForItsLabel_KeepsTheSpace()
+    {
+        Assert.Equal("A **u** first", Md("A<b><a href=\"u\"> </a></b>first"));
+    }
+
+    [Fact]
     public void Code_WithBackticks_IsFencedLongerThanThem()
     {
         Assert.Equal("``a`b``", Md("<code>a`b</code>"));
@@ -173,7 +209,9 @@ public class HtmlToMarkdownTests
     [Fact]
     public void SubAndSup_StayAsHtml()
     {
-        Assert.Equal("x<sub>i</sub> m<sup>2</sup>", Md("x<sub> i </sub> m<sup>2</sup><sup> </sup>"));
+        // A space inside the tag's edge is a space beside it, as a browser shows it.
+        Assert.Equal("x<sub>i</sub> m <sup>2</sup>", Md("x<sub>i</sub> m<sup> 2</sup><sup></sup>"));
+        Assert.Equal("G <sub>dif</sub> a", Md("G<sub> dif </sub>a<sup> </sup>"));
     }
 
     [Fact]
@@ -327,6 +365,33 @@ public class HtmlToMarkdownTests
     {
         Assert.Equal("a\n\\- b\n\\# c\n1\\. d\n12\\) e\n\\> f\n\\* g\n-x\n**bold**\n#x\n1.5 h\n7",
             Md("a<br>- b<br># c<br>1. d<br>12) e<br>&gt; f<br>* g<br>-x<br><b>bold</b><br>#x<br>1.5 h<br>7"));
+    }
+
+    [Fact]
+    public void ALineThatIsARule_IsEscaped_SoTheLineAboveIsNoHeading()
+    {
+        // A star or underscore is escaped wherever it is, so those lines need nothing more.
+        Assert.Equal("a\n\\---\nb\n\\===\nc\n\\- - -\n\\*\\*\\*\n\\_\n--x", Md("a<br>---<br>b<br>===<br>c<br>- - -<br>***<br>_<br>--x"));
+    }
+
+    [Fact]
+    public void ARuleInAListItem_HasABlankLineBeforeIt()
+    {
+        Assert.Equal("- text\n\n  ---\n  more", Md("<ul><li>text<hr>more</ul>"));
+    }
+
+    [Fact]
+    public void AOneCellFrameRoundACodeBlockOrTable_IsReadAsWhatItFrames()
+    {
+        Assert.Equal("```\ny = k*u\n```", Md("<table border=\"1\"><tr><td><pre>y = k*u</pre></td></tr></table>"));
+        Assert.Equal("| a | b |\n| --- | --- |", Md("<table><tr><td><table><tr><td>a<td>b</table></td></tr></table>"));
+    }
+
+    [Fact]
+    public void AStrayClosingTagInACell_DoesNotCloseTheTable()
+    {
+        Assert.Equal("- item\n\n  | a | b |\n  | --- | --- |\n  | c | d |",
+            Md("<ul><li>item<table><tr><td>a</li><td>b</div><tr><td>c<td>d</table></ul>"));
     }
 
     [Fact]
@@ -538,19 +603,6 @@ public class HtmlToMarkdownTests
             HtmlToMarkdown.FromDocumentationString("<html><a href=\\\"modelica://Modelica.Blocks.Continuous.PID\\\">PID</a></html>"));
         Assert.Equal(string.Empty, HtmlToMarkdown.FromDocumentationString(null));
     }
-
-    [Theory]
-    [InlineData("plain", "plain")]
-    [InlineData("a\\\"b", "a\"b")]
-    [InlineData("a\\'b", "a'b")]
-    [InlineData("a\\?b", "a?b")]
-    [InlineData("a\\\\b", "a\\b")]
-    [InlineData("\\a\\b\\f\\n\\r\\t\\v", "\a\b\f\n\r\t\v")]
-    [InlineData("C:\\x", "C:\\x")]
-    [InlineData("end\\", "end\\")]
-    [InlineData("\\\\\"", "\\\"")]
-    public void UnescapeModelicaString(string written, string expected) =>
-        Assert.Equal(expected, HtmlToMarkdown.UnescapeModelicaString(written));
 
     // ---- a whole MSL-shaped document ----------------------------------------------------------------
 

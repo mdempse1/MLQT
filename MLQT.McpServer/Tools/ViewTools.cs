@@ -220,28 +220,29 @@ public sealed class ViewTools
     // How one Documentation string is given in `format`: as written, stripped to its words, or as
     // Markdown with each modelica:// resource that is there on disk given as its file - a class link
     // keeps its scheme, which is what says it is a class id.
+    // Every format gives the string's value: the escapes Modelica source writes (href=\"...\") are read
+    // first, as the source text the extractor returns still holds them.
     private Func<string?, ModelNode, string?> Converter(string format)
     {
         if (format == DocumentationFormats.Html)
-            return (html, _) => html;
+            return (written, _) => written is null ? null : ModelicaStringEscapes.Unescape(written);
         if (format == DocumentationFormats.Text)
-            return (html, _) => html is null ? null : TextExtractor.StripHtml(html);
+            return (written, _) => written is null ? null : TextExtractor.StripHtml(ModelicaStringEscapes.Unescape(written));
 
         List<LibraryInfo>? libraries = null;
-        return (html, owner) =>
+        return (written, owner) =>
         {
-            if (html is null)
+            if (written is null)
                 return null;
             var file = owner.ContainingFileId is { } fileId
                 ? _libraries.CombinedGraph.GetNode<FileNode>(fileId)?.FilePath
                 : null;
-            return HtmlToMarkdown.FromDocumentationString(html, target =>
+            return HtmlToMarkdown.FromDocumentationString(written, target =>
             {
                 if (!target.StartsWith("modelica://", StringComparison.OrdinalIgnoreCase))
                     return null;
                 libraries ??= _libraries.GetLibraryInfos();
-                var path = GraphBuilder.ResolveModelicaUri(target, libraries, file);
-                return path is not null && File.Exists(path) ? path : null;
+                return GraphBuilder.ResolveModelicaLinkTarget(target, libraries, file);
             });
         };
     }
@@ -284,9 +285,12 @@ public sealed class ViewTools
                 continue;
             }
             // The nearest base is given whole whatever its size, cut only where it alone is over the cap.
+            // In Markdown the note is a paragraph of its own: on the line a cut code block is closed with, it
+            // would stop that line closing it, and the rest of the answer would read as code.
             if (size > MaxBaseDocumentationCharacters)
                 info = CutAt(info, Math.Max(0, MaxBaseDocumentationCharacters - (description?.Length ?? 0)), format) +
-                       $" ... (cut at {MaxBaseDocumentationCharacters} characters; ask for {baseNode.Id}'s documentation view)";
+                       (format == DocumentationFormats.Markdown ? "\n\n" : " ") +
+                       $"... (cut at {MaxBaseDocumentationCharacters} characters; ask for {baseNode.Id}'s documentation view)";
             bases.Add(new BaseDocumentation(baseNode.Id, description, info));
             used += size;
         }

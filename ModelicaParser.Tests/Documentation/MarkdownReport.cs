@@ -2,11 +2,17 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Markdig;
+using ModelicaGraph.DataTypes;
 
 namespace ModelicaParser.Tests.Documentation;
 
 /// <summary>One documentation string converted, with what the structure check found.</summary>
-internal sealed record ConvertedString(DocumentationString Source, string Markdown, List<string> Differences)
+/// <param name="Markdown">The conversion the checks and the sizes are of, its <c>modelica://</c> links as
+/// written.</param>
+/// <param name="Differences">What the structure check found.</param>
+/// <param name="Shown">What the report shows, when it differs: the conversion an agent is given, each
+/// resource on disk as its file.</param>
+internal sealed record ConvertedString(DocumentationString Source, string Markdown, List<string> Differences, string? Shown = null)
 {
     public bool KeptHtmlTable => Markdown.Contains("<table>", StringComparison.Ordinal);
 }
@@ -29,7 +35,8 @@ internal static partial class MarkdownReport
     [GeneratedRegex("""(src|href)\s*=\s*(["'])(.*?)\2""", RegexOptions.IgnoreCase)]
     private static partial Regex Target();
 
-    public static void Write(string path, IReadOnlyList<ConvertedString> all, IReadOnlyList<string> roots, int sample)
+    public static void Write(string path, IReadOnlyList<ConvertedString> all, IReadOnlyList<string> roots,
+        List<LibraryInfo> libraries, int sample)
     {
         var html = new StringBuilder();
         html.Append("""
@@ -76,7 +83,7 @@ internal static partial class MarkdownReport
             var mine = all.Where(c => c.Source.Library == root).ToList();
             html.Append($"<h2 id=\"{Anchor(root)}\">{Encode(root)}</h2>\n");
             foreach (var (converted, why) in Sample(mine, sample))
-                Row(html, converted, why, root, roots);
+                Row(html, converted, why, root, libraries);
         }
 
         html.Append("</body></html>\n");
@@ -107,9 +114,10 @@ internal static partial class MarkdownReport
         return chosen.Select(kv => (kv.Key, string.Join(", ", kv.Value))).ToList();
     }
 
-    private static void Row(StringBuilder html, ConvertedString converted, string why, string root, IReadOnlyList<string> roots)
+    private static void Row(StringBuilder html, ConvertedString converted, string why, string root, List<LibraryInfo> libraries)
     {
         var source = converted.Source;
+        var shown = converted.Shown ?? converted.Markdown;
         var flagged = converted.Differences.Count > 0;
         var where = Path.GetRelativePath(root, source.File) + ":" + source.Line + " " + source.Kind;
         html.Append($"<details{(flagged ? " open" : "")}><summary>{Encode(where)}" +
@@ -119,11 +127,11 @@ internal static partial class MarkdownReport
         html.Append("</summary><div class=\"grid\">");
 
         html.Append("<div><div class=\"label\">Original HTML</div>");
-        html.Append(Frame(WithFiles(source.Html, roots)));
-        html.Append("</div><div><div class=\"label\">Markdown</div><pre class=\"md\">");
-        html.Append(Encode(converted.Markdown));
+        html.Append(Frame(WithFiles(source.Html, libraries, source.File)));
+        html.Append("</div><div><div class=\"label\">Markdown, as an agent is given it</div><pre class=\"md\">");
+        html.Append(Encode(shown));
         html.Append("</pre></div><div><div class=\"label\">Markdown, drawn</div>");
-        html.Append(Frame(WithFiles(Markdown.ToHtml(DocumentStructure.ForMarkdig(converted.Markdown), DocumentStructure.Pipeline), roots)));
+        html.Append(Frame(WithFiles(Markdown.ToHtml(DocumentStructure.ForMarkdig(shown), DocumentStructure.Pipeline), libraries, source.File)));
         html.Append("</div></div></details>\n");
     }
 
@@ -136,11 +144,11 @@ internal static partial class MarkdownReport
         "\"></iframe>";
 
     // Images and links shown from disk: a modelica:// resource or an absolute path becomes a file URL.
-    private static string WithFiles(string html, IReadOnlyList<string> roots) =>
+    private static string WithFiles(string html, List<LibraryInfo> libraries, string referencingFile) =>
         Target().Replace(html, m =>
         {
             var target = WebUtility.HtmlDecode(m.Groups[3].Value);
-            var file = DocumentationCorpus.ResolveResource(target, roots) ??
+            var file = DocumentationCorpus.ResolveResource(target, libraries, referencingFile) ??
                        (Path.IsPathRooted(target) && File.Exists(target) ? target : null);
             return file is null ? m.Value : $"{m.Groups[1].Value}=\"{Encode(new Uri(file).AbsoluteUri)}\"";
         });

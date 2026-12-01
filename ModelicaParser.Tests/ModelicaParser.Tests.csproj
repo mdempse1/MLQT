@@ -33,6 +33,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ModelicaParser\ModelicaParser.csproj" />
+    <!-- For GraphBuilder.ResolveModelicaUri alone: the documentation corpus test resolves modelica://
+         resources the way the MCP server does, rather than with a copy of it. -->
+    <ProjectReference Include="..\ModelicaGraph\ModelicaGraph.csproj" />
   </ItemGroup>
 
 

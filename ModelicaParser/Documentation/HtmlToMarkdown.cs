@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using ModelicaParser.Helpers;
 
 namespace ModelicaParser.Documentation;
 
@@ -8,17 +9,21 @@ namespace ModelicaParser.Documentation;
 /// for a reader that is an agent rather than a browser: paragraphs, headings, lists, tables, links,
 /// images and code blocks are kept, the presentation (fonts, colours, cell padding) is not.
 ///
-/// <para>Written for what libraries actually contain, measured over the Modelica Standard Library's
-/// 5,111 documentation strings: unclosed <c>&lt;p&gt;</c>, <c>&lt;li&gt;</c> and <c>&lt;td&gt;</c>,
-/// capitalised tags, <c>&lt;font&gt;</c>, tables used for layout, and <c>&lt;pre&gt;</c> inside
-/// <c>&lt;blockquote&gt;</c>. So it reads a tag stream into a forgiving tree - an open paragraph, item or
-/// cell is closed by the next one, an unmatched closing tag is ignored - and never fails on its input.</para>
+/// <para>Written for what libraries actually contain, measured over 46,530 documentation strings from ten
+/// libraries, the Modelica Standard Library's 5,156 among them: unclosed <c>&lt;p&gt;</c>, <c>&lt;li&gt;</c>
+/// and <c>&lt;td&gt;</c>, capitalised tags, <c>&lt;font&gt;</c>, tables used for layout, paragraphs
+/// between list items, and <c>&lt;pre&gt;</c> inside <c>&lt;blockquote&gt;</c>. So it reads a tag stream
+/// into a forgiving tree - an open paragraph, item or cell is closed by the next one, an unmatched closing
+/// tag is ignored and none reaches out of a table - and never fails on its input.</para>
 ///
 /// <para>A <c>modelica://</c> link is kept as written, scheme included: the scheme is what tells a reader
 /// the target is a class id (or, with a path after the library, a resource). A table that a pipe table
 /// cannot hold - a spanned cell, a nested table, a code block in a cell - is kept as HTML, reduced to its
-/// structure and with each cell's content converted. Text is not escaped beyond what keeps the structure
-/// (a <c>|</c> in a table cell): the reader is a model, not a renderer, and <c>m_flow</c> stays as written.</para>
+/// structure and HTML throughout, since a Markdown reader reads nothing inside an HTML block as Markdown.
+/// Text is escaped only where a Markdown reader would otherwise read it as markup: <c>*</c>, <c>`</c> and
+/// <c>|</c>, an <c>_</c> at a word's edge, a <c>&lt;</c> that would start a tag, and a line that would start
+/// a list, heading, quote or rule. <c>m_flow</c> stays as written, since an underscore inside a word opens
+/// nothing.</para>
 /// </summary>
 public static class HtmlToMarkdown
 {
@@ -31,7 +36,7 @@ public static class HtmlToMarkdown
     /// <param name="rewriteTarget">Called with each link and image target; a non-null answer replaces it.
     /// The MCP server resolves a <c>modelica://</c> resource to a file this way.</param>
     public static string FromDocumentationString(string? value, Func<string, string?>? rewriteTarget = null) =>
-        Convert(UnescapeModelicaString(value ?? string.Empty), rewriteTarget);
+        Convert(ModelicaStringEscapes.Unescape(value ?? string.Empty), rewriteTarget);
 
     /// <summary>Converts HTML that is already plain text (no Modelica string escapes) to Markdown.</summary>
     /// <param name="html">The HTML; a fragment or a whole <c>&lt;html&gt;</c> document.</param>
@@ -43,51 +48,6 @@ public static class HtmlToMarkdown
 
         var root = HtmlTree.Parse(html.Replace("\r\n", "\n").Replace('\r', '\n'));
         return new Renderer(rewriteTarget).RenderDocument(root);
-    }
-
-    /// <summary>Reads Modelica's string escapes (MLS 2.4.6); an unknown escape is kept as written.</summary>
-    internal static string UnescapeModelicaString(string value)
-    {
-        if (value.IndexOf('\\') < 0)
-            return value;
-
-        var result = new StringBuilder(value.Length);
-        for (var i = 0; i < value.Length; i++)
-        {
-            var c = value[i];
-            if (c != '\\' || i + 1 >= value.Length)
-            {
-                result.Append(c);
-                continue;
-            }
-
-            var next = value[i + 1];
-            char? decoded = next switch
-            {
-                '"' => '"',
-                '\'' => '\'',
-                '?' => '?',
-                '\\' => '\\',
-                'a' => '\a',
-                'b' => '\b',
-                'f' => '\f',
-                'n' => '\n',
-                'r' => '\r',
-                't' => '\t',
-                'v' => '\v',
-                _ => null,
-            };
-            if (decoded is null)
-            {
-                result.Append(c);
-                continue;
-            }
-
-            result.Append(decoded.Value);
-            i++;
-        }
-
-        return result.ToString();
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -275,7 +235,8 @@ public static class HtmlToMarkdown
         }
 
         // A closing tag closes the nearest open element of its name and everything opened inside it; one
-        // with nothing open to close is ignored. A table's end never reaches past the table it is in.
+        // with nothing open to close is ignored. Only </table> reaches out of a table: a stray </li> or
+        // </div> in a cell, closing what was opened before the table, took the table and every row after it.
         private static void Close(List<Element> stack, string name)
         {
             for (var k = stack.Count - 1; k > 0; k--)
@@ -286,7 +247,7 @@ public static class HtmlToMarkdown
                     return;
                 }
 
-                if (stack[k].Name == "table" && name is "tr" or "td" or "th")
+                if (stack[k].Name == "table")
                     return;
             }
         }
@@ -402,7 +363,7 @@ public static class HtmlToMarkdown
     {
         // Stands for a line break while inline text is built, so whitespace collapsing cannot eat it;
         // a paragraph turns it into a newline, a table cell into <br>.
-        private const char LineBreak = '';
+        private const char LineBreak = '\uE000';
 
         private static readonly HashSet<string> BlockTags = new(StringComparer.Ordinal)
         {
@@ -518,14 +479,15 @@ public static class HtmlToMarkdown
         }
 
         // An item's blocks one to a line, keeping the list tight - except round a table, which a reader
-        // takes for a table only after a blank line ("- If x:\n  | a | b |" read as one paragraph).
+        // takes for a table only after a blank line ("- If x:\n  | a | b |" read as one paragraph), and
+        // before a rule, which right under a line of text makes that line a heading.
         private static string JoinTight(List<string> blocks)
         {
             var joined = new StringBuilder();
             for (var i = 0; i < blocks.Count; i++)
             {
                 if (i > 0)
-                    joined.Append(IsTable(blocks[i]) || IsTable(blocks[i - 1]) ? "\n\n" : "\n");
+                    joined.Append(IsTable(blocks[i]) || IsTable(blocks[i - 1]) || blocks[i] == "---" ? "\n\n" : "\n");
                 joined.Append(blocks[i]);
             }
 
@@ -606,7 +568,7 @@ public static class HtmlToMarkdown
                 switch (child)
                 {
                     case TextNode t:
-                        into.Append(WebUtility.HtmlDecode(t.Text).Replace(' ', ' '));
+                        into.Append(WebUtility.HtmlDecode(t.Text).Replace('\u00A0', ' '));
                         break;
                     case Element { Name: "br" }:
                         into.Append('\n');
@@ -624,7 +586,8 @@ public static class HtmlToMarkdown
         {
             var output = new List<string>();
             var rows = new List<List<Element>>();
-            var complex = false;
+            var spannedOrStray = false;   // no pipe table, nor a frame of one cell, can hold it
+            var blockInCell = false;      // a pipe table cannot hold it; a frame of one cell can
 
             foreach (var child in table.Children)
             {
@@ -641,13 +604,13 @@ public static class HtmlToMarkdown
                         {
                             if (cellNode is Element { Name: "td" or "th" } cell)
                             {
-                                complex |= Span(cell.Attribute("colspan")) > 1 || Span(cell.Attribute("rowspan")) > 1 ||
-                                           Contains(cell, "table", "pre");
+                                spannedOrStray |= Span(cell.Attribute("colspan")) > 1 || Span(cell.Attribute("rowspan")) > 1;
+                                blockInCell |= Contains(cell, "table", "pre");
                                 cells.Add(cell);
                             }
                             else if (!IsBlank(cellNode))
                             {
-                                complex = true;
+                                spannedOrStray = true;
                             }
                         }
 
@@ -656,7 +619,7 @@ public static class HtmlToMarkdown
                     default:
                         // Content between rows has nowhere to go in a pipe table.
                         if (!IsBlank(child) && child is not Element { Name: "col" })
-                            complex = true;
+                            spannedOrStray = true;
                         break;
                 }
             }
@@ -668,12 +631,15 @@ public static class HtmlToMarkdown
                 return output;
             }
 
-            // A table of one cell is layout - a frame round an image or an equation - not data.
-            if (rows.Count == 1 && rows[0].Count == 1 && !complex)
+            // A table of one cell is layout - a frame round an image, an equation or a code block - not
+            // data, and is read as what it frames.
+            if (rows.Count == 1 && rows[0].Count == 1 && !spannedOrStray)
             {
                 output.AddRange(Blocks(rows[0][0].Children));
                 return output;
             }
+
+            var complex = spannedOrStray || blockInCell;
 
             // The caption goes inside the HTML table, as it was written.
             if (complex)
@@ -683,7 +649,8 @@ public static class HtmlToMarkdown
             var lines = new List<string>();
             for (var r = 0; r < rows.Count; r++)
             {
-                var texts = rows[r].Select(c => CellText(c).Replace("|", "\\|")).ToList();
+                // Prose has its "|" escaped already; a code span's, a link target's and the like are not.
+                var texts = rows[r].Select(c => UnescapedPipe.Replace(CellText(c), "\\|")).ToList();
                 while (texts.Count < width)
                     texts.Add(string.Empty);
                 lines.Add("| " + string.Join(" | ", texts) + " |");
@@ -718,7 +685,7 @@ public static class HtmlToMarkdown
         {
             if (node is TextNode text)
             {
-                var decoded = WebUtility.HtmlDecode(text.Text).Replace(' ', ' ');
+                var decoded = WebUtility.HtmlDecode(text.Text).Replace('\u00A0', ' ');
                 // A blank line would end the HTML block; a <pre>'s lines are kept as <br>.
                 into.Append(inPre ? EncodeText(decoded).Replace("\n", "<br>") : EncodeText(CollapseWhitespace(decoded)));
                 return;
@@ -835,6 +802,8 @@ public static class HtmlToMarkdown
             }
         }
 
+        private static readonly System.Text.RegularExpressions.Regex UnescapedPipe = new(@"(?<!\\)\|");
+
         private static int Span(string? value) => int.TryParse(value, out var n) && n > 1 ? n : 1;
 
         private static bool Contains(Element element, params string[] names) =>
@@ -858,7 +827,7 @@ public static class HtmlToMarkdown
         {
             if (node is TextNode text)
             {
-                into.Append(CollapseWhitespace(WebUtility.HtmlDecode(text.Text)));
+                into.Append(EscapeInline(CollapseWhitespace(WebUtility.HtmlDecode(text.Text))));
                 return;
             }
 
@@ -884,9 +853,20 @@ public static class HtmlToMarkdown
                     into.Append(CodeHoldingLinks(element, context) ?? CodeSpan(element));
                     return;
                 case "sub" or "sup":
-                    var inner = Children(element, context).Trim();
-                    if (inner.Length > 0)
-                        into.Append('<').Append(element.Name).Append('>').Append(inner).Append("</").Append(element.Name).Append('>');
+                    // Its outer spaces outside it: "G<sub> dif</sub>" is two words.
+                    var inner = Children(element, context);
+                    var core = inner.Trim();
+                    if (core.Length == 0)
+                    {
+                        into.Append(inner.Length > 0 ? " " : "");
+                        return;
+                    }
+
+                    if (char.IsWhiteSpace(inner[0]))
+                        into.Append(' ');
+                    into.Append('<').Append(element.Name).Append('>').Append(core).Append("</").Append(element.Name).Append('>');
+                    if (char.IsWhiteSpace(inner[^1]))
+                        into.Append(' ');
                     return;
                 case "q":
                     into.Append('"').Append(Children(element, context)).Append('"');
@@ -951,11 +931,16 @@ public static class HtmlToMarkdown
             var raw = new StringBuilder();
             RawText(element, raw);
             var code = CollapseWhitespace(raw.ToString()).Trim();
+            // "<tt>&nbsp;</tt>" between two words, as MSL's grammar page spaces its keywords, is the space.
             if (code.Length == 0)
-                return string.Empty;
+                return raw.Length > 0 ? " " : string.Empty;
             var ticks = new string('`', LongestRun(code, '`') + 1);
             var pad = code.StartsWith('`') || code.EndsWith('`') ? " " : "";
-            return ticks + pad + code + pad + ticks;
+            // Its outer spaces outside it, as for emphasis: "uses<code> noEvent </code>around" is three words.
+            var text = raw.ToString();
+            var before = text.Length > 0 && char.IsWhiteSpace(text[0]) ? " " : "";
+            var after = text.Length > 0 && char.IsWhiteSpace(text[^1]) ? " " : "";
+            return before + ticks + pad + code + pad + ticks + after;
         }
 
         private string Link(Element anchor, InlineContext context)
@@ -969,8 +954,9 @@ public static class HtmlToMarkdown
 
             var target = rewriteTarget?.Invoke(href) ?? href;
             var label = text.Trim(' ', LineBreak);
+            // No label: the target, with the space the label held kept round it ("A<a href=x> </a>first").
             if (label.Length == 0)
-                return Destination(target);
+                return (text.Length > 0 ? " " : "") + Destination(target) + (text.Length > 0 ? " " : "");
 
             // "<a href="https://x">https://x</a>" says it once.
             if (label == target || "mailto:" + label == href)
@@ -1021,9 +1007,13 @@ public static class HtmlToMarkdown
         }
 
         // Prose that starts a line the way a list item, heading or quote does - "<br>- normally, ..." in
-        // MSL - would be read as one, so its marker is escaped. The only escaping text gets.
+        // MSL - would be read as one, so its marker is escaped; so is a line of only "-", "=", "*" or "_",
+        // which is a rule, or makes the line above it a heading.
         private static string EscapeLineStart(string line)
         {
+            if (line.Length > 0 && line[0] is '-' or '=' or '*' or '_' && line.All(c => c == line[0] || c == ' '))
+                return "\\" + line;
+
             var marker = 0;
             if (line.Length > 0 && line[0] is '-' or '+' or '*' or '>')
                 marker = 1;
@@ -1040,6 +1030,38 @@ public static class HtmlToMarkdown
                 return line;
             // "1. x" is escaped at its full stop; a backslash before a digit is only a backslash.
             return char.IsAsciiDigit(line[0]) ? line[..(marker - 1)] + "\\" + line[(marker - 1)..] : "\\" + line;
+        }
+
+        // What in prose a Markdown reader would take for markup, escaped so it stays the character:
+        // - "*", which pairs into emphasis even inside a word: "cv*m*der(T)" read as "cv" "m" in italics "der(T)"
+        // - "_" where it can open or close emphasis, at a word's edge; inside one ("m_flow") it cannot
+        // - "`", which opens a code span, and "|", which starts a table (MSL's grammar page writes its
+        //   alternatives one to a line, each "| ...")
+        // - "<" before a letter, "/", "!" or "?" - prose about a tag ("the &lt;html&gt; tag") decodes to
+        //   "<html>" - and one at the end of the text, whose next character is the next element's
+        //   ("&lt;<a href=mailto:..>a@b</a>&gt;")
+        private static string EscapeInline(string text)
+        {
+            if (text.IndexOfAny(['*', '_', '`', '<', '|']) < 0)
+                return text;
+
+            var escaped = new StringBuilder(text.Length + 8);
+            for (var i = 0; i < text.Length; i++)
+            {
+                var c = text[i];
+                var escape = c switch
+                {
+                    '*' or '`' or '|' => true,
+                    '_' => !(i > 0 && char.IsLetterOrDigit(text[i - 1]) && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1])),
+                    '<' => i + 1 == text.Length || char.IsAsciiLetter(text[i + 1]) || text[i + 1] is '/' or '!' or '?',
+                    _ => false,
+                };
+                if (escape)
+                    escaped.Append('\\');
+                escaped.Append(c);
+            }
+
+            return escaped.ToString();
         }
 
         private static string OneLine(string text) =>

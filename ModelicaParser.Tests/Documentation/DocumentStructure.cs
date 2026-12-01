@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Markdig;
 using ModelicaParser.Documentation;
 
@@ -7,15 +8,16 @@ namespace ModelicaParser.Tests.Documentation;
 
 /// <summary>
 /// What a reader relies on in a documentation page, counted so that the original HTML and the Markdown
-/// made from it can be compared: the list items, headings, code blocks (and their text), tables (and
-/// their cells), images and link targets. The Markdown is rendered back to HTML with Markdig and both
-/// are read by the converter's own tree, so the two sides are counted the same way.
+/// made from it can be compared: the list items, headings, code blocks, tables (and their cells), images
+/// and link targets, and the words. The Markdown is rendered back to HTML with Markdig and both are read
+/// by the converter's own tree, so the two sides are counted the same way; a code block's text, the link
+/// targets and the words are looked for in the Markdown itself.
 ///
 /// <para>Counted where the converter keeps the structure, and not where it rightly does not: inside a
 /// table a list or code block is flattened into its cell, so only the cells are counted there; a table of
 /// one cell is layout and is read as its content; an empty item, heading or code block is dropped.</para>
 /// </summary>
-internal sealed record DocumentStructure(
+internal sealed partial record DocumentStructure(
     int ListItems,
     int Headings,
     int CodeBlocks,
@@ -23,15 +25,28 @@ internal sealed record DocumentStructure(
     int Cells,
     IReadOnlyList<string> Code,
     IReadOnlyList<string> Images,
-    IReadOnlySet<string> LinkTargets)
+    IReadOnlyList<string> LinkTargets)
 {
     public static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UsePipeTables()
         .UseAutoLinks()
         .Build();   // no strikethrough: "y ~= a | b ~= c" paired across the cells, and it is not counted
 
-    public static DocumentStructure OfHtml(string html) =>
-        Of(HtmlToMarkdown.HtmlTree.Parse(html.Replace("\r\n", "\n")));
+    // The elements a reader sees as separate - their text never runs into the next element's.
+    private static readonly HashSet<string> Separating = new(StringComparer.Ordinal)
+    {
+        "blockquote", "br", "caption", "dd", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+        "img", "li", "ol", "p", "pre", "table", "td", "th", "tr", "ul",
+    };
+
+    [GeneratedRegex(@"\p{L}{3,}")]
+    private static partial Regex Word();
+
+    [GeneratedRegex(@"[ \t]*[\r\n]+[ \t]*|\t")]
+    private static partial Regex WrappedTarget();
+
+
+    public static DocumentStructure OfHtml(string html) => Of(Parse(html));
 
     public static DocumentStructure OfMarkdown(string markdown) =>
         OfHtml(Markdown.ToHtml(ForMarkdig(markdown), Pipeline));
@@ -42,8 +57,26 @@ internal sealed record DocumentStructure(
     /// splits the cells first. A lone star in a table row is escaped for Markdig alone.
     /// </summary>
     public static string ForMarkdig(string markdown) =>
-        System.Text.RegularExpressions.Regex.Replace(markdown, @"(?m)^\|.*$",
-            row => System.Text.RegularExpressions.Regex.Replace(row.Value, @"(?<![\*\\])\*(?!\*)", @"\*"));
+        Regex.Replace(markdown, @"(?m)^\|.*$", row => Regex.Replace(row.Value, @"(?<![\*\\])\*(?!\*)", @"\*"));
+
+    /// <summary>The words of the page as a browser shows them: an inline tag joins its text to what is
+    /// around it ("A&lt;small&gt;transf&lt;/small&gt;" is "Atransf"), a block or cell does not.</summary>
+    public static HashSet<string> WordsOfHtml(string html)
+    {
+        var text = new StringBuilder();
+        Text(Parse(html), text);
+        return Words(text.ToString());
+    }
+
+    /// <summary>The words of the Markdown as a reader of it sees them: rendered by Markdig and read the
+    /// way the original is, so emphasis, escapes, link syntax and code fences are a renderer's business
+    /// rather than this check's guesses ("R.T***der**(" is "R.T*der(").</summary>
+    public static HashSet<string> WordsOfMarkdown(string markdown) =>
+        WordsOfHtml(Markdown.ToHtml(ForMarkdig(markdown), Pipeline));
+
+    /// <summary>A fenced code block or a code span of Markdown.</summary>
+    [GeneratedRegex(@"(?ms)^[ >]*(`{3,}).*?^[ >]*\1[ \t]*$|`+[^`\n]*`+")]
+    public static partial Regex CodeOfMarkdown();
 
     /// <summary>Where <paramref name="converted"/> does not keep what <paramref name="original"/> has, one
     /// line each; empty when it keeps all of it.</summary>
@@ -63,14 +96,14 @@ internal sealed record DocumentStructure(
         Count("tables", original.Tables, converted.Tables);
         Count("table cells", original.Cells, converted.Cells);
 
-        if (original.CodeBlocks == converted.CodeBlocks && !original.Code.SequenceEqual(converted.Code))
+        var lines = markdown.Split('\n');
+        foreach (var (code, block) in original.Code.Select((c, i) => (c, i + 1)))
         {
-            var block = Enumerable.Range(0, original.Code.Count).First(i => original.Code[i] != converted.Code[i]);
-            var a = original.Code[block].Split('\n');
-            var b = converted.Code[block].Split('\n');
-            var line = Enumerable.Range(0, Math.Min(a.Length, b.Length)).FirstOrDefault(i => a[i] != b[i], Math.Min(a.Length, b.Length));
-            differences.Add($"code block text differs (block {block + 1}, line {line + 1}: " +
-                            $"'{(line < a.Length ? a[line] : "<end>")}' -> '{(line < b.Length ? b[line] : "<end>")}')");
+            if (!ContainsVerbatim(lines, code.Split('\n')))
+            {
+                differences.Add($"code block {block} not in the Markdown as written (first line '{code.Split('\n')[0]}')");
+                break;
+            }
         }
 
         var before = original.Images.Order(StringComparer.Ordinal).ToList();
@@ -78,19 +111,94 @@ internal sealed record DocumentStructure(
         if (!before.SequenceEqual(after))
             differences.Add($"images {string.Join(", ", before.Except(after).Take(3))} lost");
 
-        // A link written as its own target comes out as that target, which an autolink-less renderer
-        // reads as text: in the Markdown, not necessarily a link in Markdig's HTML.
-        // A mailto link whose text is its address keeps the address only.
+        // Each target as many times as the original gives it. Looked for in the Markdown's text, since a
+        // link written as its own target comes out as that target alone, and a mailto link whose text is
+        // its address as the address.
         var lost = original.LinkTargets
-            .Where(t => !converted.LinkTargets.Contains(t) && !markdown.Contains(t, StringComparison.Ordinal))
-            .Where(t => !(t.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) &&
-                          markdown.Contains(t["mailto:".Length..], StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(t => t, StringComparer.Ordinal)
+            .Where(g => Occurrences(markdown, g.Key) < g.Count())
+            .Select(g => g.Key)
             .Take(3)
             .ToList();
         if (lost.Count > 0)
             differences.Add($"links {string.Join(", ", lost)} lost");
 
         return differences;
+    }
+
+    // Targets are compared percent-decoded, as both sides' are.
+    private static int Occurrences(string markdown, string target)
+    {
+        var decoded = Uri.UnescapeDataString(markdown);
+        var found = Regex.Matches(decoded, Regex.Escape(target)).Count;
+        return found == 0 && target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+            ? Regex.Matches(decoded, Regex.Escape(target["mailto:".Length..]), RegexOptions.IgnoreCase).Count
+            : found;
+    }
+
+    // The code's lines, one after another, each behind the same prefix - the indentation of a list item,
+    // a quote's "> " - and a blank line blank or the prefix alone. Independent of Markdig, which drops a
+    // fenced line's indentation inside a list item where CommonMark keeps it.
+    private static bool ContainsVerbatim(string[] markdown, string[] code)
+    {
+        for (var start = 0; start < markdown.Length; start++)
+        {
+            if (!markdown[start].EndsWith(code[0], StringComparison.Ordinal))
+                continue;
+            var prefix = markdown[start][..^code[0].Length];
+            if (prefix.Any(c => c is not (' ' or '>')))
+                continue;
+            if (start + code.Length > markdown.Length)
+                continue;
+
+            var all = true;
+            for (var i = 1; i < code.Length && all; i++)
+            {
+                var line = markdown[start + i];
+                all = code[i].Length == 0
+                    ? line.Length == 0 || line == prefix.TrimEnd()
+                    : line == prefix + code[i];
+            }
+
+            if (all)
+                return true;
+        }
+
+        return false;
+    }
+
+    // .NET's decoder knows HTML 4's entities; Markdig, like a browser, also knows HTML5's (&percnt;,
+    // &rcaron;). The original is decoded with both, so a word is compared with the same word.
+    private static string DecodeEntities(string text) =>
+        EntityReference().Replace(WebUtility.HtmlDecode(text),
+            m => Markdig.Helpers.EntityHelper.DecodeEntity(m.Groups[1].Value.AsSpan()) ?? m.Value);
+
+    [GeneratedRegex(@"&([A-Za-z][A-Za-z0-9]*);")]
+    private static partial Regex EntityReference();
+
+    private static HtmlToMarkdown.Element Parse(string html) => HtmlToMarkdown.HtmlTree.Parse(html.Replace("\r\n", "\n"));
+
+    private static HashSet<string> Words(string text) =>
+        Word().Matches(text).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
+
+    private static void Text(HtmlToMarkdown.Element element, StringBuilder into)
+    {
+        foreach (var child in element.Children)
+        {
+            if (child is HtmlToMarkdown.TextNode t)
+            {
+                into.Append(DecodeEntities(t.Text));
+                continue;
+            }
+
+            var e = (HtmlToMarkdown.Element)child;
+            var separates = Separating.Contains(e.Name);
+            if (separates)
+                into.Append(' ');
+            Text(e, into);
+            if (separates)
+                into.Append(' ');
+        }
     }
 
     private static DocumentStructure Of(HtmlToMarkdown.Element root)
@@ -109,7 +217,7 @@ internal sealed record DocumentStructure(
         public int Cells;
         public readonly List<string> Code = [];
         public readonly List<string> Images = [];
-        public readonly HashSet<string> Links = new(StringComparer.Ordinal);
+        public readonly List<string> Links = [];
 
         public void Walk(HtmlToMarkdown.Element element, HtmlToMarkdown.Element? parent, bool inTable)
         {
@@ -185,14 +293,13 @@ internal sealed record DocumentStructure(
         });
 
     // A code block's text as a reader sees it: entities decoded, a <br> a newline, every line's trailing
-    // space and the blank lines at either end gone - the parts no two writers of it agree on. Its leading
-    // space too: in a fence inside a list item Markdig drops a line's indentation beyond the fence's,
-    // which CommonMark keeps and the converter writes (MSL's ModelicaReference.Annotations.version).
+    // space and the blank lines at either end gone - the parts no two writers of it agree on. Its
+    // indentation is kept, and is checked.
     private static string CodeText(HtmlToMarkdown.Element pre)
     {
         var text = new StringBuilder();
         Raw(pre, text);
-        var lines = text.ToString().Replace(' ', ' ').Split('\n').Select(l => l.Trim()).ToList();
+        var lines = text.ToString().Replace(' ', ' ').Split('\n').Select(l => l.TrimEnd()).ToList();
         while (lines.Count > 0 && lines[0].Length == 0)
             lines.RemoveAt(0);
         while (lines.Count > 0 && lines[^1].Length == 0)
@@ -223,7 +330,7 @@ internal sealed record DocumentStructure(
     // target is not part of it, to a browser or to the converter.
     private static string Normalise(string target)
     {
-        target = System.Text.RegularExpressions.Regex.Replace(target, @"[ \t]*[\r\n]+[ \t]*|\t", "").Trim();
+        target = WrappedTarget().Replace(target, "").Trim();
         try
         {
             return Uri.UnescapeDataString(target);

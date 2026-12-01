@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using ModelicaParser.Documentation;
-using ModelicaParser.SpellChecking;
 
 namespace ModelicaParser.Tests.Documentation;
 
@@ -21,31 +20,14 @@ namespace ModelicaParser.Tests.Documentation;
 /// </summary>
 public partial class HtmlToMarkdownCorpusTests(ITestOutputHelper output)
 {
-    [GeneratedRegex(@"\p{L}{3,}")]
-    private static partial Regex Word();
-
-    // What the converter drops whole, content and all, and the plain-text view keeps the words of: a
-    // comment (BaseIF97's table has rows commented out) and the head's elements.
-    [GeneratedRegex(@"<!--.*?-->|<(head|title|style|script)\b.*?</\1\s*>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex DroppedWithContent();
-
-    [GeneratedRegex(@"(?ms)^\s*(`{3,}).*?^\s*\1\s*$|`+[^`\n]*`+")]
-    private static partial Regex Code();
-
-    [GeneratedRegex(@"</?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>")]
+    // A tag a Markdown reader would take for one: not "\<html>", which is prose about the tag, nor an
+    // autolink (<https://...>, <a@b.c>).
+    [GeneratedRegex(@"(?<!\\)</?([a-zA-Z][a-zA-Z0-9]*)(?=[\s/>])[^>]*>")]
     private static partial Regex Tag();
 
-    private static readonly HashSet<string> KeptTags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "sub", "sup", "br", "table", "tr", "td", "th",
-    };
-
-    private static readonly HashSet<string> HtmlTags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "a", "b", "blockquote", "body", "caption", "center", "code", "dd", "div", "dl", "dt", "em", "font",
-        "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "html", "i", "img", "li", "ol", "p", "pre",
-        "small", "span", "strong", "tbody", "thead", "tt", "u", "ul", "var",
-    };
+    // Inline HTML the converter keeps on purpose - <br> joins a pipe table cell's lines; any other tag
+    // outside a table kept as HTML is a leak.
+    private static readonly HashSet<string> KeptTags = new(StringComparer.OrdinalIgnoreCase) { "sub", "sup", "br" };
 
     [Fact]
     public void ConvertsEveryDocumentationStringOfAWholeLibrary()
@@ -78,22 +60,20 @@ public partial class HtmlToMarkdownCorpusTests(ITestOutputHelper output)
             tables += Regex.Matches(html, "<table", RegexOptions.IgnoreCase).Count;
             htmlTables += Regex.Matches(markdown, "<table>").Count;
 
-            // As text, not as words: "A<small>transf</small>" is rightly "Atransf", where the plain-text
-            // view made two words of it.
-            var said = Words(TextExtractor.StripHtml(DroppedWithContent().Replace(html, " ")));
-            var lost = said.Where(w => !markdown.Contains(w, StringComparison.Ordinal)).Take(5).ToList();
+            // Words, as a browser shows them on one side and the Markdown holds them on the other: an
+            // inline tag joins ("A<small>transf</small>" is "Atransf"), a block or cell separates.
+            var kept = DocumentStructure.WordsOfMarkdown(markdown);
+            var lost = DocumentStructure.WordsOfHtml(html).Where(w => !kept.Contains(w)).Take(5).ToList();
             if (lost.Count > 0)
                 failures.Add($"{doc.Where}: lost {string.Join(", ", lost)}");
 
-            // A tag written as &lt;html&gt; is prose about the tag, and rightly comes out as text; a table
-            // kept as HTML is HTML throughout, a block of its own.
+            // A table kept as HTML is HTML throughout, a block of its own; everywhere else only the
+            // inline HTML kept on purpose may be left.
             var outsideTables = string.Join("\n\n", markdown.Split("\n\n")
                 .Where(b => !b.TrimStart(' ', '>').StartsWith("<table>", StringComparison.Ordinal)));
-            var left = Tag().Matches(Code().Replace(outsideTables, " "))
+            var left = Tag().Matches(DocumentStructure.CodeOfMarkdown().Replace(outsideTables, " "))
                 .Select(m => m.Groups[1].Value)
-                .Where(t => HtmlTags.Contains(t) && !KeptTags.Contains(t))
-                .Where(t => !html.Contains("&lt;" + t, StringComparison.OrdinalIgnoreCase) &&
-                            !html.Contains("&lt;/" + t, StringComparison.OrdinalIgnoreCase))
+                .Where(t => !KeptTags.Contains(t))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (left.Count > 0)
@@ -103,7 +83,8 @@ public partial class HtmlToMarkdownCorpusTests(ITestOutputHelper output)
         Assert.True(strings > 0, $"{DocumentationCorpus.Variable} matched no documentation strings: {string.Join(";", roots)}");
         output.WriteLine(
             $"{strings:N0} documentation strings: {htmlChars:N0} characters of HTML gave {markdownChars:N0} of Markdown " +
-            $"({100.0 * markdownChars / htmlChars:F1}%); {htmlTables:N0} of {tables:N0} tables kept as HTML.");
+            $"({100.0 * markdownChars / htmlChars:F1}%); {htmlTables:N0} of the {tables:N0} <table> elements stayed HTML " +
+            "(a nested one counted on its own, a one-cell frame read as its content).");
         Assert.True(failures.Count == 0,
             $"{failures.Count} of {strings} strings failed:{Environment.NewLine}" +
             string.Join(Environment.NewLine, failures.Take(30)));
@@ -143,14 +124,17 @@ public partial class HtmlToMarkdownCorpusTests(ITestOutputHelper output)
 
         var sample = int.TryParse(Environment.GetEnvironmentVariable(MarkdownReport.SampleVariable), out var n) ? n : 30;
 
-        // What an agent is given: a resource that is on disk as its file, as the MCP server gives it. The
-        // structure check is made on the conversion without that, which keeps the URIs to compare.
-        var shown = Convert(roots).Select(c => c with
+        // Shown as an agent is given it: a resource that is on disk as its file, as the MCP server gives it.
+        // The structure check and the sizes are of the conversion without that, the figures the corpus
+        // test prints, which keeps the URIs to compare.
+        var libraries = DocumentationCorpus.Libraries(roots);
+        var converted = Convert(roots).Select(c => c with
         {
-            Markdown = HtmlToMarkdown.FromDocumentationString(c.Source.Written, t => DocumentationCorpus.ResolveResource(t, roots)),
+            Shown = HtmlToMarkdown.FromDocumentationString(c.Source.Written,
+                t => DocumentationCorpus.ResolveResource(t, libraries, c.Source.File)),
         }).ToList();
 
-        MarkdownReport.Write(path, shown, roots, sample);
+        MarkdownReport.Write(path, converted, roots, libraries, sample);
         output.WriteLine($"Report written to {Path.GetFullPath(path)}");
     }
 
@@ -170,8 +154,6 @@ public partial class HtmlToMarkdownCorpusTests(ITestOutputHelper output)
     private static string Category(string difference) =>
         difference.StartsWith("images", StringComparison.Ordinal) ? "images lost"
         : difference.StartsWith("links", StringComparison.Ordinal) ? "links lost"
+        : difference.StartsWith("code block", StringComparison.Ordinal) ? "code block text"
         : Regex.Replace(difference, @" \d.*$", "");
-
-    private static HashSet<string> Words(string text) =>
-        Word().Matches(text).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
 }

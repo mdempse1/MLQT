@@ -1,5 +1,5 @@
 #nullable enable
-static ModelicaGraph.GraphBuilder.ResolveModelicaUri(string! uri, System.Collections.Generic.List<ModelicaGraph.DataTypes.LibraryInfo!>! libraries, string? referencingFilePath) -> string?
+static ModelicaGraph.GraphBuilder.ResolveModelicaLinkTarget(string! uri, System.Collections.Generic.List<ModelicaGraph.DataTypes.LibraryInfo!>! libraries, string? referencingFilePath) -> string?
 ModelicaGraph.Analysis.ComponentClass
 ModelicaGraph.Analysis.ComponentClass.<Clone>$() -> ModelicaGraph.Analysis.ComponentClass!
 ModelicaGraph.Analysis.ComponentClass.Class.get -> ModelicaGraph.DataTypes.ModelNode?

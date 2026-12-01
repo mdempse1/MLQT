@@ -230,26 +230,34 @@ view's converter over every `info`/`revisions` string. **Run it after any change
 over as many libraries as are to hand (`--filter "FullyQualifiedName~HtmlToMarkdownCorpusTests"
 --output Detailed` prints the figures per library). It holds three things:
 
-- **Nothing breaks**: no string throws, no word the plain-text view gives is lost, and no markup is
-  left outside a table kept as HTML
-- **The structure survives** (`DocumentStructure`): the Markdown is rendered back to HTML with Markdig
-  (test-only) and both sides are counted the same way - list items and definition terms, headings,
-  code blocks and their text, tables and cells, images, link targets. A failure names the string and
-  what changed (`list items 2 -> 3`, the first differing code line). Two Markdig quirks are allowed
-  for, not the converter's: it reads `*` and `~` pairs across a pipe table's cells, and drops a
-  fenced line's extra indentation inside a list item
+- **Nothing breaks**: no string throws; no word is lost - the original's words as a browser shows
+  them (an inline tag joins, a block or cell separates) against the Markdown's as Markdig renders
+  them, so emphasis, escapes and link syntax are a renderer's business, not the check's guess; and
+  no tag is left outside a table kept as HTML but `<sub>`, `<sup>` and a cell's `<br>`
+- **The structure survives** (`DocumentStructure`): both sides counted the same way - list items and
+  definition terms, headings, code blocks, tables and cells (rows x columns without a span, as a pipe
+  table pads them), images, and link targets as many times as the original gives each. Each code
+  block's lines must stand in the Markdown verbatim, behind one indent or `> ` prefix, which does not
+  depend on Markdig. A failure names the string and what changed (`list items 2 -> 3`). One Markdig
+  quirk is allowed for: it pairs a `*` across a pipe table's cells
 - **A report to read by eye**: with `MLQT_MARKDOWN_REPORT` naming an `.html` file (put it under the
   ignored `artifacts/`), a page with, per library, a summary row and a sample - every string the
   structure check flagged, the tables kept as HTML, the ten largest and a seeded random draw
-  (`MLQT_MARKDOWN_REPORT_SAMPLE`, default 30) - each as the original drawn, the Markdown, and the
-  Markdown drawn. Resources resolve to files, as the MCP server gives them
+  (`MLQT_MARKDOWN_REPORT_SAMPLE`, default 30) - each as the original drawn, the Markdown as an agent
+  is given it (a resource on disk as its file, through `GraphBuilder.ResolveModelicaLinkTarget`, as
+  the MCP server does), and that Markdown drawn. The sizes are of the conversion without resolving,
+  the same figures the test prints
 
-Measured on 2026-12-01 over ten libraries, MSL and Buildings among them: 46,543 strings, the Markdown
-78.6% of the HTML's size, 460 of 15,964 tables kept as HTML, and no structure difference. Getting
-there found seven converter defects that unit tests had not: Markdown written inside a table kept as
-HTML (where nothing reads it as Markdown), stray `<p>` between `<li>`s made items, a link inside
-`<code>` lost, a target wrapped over two lines, prose starting a line with `- `, escaping inside a
-cell, and a table in a list item without the blank line before it.
+The corpus reader takes `info`/`revisions` only inside a `Documentation(...)` annotation. Measured on
+2026-12-01 over ten libraries, MSL and Buildings among them: 46,530 strings, the Markdown 78.6% of the
+HTML's size, 460 of the 15,964 `<table>` elements kept as HTML, and nothing failing. Getting there
+found twelve converter defects no unit test had: Markdown inside a table kept as HTML (where nothing
+reads it as Markdown), `<p>` between `<li>`s made items, a link inside `<code>` lost, a target wrapped
+over two lines, prose starting a line with `- ` or `|` read as a list or table, `*` pairs in prose
+(`cv*m*der(T)`) read as emphasis, a table in a list item without the blank line before it, a space
+lost at the edge of `<code>`, `<sub>` and an empty-labelled link, and `<tt>&nbsp;</tt>` between two
+words dropped. A first version of the checks also reported dozens of strings the converter had right;
+each such case is now a rule in the check, written down where it is made.
 
 ## Other opt-in measurements
 
