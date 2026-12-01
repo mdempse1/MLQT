@@ -5,7 +5,9 @@ using MLQT.Services.Checking;
 using ModelicaGraph.DataTypes;
 using System.ComponentModel;
 using ModelContextProtocol.Server;
+using ModelicaGraph;
 using ModelicaParser.DataTypes;
+using ModelicaParser.Documentation;
 using ModelicaParser.ExternalDocs;
 using ModelicaParser.SpellChecking;
 using ModelicaParser.Visitors;
@@ -188,22 +190,60 @@ public sealed class ViewTools
     /// to find it (2026-11-27).</param>
     internal object GetClassDocumentation(
         string classId,
-        string format = "text",
+        string format = DocumentationFormats.Markdown,
         bool includeBases = false)
     {
         if (Load(classId, out var node, out var iface, out var error))
             return error!;
 
         var (info, revisions) = DocumentationExtractor.Extract(node!.Definition.EnsureParsed());
-        var asText = !string.Equals(format, "html", StringComparison.OrdinalIgnoreCase);
-        if (asText)
-        {
-            info = info is null ? null : TextExtractor.StripHtml(info);
-            revisions = revisions is null ? null : TextExtractor.StripHtml(revisions);
-        }
+        format = DocumentationFormats.Normalise(format);
+        var convert = Converter(format);
+        var result = new ClassDocumentationResult(node.Id, format, iface!.Description, convert(info, node), convert(revisions, node));
+        return includeBases ? WithBases(result, node, format, convert) : result;
+    }
 
-        var result = new ClassDocumentationResult(node.Id, asText ? "text" : "html", iface!.Description, info, revisions);
-        return includeBases ? WithBases(result, node, asText) : result;
+    /// <summary>The formats the documentation view gives, and which one a caller's word means.</summary>
+    internal static class DocumentationFormats
+    {
+        public const string Markdown = "markdown";
+        public const string Html = "html";
+        public const string Text = "text";
+
+        /// <summary>'html' and 'text' as asked; anything else, Markdown.</summary>
+        public static string Normalise(string? format) =>
+            string.Equals(format, Html, StringComparison.OrdinalIgnoreCase) ? Html
+            : string.Equals(format, Text, StringComparison.OrdinalIgnoreCase) ? Text
+            : Markdown;
+    }
+
+    // How one Documentation string is given in `format`: as written, stripped to its words, or as
+    // Markdown with each modelica:// resource that is there on disk given as its file - a class link
+    // keeps its scheme, which is what says it is a class id.
+    private Func<string?, ModelNode, string?> Converter(string format)
+    {
+        if (format == DocumentationFormats.Html)
+            return (html, _) => html;
+        if (format == DocumentationFormats.Text)
+            return (html, _) => html is null ? null : TextExtractor.StripHtml(html);
+
+        List<LibraryInfo>? libraries = null;
+        return (html, owner) =>
+        {
+            if (html is null)
+                return null;
+            var file = owner.ContainingFileId is { } fileId
+                ? _libraries.CombinedGraph.GetNode<FileNode>(fileId)?.FilePath
+                : null;
+            return HtmlToMarkdown.FromDocumentationString(html, target =>
+            {
+                if (!target.StartsWith("modelica://", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                libraries ??= _libraries.GetLibraryInfos();
+                var path = GraphBuilder.ResolveModelicaUri(target, libraries, file);
+                return path is not null && File.Exists(path) ? path : null;
+            });
+        };
     }
 
     // What one base is, read once: its prose, and whether it declares or does anything itself.
@@ -211,7 +251,8 @@ public sealed class ViewTools
 
     // The class's bases' documentation, nearest first, up to the cap; the rest named, the skipped
     // counted, the unloaded named.
-    private ClassDocumentationResult WithBases(ClassDocumentationResult result, ModelNode node, bool asText)
+    private ClassDocumentationResult WithBases(ClassDocumentationResult result, ModelNode node, string format,
+        Func<string?, ModelNode, string?> convert)
     {
         var graph = _libraries.CombinedGraph;
         var (chain, unloaded) = BasesNearestFirst(graph, node);
@@ -225,8 +266,7 @@ public sealed class ViewTools
         foreach (var baseNode in chain)
         {
             var (description, info, _) = FactsOf(baseNode, facts);
-            if (asText && info is not null)
-                info = TextExtractor.StripHtml(info);
+            info = convert(info, baseNode);
 
             // A base with no prose, or one that only draws - an icon class, which declares nothing and
             // extends only other icon classes - says nothing about what the class does. MSL documents its
@@ -245,7 +285,7 @@ public sealed class ViewTools
             }
             // The nearest base is given whole whatever its size, cut only where it alone is over the cap.
             if (size > MaxBaseDocumentationCharacters)
-                info = CutAt(info, Math.Max(0, MaxBaseDocumentationCharacters - (description?.Length ?? 0)), asText) +
+                info = CutAt(info, Math.Max(0, MaxBaseDocumentationCharacters - (description?.Length ?? 0)), format) +
                        $" ... (cut at {MaxBaseDocumentationCharacters} characters; ask for {baseNode.Id}'s documentation view)";
             bases.Add(new BaseDocumentation(baseNode.Id, description, info));
             used += size;
@@ -296,15 +336,32 @@ public sealed class ViewTools
         return only;
     }
 
-    // At most `length` characters of `text`; for HTML, never inside a tag, which would leave the markup
-    // broken for whatever renders it.
-    private static string CutAt(string text, int length, bool asText)
+    // At most `length` characters of `text`, cut where the format leaves it whole: for HTML never inside
+    // a tag, for Markdown at the end of a block, with a code block left open closed again.
+    internal static string CutAt(string text, int length, string format)
     {
         var cut = text[..Math.Min(length, text.Length)];
-        if (asText)
-            return cut;
-        var open = cut.LastIndexOf('<');
-        return open > cut.LastIndexOf('>') ? cut[..open] : cut;
+        switch (format)
+        {
+            case DocumentationFormats.Html:
+                var open = cut.LastIndexOf('<');
+                return open > cut.LastIndexOf('>') ? cut[..open] : cut;
+            case DocumentationFormats.Markdown:
+                if (cut.Length == text.Length)
+                    return cut;
+                // The last whole block, else the last whole line, unless that throws away most of what fits.
+                var block = cut.LastIndexOf("\n\n", StringComparison.Ordinal);
+                var line = cut.LastIndexOf('\n');
+                if (block > length / 2)
+                    cut = cut[..block];
+                else if (line > length / 2)
+                    cut = cut[..line];
+                var fences = cut.Split('\n').Select(l => l.Trim())
+                    .Where(l => l.StartsWith("```", StringComparison.Ordinal)).ToList();
+                return fences.Count % 2 == 1 ? cut.TrimEnd() + "\n" + fences[^1] : cut;
+            default:
+                return cut;
+        }
     }
 
     /// <summary>

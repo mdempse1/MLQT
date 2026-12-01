@@ -347,15 +347,15 @@ public class ViewToolsTests
     }
 
     [Fact]
-    public void Documentation_TextStripsHtml_HtmlIsRaw()
+    public void Documentation_IsMarkdownByDefault_HtmlIsRaw()
     {
         using var host = new TestHost();
         var tools = Load(host);
 
-        var text = ToolAssert.Ok<ClassDocumentationResult>(tools.GetClassDocumentation("P.add"));
-        Assert.Equal("adds two reals", text.Description);
-        Assert.Contains("Add two reals", text.Info);
-        Assert.DoesNotContain("<html>", text.Info);
+        var markdown = ToolAssert.Ok<ClassDocumentationResult>(tools.GetClassDocumentation("P.add"));
+        Assert.Equal("markdown", markdown.Format);
+        Assert.Equal("adds two reals", markdown.Description);
+        Assert.Equal("Add two reals", markdown.Info);
 
         var html = ToolAssert.Ok<ClassDocumentationResult>(tools.GetClassDocumentation("P.add", format: "html"));
         Assert.Contains("<html><p>Add two reals</p></html>", html.Info);

@@ -225,6 +225,13 @@ fidelity unless this has been run.
 The same variable drives `ModelicaParser.Tests/Visitors/AnnotationElisionCoverageTests`, a
 measurement rather than an assertion: how much of an equation section hiding annotations hides.
 
+It also drives `ModelicaParser.Tests/Documentation/HtmlToMarkdownCorpusTests`, the documentation
+view's converter over every `info`/`revisions` string: none throws, no word the plain-text view gives
+is lost, and no markup is left but what is kept on purpose. **Run it after any change to
+`HtmlToMarkdown`** (`--filter "FullyQualifiedName~HtmlToMarkdownCorpusTests" --output Detailed` prints
+the sizes). Measured on 2026-12-01 over MSL 4.1: 5,156 strings, the Markdown 78.5% of the HTML's size,
+169 of 708 tables kept as HTML because a pipe table cannot hold them.
+
 ## Other opt-in measurements
 
 `MLQT.Shared.Tests/Components/LargeClassCostTests` (`MLQT_LARGE_CLASS_COST` set to anything) times

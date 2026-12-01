@@ -1234,7 +1234,16 @@ public static class GraphBuilder
     /// or: modelica://LibraryName.SubPackage/path/to/resource.ext
     /// Also handles malformed URIs with double slashes (e.g., modelica://Lib//Resources/...)
     /// </summary>
-    private static string? ResolveModelicaUri(
+    /// <remarks>Public so that every reader of a <c>modelica://</c> resource resolves it the same way -
+    /// the MCP server's documentation view turns a resource link into its file with it. Whether the file
+    /// exists is not asked.</remarks>
+    /// <param name="uri">The URI; anything not starting <c>modelica://</c>, or naming no path after the
+    /// library (a class link), gives null.</param>
+    /// <param name="libraries">The loaded libraries' names and roots.</param>
+    /// <param name="referencingFilePath">The file the URI is written in, which decides between two
+    /// loaded copies of one library; null when there is none.</param>
+    /// <returns>The absolute path, or null when the URI is not a resource or its library is not loaded.</returns>
+    public static string? ResolveModelicaUri(
         string uri, List<LibraryInfo> libraries, string? referencingFilePath)
     {
         // Strip the modelica:// prefix
