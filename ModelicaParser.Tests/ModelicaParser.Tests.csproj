@@ -20,6 +20,9 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.MTP" Version="10.0.1" />
+    <!-- Renders HtmlToMarkdown's output back to HTML, so the corpus test can compare its structure
+         with the documentation it came from. Test-only: the converter itself has no dependencies. -->
+    <PackageReference Include="Markdig" Version="0.45.0" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.3.3" />
     <PackageReference Include="xunit.v3" Version="4.0.0" />
   </ItemGroup>

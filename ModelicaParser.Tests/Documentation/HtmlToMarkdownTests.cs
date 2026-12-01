@@ -304,10 +304,49 @@ public class HtmlToMarkdownTests
     }
 
     [Fact]
-    public void ContentOutsideAnyItem_IsAnItemOfItsOwn_AndEmptyItemsAreDropped()
+    public void ContentBeforeTheFirstItem_ComesBeforeTheList_AndEmptyItemsAreDropped()
     {
-        Assert.Equal("- stray\n- real\n- tail", Md("<ul>stray<li>real<li> </li>tail</ul>"));
+        Assert.Equal("stray\n\n- real\n- tail", Md("<ul>stray<li>real<li> </li>tail</ul>"));
         Assert.Equal(string.Empty, Md("<ul><li></li></ul>"));
+    }
+
+    [Fact]
+    public void ParagraphsBetweenItems_BelongToTheItemBefore()
+    {
+        Assert.Equal("1. one\n   more about one\n2. two", Md("<ol><li>one</li><p>more about one</p><li>two</li></ol>"));
+    }
+
+    [Fact]
+    public void LineBreaksAndTabsInATarget_AreNotPartOfIt()
+    {
+        Assert.Equal("[C](modelica://Lib.C) ![i.png](a/i.png)", Md("<a href=\"modelica://\n  Lib.C\">C</a> <img src=\"a/\ti.png\">"));
+    }
+
+    [Fact]
+    public void ProseThatStartsALineLikeAListOrHeading_IsEscaped()
+    {
+        Assert.Equal("a\n\\- b\n\\# c\n1\\. d\n12\\) e\n\\> f\n\\* g\n-x\n**bold**\n#x\n1.5 h\n7",
+            Md("a<br>- b<br># c<br>1. d<br>12) e<br>&gt; f<br>* g<br>-x<br><b>bold</b><br>#x<br>1.5 h<br>7"));
+    }
+
+    [Fact]
+    public void ACellIsNotEscaped_ForNoCellIsReadAsAList()
+    {
+        Assert.Equal("| n | v |\n| --- | --- |\n| 1 | 1. |", Md("<table><tr><td>n<td>v<tr><td>1<td>1.</table>"));
+    }
+
+    [Fact]
+    public void ATableInAListItem_HasABlankLineRoundIt()
+    {
+        Assert.Equal("- If x:\n\n  | a | b |\n  | --- | --- |\n\n  after\n- next",
+            Md("<ul><li>If x:<table><tr><td>a<td>b</table>after<li>next</ul>"));
+    }
+
+    [Fact]
+    public void ACodeSpanRoundALink_IsTheLinkWithItsLabelInCode()
+    {
+        Assert.Equal("the [`PID`](modelica://Lib.PID) block", Md("the <code><a href=\"modelica://Lib.PID\">PID</a></code> block"));
+        Assert.Equal("see [A](u) and [B](v)", Md("see <code><a href=\"u\">A</a> and <a href=\"v\">B</a></code>"));
     }
 
     [Fact]
@@ -438,24 +477,37 @@ public class HtmlToMarkdownTests
             <table border="1" cellpadding="2"><tr><th colspan="2" align="left">Version</th></tr>
             <tr><td rowspan=3>1.0</td><td>First <b>release</b></td></tr></table>
             """;
-        Assert.Equal("<table>\n<tr><th colspan=\"2\">Version</th></tr>\n<tr><td rowspan=\"3\">1.0</td><td>First **release**</td></tr>\n</table>",
+        Assert.Equal("<table>\n<tr><th colspan=\"2\">Version</th></tr>\n<tr><td rowspan=\"3\">1.0</td><td>First <b>release</b></td></tr>\n</table>",
             Md(html));
     }
 
     [Fact]
     public void Table_WithANestedTableOrCodeBlock_StaysHtml()
     {
-        Assert.Equal("<table>\n<tr><td>a</td><td>| x | y |<br>| --- | --- |<br>| 1 | 2 |</td></tr>\n</table>",
+        Assert.Equal("<table>\n<tr><td>a</td><td><table>\n<tr><td>x</td><td>y</td></tr>\n<tr><td>1</td><td>2</td></tr>\n</table></td></tr>\n</table>",
             Md("<table><tr><td>a<td><table><tr><td>x<td>y<tr><td>1<td>2</table></table>"));
-        Assert.Equal("<table>\n<tr><td>a</td><td>```<br>c<br>```</td></tr>\n</table>",
-            Md("<table><tr><td>a<td><pre>c</pre></table>"));
+        Assert.Equal("<table>\n<tr><td>a</td><td><pre>c<br><br>  d &lt; e</pre></td></tr>\n</table>",
+            Md("<table><tr><td>a<td><pre>\nc\n\n  d &lt; e</pre></table>"));
     }
 
     [Fact]
-    public void Table_WithContentBetweenRowsOrCells_StaysHtml()
+    public void Table_KeptAsHtml_IsHtmlThroughout_WithItsTargetsRewritten()
     {
-        Assert.Equal("<table>\n<tr><td>a</td><td>b</td></tr>\n</table>", Md("<table>stray<tr><td>a<td>b</table>"));
-        Assert.Equal("<table>\n<tr><td>a</td><td>b</td></tr>\n</table>", Md("<table><tr>x<td>a<td>b</table>"));
+        // A Markdown link inside an HTML block is text to a Markdown reader, so the cells stay HTML.
+        Assert.Equal("<table><caption>Cap</caption>\n<tr><td colspan=\"2\"><a href=\"/r/x\">x &amp; y</a> <img src=\"/r/i.png\" alt=\"I\"> " +
+                     "<img> <code>k</code><br>é</td></tr>\n<tr><td><ol start=\"2\"><li>one</li></ol></td><td>by <a href=\"mailto:a@b\">a</a> " +
+                     "at anchor</td></tr>\n</table>",
+            Md("<table border=\"1\"><caption>Cap</caption><tr><td colspan=2 align=left><font color=red><a href=\"modelica://L/x\">x &amp; y</a></font> " +
+               "<img src=\"modelica://L/i.png\" alt=\"I\" border=0> <img> <code>k</code><br>&eacute;</td></tr>" +
+               "<tr><td><ol start=\"2\"><li>one</ol><td>by <a href=\"mailto:a@b\">a</a> at <a name=\"n\">anchor</a></table>",
+               t => t.StartsWith("modelica://L/", StringComparison.Ordinal) ? "/r/" + t["modelica://L/".Length..] : null));
+    }
+
+    [Fact]
+    public void Table_WithContentBetweenRowsOrCells_StaysHtml_AndKeepsIt()
+    {
+        Assert.Equal("<table>stray\n<tr><td>a</td><td>b</td></tr>\n</table>", Md("<table>stray<tr><td>a<td>b</table>"));
+        Assert.Equal("<table>\n<tr>x<td>a</td><td>b</td></tr>\n</table>", Md("<table><tr>x<td>a<td>b</table>"));
     }
 
     [Fact]
@@ -467,7 +519,7 @@ public class HtmlToMarkdownTests
     [Fact]
     public void CellClosingTag_InsideANestedTable_DoesNotCloseTheOuterCell()
     {
-        Assert.Equal("<table>\n<tr><td>a<br>z</td><td>b</td></tr>\n<tr><td>c</td><td>d</td></tr>\n</table>",
+        Assert.Equal("<table>\n<tr><td>a<table>\n</table>z</td><td>b</td></tr>\n<tr><td>c</td><td>d</td></tr>\n</table>",
             Md("<table><tr><td>a<table></td></table>z<td>b<tr><td>c<td>d</table>"));
     }
 

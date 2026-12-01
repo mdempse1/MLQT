@@ -226,11 +226,30 @@ The same variable drives `ModelicaParser.Tests/Visitors/AnnotationElisionCoverag
 measurement rather than an assertion: how much of an equation section hiding annotations hides.
 
 It also drives `ModelicaParser.Tests/Documentation/HtmlToMarkdownCorpusTests`, the documentation
-view's converter over every `info`/`revisions` string: none throws, no word the plain-text view gives
-is lost, and no markup is left but what is kept on purpose. **Run it after any change to
-`HtmlToMarkdown`** (`--filter "FullyQualifiedName~HtmlToMarkdownCorpusTests" --output Detailed` prints
-the sizes). Measured on 2026-12-01 over MSL 4.1: 5,156 strings, the Markdown 78.5% of the HTML's size,
-169 of 708 tables kept as HTML because a pipe table cannot hold them.
+view's converter over every `info`/`revisions` string. **Run it after any change to `HtmlToMarkdown`**,
+over as many libraries as are to hand (`--filter "FullyQualifiedName~HtmlToMarkdownCorpusTests"
+--output Detailed` prints the figures per library). It holds three things:
+
+- **Nothing breaks**: no string throws, no word the plain-text view gives is lost, and no markup is
+  left outside a table kept as HTML
+- **The structure survives** (`DocumentStructure`): the Markdown is rendered back to HTML with Markdig
+  (test-only) and both sides are counted the same way - list items and definition terms, headings,
+  code blocks and their text, tables and cells, images, link targets. A failure names the string and
+  what changed (`list items 2 -> 3`, the first differing code line). Two Markdig quirks are allowed
+  for, not the converter's: it reads `*` and `~` pairs across a pipe table's cells, and drops a
+  fenced line's extra indentation inside a list item
+- **A report to read by eye**: with `MLQT_MARKDOWN_REPORT` naming an `.html` file (put it under the
+  ignored `artifacts/`), a page with, per library, a summary row and a sample - every string the
+  structure check flagged, the tables kept as HTML, the ten largest and a seeded random draw
+  (`MLQT_MARKDOWN_REPORT_SAMPLE`, default 30) - each as the original drawn, the Markdown, and the
+  Markdown drawn. Resources resolve to files, as the MCP server gives them
+
+Measured on 2026-12-01 over ten libraries, MSL and Buildings among them: 46,543 strings, the Markdown
+78.6% of the HTML's size, 460 of 15,964 tables kept as HTML, and no structure difference. Getting
+there found seven converter defects that unit tests had not: Markdown written inside a table kept as
+HTML (where nothing reads it as Markdown), stray `<p>` between `<li>`s made items, a link inside
+`<code>` lost, a target wrapped over two lines, prose starting a line with `- `, escaping inside a
+cell, and a table in a list item without the blank line before it.
 
 ## Other opt-in measurements
 

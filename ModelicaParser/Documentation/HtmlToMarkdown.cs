@@ -461,9 +461,9 @@ public static class HtmlToMarkdown
                     var heading = OneLine(InlineOf(element.Children));
                     return heading.Length == 0 ? [] : [new string('#', element.Name[1] - '0') + " " + heading];
                 case "ul":
-                    return NonEmpty(List(element, ordered: false));
+                    return List(element, ordered: false);
                 case "ol":
-                    return NonEmpty(List(element, ordered: true));
+                    return List(element, ordered: true);
                 case "dl":
                     return NonEmpty(DefinitionList(element));
                 case "pre":
@@ -483,44 +483,57 @@ public static class HtmlToMarkdown
 
         private static IEnumerable<string> NonEmpty(string block) => block.Length == 0 ? [] : [block];
 
-        private string List(Element list, bool ordered)
+        // Content between the items - a <p> written after an </li>, as authors do - belongs to the item
+        // before it, which is where a browser draws it; content before the first item comes before the list.
+        private IEnumerable<string> List(Element list, bool ordered)
         {
             var number = ordered && int.TryParse(list.Attribute("start"), out var start) ? start : 1;
-            var items = new List<string>();
-            var stray = new List<Node>();
-
-            void AddItem(IEnumerable<Node> content)
-            {
-                var body = string.Join("\n", Blocks(content));
-                if (body.Length == 0)
-                    return;
-                var marker = ordered ? $"{number++}. " : "- ";
-                items.Add(Indent(body, marker));
-            }
+            var before = new List<Node>();
+            var items = new List<List<Node>>();
 
             foreach (var child in list.Children)
             {
                 if (child is Element { Name: "li" } item)
-                {
-                    if (stray.Count > 0)
-                    {
-                        AddItem(stray.ToList());
-                        stray.Clear();
-                    }
-
-                    AddItem(item.Children);
-                }
+                    items.Add([.. item.Children]);
+                else if (items.Count == 0)
+                    before.Add(child);
                 else
-                {
-                    stray.Add(child);
-                }
+                    items[^1].Add(child);
             }
 
-            if (stray.Count > 0)
-                AddItem(stray);
+            var blocks = Blocks(before);
+            var rendered = new List<string>();
+            foreach (var content in items)
+            {
+                var body = JoinTight(Blocks(content));
+                if (body.Length == 0)
+                    continue;
+                var marker = ordered ? $"{number++}. " : "- ";
+                rendered.Add(Indent(body, marker));
+            }
 
-            return string.Join("\n", items);
+            if (rendered.Count > 0)
+                blocks.Add(string.Join("\n", rendered));
+            return blocks;
         }
+
+        // An item's blocks one to a line, keeping the list tight - except round a table, which a reader
+        // takes for a table only after a blank line ("- If x:\n  | a | b |" read as one paragraph).
+        private static string JoinTight(List<string> blocks)
+        {
+            var joined = new StringBuilder();
+            for (var i = 0; i < blocks.Count; i++)
+            {
+                if (i > 0)
+                    joined.Append(IsTable(blocks[i]) || IsTable(blocks[i - 1]) ? "\n\n" : "\n");
+                joined.Append(blocks[i]);
+            }
+
+            return joined.ToString();
+        }
+
+        private static bool IsTable(string block) =>
+            block.StartsWith("| ", StringComparison.Ordinal) || block.StartsWith("<table>", StringComparison.Ordinal);
 
         private string DefinitionList(Element list)
         {
@@ -535,7 +548,7 @@ public static class HtmlToMarkdown
                     continue;
                 }
 
-                var body = string.Join("\n", Blocks(element.Children));
+                var body = JoinTight(Blocks(element.Children));
                 if (body.Length == 0)
                     continue;
 
@@ -607,12 +620,10 @@ public static class HtmlToMarkdown
 
         // ---- tables ----------------------------------------------------------------------------------
 
-        private sealed record Cell(Element Element, bool Header, int ColSpan, int RowSpan);
-
         private IEnumerable<string> Table(Element table)
         {
             var output = new List<string>();
-            var rows = new List<List<Cell>>();
+            var rows = new List<List<Element>>();
             var complex = false;
 
             foreach (var child in table.Children)
@@ -625,15 +636,14 @@ public static class HtmlToMarkdown
                             output.Add("**" + text + "**");
                         break;
                     case Element { Name: "tr" } row:
-                        var cells = new List<Cell>();
+                        var cells = new List<Element>();
                         foreach (var cellNode in row.Children)
                         {
                             if (cellNode is Element { Name: "td" or "th" } cell)
                             {
-                                var colSpan = Span(cell.Attribute("colspan"));
-                                var rowSpan = Span(cell.Attribute("rowspan"));
-                                complex |= colSpan > 1 || rowSpan > 1 || Contains(cell, "table", "pre");
-                                cells.Add(new Cell(cell, cell.Name == "th", colSpan, rowSpan));
+                                complex |= Span(cell.Attribute("colspan")) > 1 || Span(cell.Attribute("rowspan")) > 1 ||
+                                           Contains(cell, "table", "pre");
+                                cells.Add(cell);
                             }
                             else if (!IsBlank(cellNode))
                             {
@@ -661,21 +671,19 @@ public static class HtmlToMarkdown
             // A table of one cell is layout - a frame round an image or an equation - not data.
             if (rows.Count == 1 && rows[0].Count == 1 && !complex)
             {
-                output.AddRange(Blocks(rows[0][0].Element.Children));
+                output.AddRange(Blocks(rows[0][0].Children));
                 return output;
             }
 
+            // The caption goes inside the HTML table, as it was written.
             if (complex)
-            {
-                output.Add(HtmlTable(table, rows));
-                return output;
-            }
+                return [HtmlTable(table)];
 
             var width = rows.Max(r => r.Count);
             var lines = new List<string>();
             for (var r = 0; r < rows.Count; r++)
             {
-                var texts = rows[r].Select(c => CellText(c.Element).Replace("|", "\\|")).ToList();
+                var texts = rows[r].Select(c => CellText(c).Replace("|", "\\|")).ToList();
                 while (texts.Count < width)
                     texts.Add(string.Empty);
                 lines.Add("| " + string.Join(" | ", texts) + " |");
@@ -687,32 +695,145 @@ public static class HtmlToMarkdown
             return output;
         }
 
-        private string HtmlTable(Element table, List<List<Cell>> rows)
+        // ---- a table kept as HTML -----------------------------------------------------------------
+
+        // Written out again as HTML throughout, not with Markdown in its cells: a table is an HTML block
+        // to a Markdown reader, and nothing inside one is read as Markdown, so a link or an image written
+        // there as Markdown was text to anything that rendered it.
+        private static readonly HashSet<string> KeptAsHtml = new(StringComparer.Ordinal)
         {
-            var html = new StringBuilder("<table>\n");
-            foreach (var row in rows)
-            {
-                html.Append("<tr>");
-                foreach (var cell in row)
-                {
-                    var tag = cell.Header ? "th" : "td";
-                    html.Append('<').Append(tag);
-                    if (cell.ColSpan > 1)
-                        html.Append(" colspan=\"").Append(cell.ColSpan).Append('"');
-                    if (cell.RowSpan > 1)
-                        html.Append(" rowspan=\"").Append(cell.RowSpan).Append('"');
-                    html.Append('>').Append(CellText(cell.Element)).Append("</").Append(tag).Append('>');
-                }
+            "a", "b", "blockquote", "br", "caption", "cite", "code", "dd", "del", "dl", "dt", "em", "h1", "h2",
+            "h3", "h4", "h5", "h6", "hr", "i", "img", "kbd", "li", "ol", "p", "pre", "q", "s", "samp", "strike",
+            "strong", "sub", "sup", "table", "td", "th", "tr", "tt", "ul", "var",
+        };
 
-                html.Append("</tr>\n");
-            }
-
-            return html.Append("</table>").ToString();
+        private string HtmlTable(Element table)
+        {
+            var html = new StringBuilder();
+            WriteHtml(table, html, inPre: false);
+            return html.ToString();
         }
 
+        private void WriteHtml(Node node, StringBuilder into, bool inPre)
+        {
+            if (node is TextNode text)
+            {
+                var decoded = WebUtility.HtmlDecode(text.Text).Replace(' ', ' ');
+                // A blank line would end the HTML block; a <pre>'s lines are kept as <br>.
+                into.Append(inPre ? EncodeText(decoded).Replace("\n", "<br>") : EncodeText(CollapseWhitespace(decoded)));
+                return;
+            }
+
+            var element = (Element)node;
+            var name = element.Name;
+            if (!KeptAsHtml.Contains(name) || name == "a" && Href(element) is null)
+            {
+                WriteChildren(element, into, inPre);
+                return;
+            }
+
+            into.Append('<').Append(name);
+            switch (name)
+            {
+                case "a":
+                    Attribute(into, "href", Href(element)!);
+                    break;
+                case "img":
+                    var src = TargetOf(element, "src");
+                    if (!string.IsNullOrEmpty(src))
+                        Attribute(into, "src", rewriteTarget?.Invoke(src) ?? src);
+                    if (element.Attribute("alt") is { Length: > 0 } alt)
+                        Attribute(into, "alt", alt);
+                    break;
+                case "td" or "th":
+                    foreach (var span in new[] { "colspan", "rowspan" })
+                        if (Span(element.Attribute(span)) is var n && n > 1)
+                            Attribute(into, span, n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    break;
+                case "ol" when int.TryParse(element.Attribute("start"), out var start):
+                    Attribute(into, "start", start.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    break;
+            }
+
+            into.Append('>');
+            if (name is "br" or "img" or "hr")
+                return;
+
+            if (name is "table" or "tr")
+            {
+                // One row to a line, and nothing between the cells but the cells.
+                foreach (var child in element.Children.Where(c => !IsBlank(c)))
+                {
+                    if (name == "table" && child is Element { Name: "tr" })
+                        into.Append('\n');
+                    WriteHtml(child, into, inPre);
+                }
+
+                if (name == "table")
+                    into.Append('\n');
+            }
+            else if (name == "pre")
+            {
+                // The line break after <pre> is not part of its text.
+                var code = new StringBuilder();
+                WriteChildren(element, code, inPre: true);
+                var written = code.ToString();
+                into.Append(written.StartsWith("<br>", StringComparison.Ordinal) ? written[4..] : written);
+            }
+            else
+            {
+                WriteChildren(element, into, inPre);
+            }
+
+            into.Append("</").Append(name).Append('>');
+        }
+
+        // A container's content with the space at either end of it trimmed, which only the source's
+        // line breaks put there.
+        private void WriteChildren(Element element, StringBuilder into, bool inPre)
+        {
+            var inner = new StringBuilder();
+            foreach (var child in element.Children)
+                WriteHtml(child, inner, inPre);
+            into.Append(inPre ? inner.ToString() : inner.ToString().Trim(' '));
+        }
+
+        // A link or image target without the line break an author wrapped it at, nor the indentation
+        // around that break, nor a tab (one library writes "modelica://" and the class name on two lines).
+        private static string? TargetOf(Element element, string attribute) =>
+            element.Attribute(attribute) is { } value ? CleanTarget(value) : null;
+
+        internal static string CleanTarget(string value) =>
+            System.Text.RegularExpressions.Regex.Replace(value, @"[ \t]*[\r\n]+[ \t]*|\t", "").Trim();
+
+        private string? Href(Element anchor)
+        {
+            var href = TargetOf(anchor, "href");
+            return string.IsNullOrEmpty(href) || href.StartsWith('#') ? null : rewriteTarget?.Invoke(href) ?? href;
+        }
+
+        private static void Attribute(StringBuilder into, string name, string value) =>
+            into.Append(' ').Append(name).Append("=\"").Append(EncodeText(value).Replace("\"", "&quot;")).Append('"');
+
+        // Only what HTML needs: a non-ASCII letter stays itself.
+        private static string EncodeText(string text) =>
+            text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+
         // A cell on one line: its blocks joined, and every line break in them a <br>.
-        private string CellText(Element cell) =>
-            string.Join("<br>", Blocks(cell.Children)).Replace("\n", "<br>");
+        private int _cellDepth;
+
+        private string CellText(Element cell)
+        {
+            _cellDepth++;
+            try
+            {
+                return string.Join("<br>", Blocks(cell.Children)).Replace("\n", "<br>");
+            }
+            finally
+            {
+                _cellDepth--;
+            }
+        }
 
         private static int Span(string? value) => int.TryParse(value, out var n) && n > 1 ? n : 1;
 
@@ -760,7 +881,7 @@ public static class HtmlToMarkdown
                     Wrapped(element, into, context.InStrike ? "" : "~~", context with { InStrike = true });
                     return;
                 case "code" or "tt" or "var" or "kbd" or "samp":
-                    into.Append(CodeSpan(element));
+                    into.Append(CodeHoldingLinks(element, context) ?? CodeSpan(element));
                     return;
                 case "sub" or "sup":
                     var inner = Children(element, context).Trim();
@@ -804,6 +925,27 @@ public static class HtmlToMarkdown
             into.Append(leading).Append(marker).Append(trimmed).Append(marker).Append(trailing);
         }
 
+        // A code span is text alone, so a link inside one would be lost: "<code><a href=...>Name</a></code>",
+        // how MSL names a class in prose, is the link with its label in code; any other code holding a link
+        // keeps the link and gives up the code. Null when the element holds no link.
+        private string? CodeHoldingLinks(Element code, InlineContext context)
+        {
+            if (!Contains(code, "a"))
+                return null;
+
+            var meaningful = code.Children.Where(c => !IsBlank(c)).ToList();
+            if (meaningful is [Element { Name: "a" } anchor])
+            {
+                var label = new Element(code.Name, []);
+                label.Children.AddRange(anchor.Children);
+                var relabelled = new Element("a", anchor.Attributes);
+                relabelled.Children.Add(label);
+                return Link(relabelled, context);
+            }
+
+            return Children(code, context);
+        }
+
         private static string CodeSpan(Element element)
         {
             var raw = new StringBuilder();
@@ -819,7 +961,7 @@ public static class HtmlToMarkdown
         private string Link(Element anchor, InlineContext context)
         {
             var text = Children(anchor, context);
-            var href = anchor.Attribute("href")?.Trim();
+            var href = TargetOf(anchor, "href");
 
             // A named anchor, or a link within the page: the reader has the whole page already.
             if (string.IsNullOrEmpty(href) || href.StartsWith('#'))
@@ -843,7 +985,7 @@ public static class HtmlToMarkdown
 
         private string Image(Element img)
         {
-            var src = img.Attribute("src")?.Trim();
+            var src = TargetOf(img, "src");
             if (string.IsNullOrEmpty(src))
                 return string.Empty;
 
@@ -861,7 +1003,8 @@ public static class HtmlToMarkdown
         // ---- text ------------------------------------------------------------------------------------
 
         // A paragraph's lines, each trimmed, with no blank line at either end and at most one together.
-        private static string Paragraph(string inline)
+        // In a table cell a line is never read as a list or heading, so nothing there is escaped.
+        private string Paragraph(string inline)
         {
             var lines = inline.Split(LineBreak).Select(l => CollapseWhitespace(l).Trim()).ToList();
             var kept = new List<string>();
@@ -874,7 +1017,29 @@ public static class HtmlToMarkdown
 
             while (kept.Count > 0 && kept[^1].Length == 0)
                 kept.RemoveAt(kept.Count - 1);
-            return string.Join("\n", kept);
+            return string.Join("\n", _cellDepth > 0 ? kept : kept.Select(EscapeLineStart));
+        }
+
+        // Prose that starts a line the way a list item, heading or quote does - "<br>- normally, ..." in
+        // MSL - would be read as one, so its marker is escaped. The only escaping text gets.
+        private static string EscapeLineStart(string line)
+        {
+            var marker = 0;
+            if (line.Length > 0 && line[0] is '-' or '+' or '*' or '>')
+                marker = 1;
+            else if (line.StartsWith('#'))
+                marker = line.TakeWhile(c => c == '#').Count();
+            else if (line.Length > 0 && char.IsAsciiDigit(line[0]))
+            {
+                var digits = line.TakeWhile(char.IsAsciiDigit).Count();
+                if (digits < line.Length && line[digits] is '.' or ')')
+                    marker = digits + 1;
+            }
+
+            if (marker == 0 || (marker < line.Length && line[marker] != ' ') || line.StartsWith("**", StringComparison.Ordinal))
+                return line;
+            // "1. x" is escaped at its full stop; a backslash before a digit is only a backslash.
+            return char.IsAsciiDigit(line[0]) ? line[..(marker - 1)] + "\\" + line[(marker - 1)..] : "\\" + line;
         }
 
         private static string OneLine(string text) =>

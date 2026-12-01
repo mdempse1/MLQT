@@ -44,4 +44,5 @@ dotnet test ModelicaParser.Tests --filter "FullyQualifiedName~ModelicaRendererTe
 `ModelicaTokenClassifierTests`, `Visitors/AnnotationElisionCoverageTests` and
 `Documentation/HtmlToMarkdownCorpusTests` include checks over real libraries that run only when
 `MLQT_FIDELITY_CORPUS` names one or more library roots, so an ordinary run says nothing about them.
-Run them after changing `ModelicaTokenClassifier` or `HtmlToMarkdown`; the `test-tooling` skill has how.
+Run them after changing `ModelicaTokenClassifier` or `HtmlToMarkdown`; the `test-tooling` skill has how,
+and how `MLQT_MARKDOWN_REPORT` writes a side-by-side page of the converter's output to read by eye.
