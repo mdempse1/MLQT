@@ -1,4 +1,9 @@
 #nullable enable
+ModelicaParser.Documentation.HtmlToMarkdown
+static ModelicaParser.Documentation.HtmlToMarkdown.Convert(string? html, System.Func<string!, string?>? rewriteTarget = null) -> string!
+static ModelicaParser.Documentation.HtmlToMarkdown.FromDocumentationString(string? value, System.Func<string!, string?>? rewriteTarget = null) -> string!
+ModelicaParser.Helpers.ModelicaStringEscapes
+static ModelicaParser.Helpers.ModelicaStringEscapes.Unescape(string! written) -> string!
 ModelicaParser.DataTypes.Redeclaration.Modifications.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 ModelicaParser.DataTypes.Redeclaration.Modifications.init -> void
 const ModelicaParser.StyleRules.RuleIds.DeepConnectorReference = "MLQT.Connection.DeepReference" -> string!

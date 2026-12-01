@@ -1301,6 +1301,45 @@ public static class GraphBuilder
 
 
 
+    /// <summary>
+    /// The file a <c>modelica://</c> link in a class's documentation leads to, for showing it to a reader
+    /// rather than for checking it: resolved as every other <c>modelica://</c> resource is, with what a
+    /// link carries and a file path does not - a <c>#fragment</c> or <c>?query</c>, and percent-encoding
+    /// (<c>%20</c>) - read first. The MCP server's documentation view gives a resource as its file this way.
+    /// </summary>
+    /// <param name="uri">The link's target.</param>
+    /// <param name="libraries">The loaded libraries' names and roots.</param>
+    /// <param name="referencingFilePath">The file the link is written in, which decides between two loaded
+    /// copies of one library; null when there is none.</param>
+    /// <returns>The file's absolute path; null for anything but a <c>modelica://</c> resource (a class link
+    /// included), for a library not loaded, for a file that is not there, and for a path that climbs out
+    /// of its library with <c>..</c> - so the answer never says whether a file elsewhere on the machine
+    /// exists.</returns>
+    public static string? ResolveModelicaLinkTarget(
+        string uri, List<LibraryInfo> libraries, string? referencingFilePath)
+    {
+        const string scheme = "modelica://";
+        if (!uri.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var end = uri.IndexOfAny(['#', '?'], scheme.Length);
+        var target = Uri.UnescapeDataString(end < 0 ? uri : uri[..end]);
+        var path = ResolveModelicaUri(target, libraries, referencingFilePath);
+        if (path is null)
+            return null;
+
+        var identifier = target[scheme.Length..target.IndexOf('/', scheme.Length)];
+        var root = SelectLibrary(libraries, ModelicaName.RootLibraryOf(identifier), referencingFilePath)?.RootPath;
+        if (root is null)
+            return null;
+        var within = Path.GetRelativePath(Path.GetFullPath(root), path);
+        if (within == ".." || within.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            Path.IsPathRooted(within))
+            return null;
+
+        return File.Exists(path) ? path : null;
+    }
+
     /// <summary>Resolves a directory URI and records it, skipping duplicates and failures.</summary>
     /// <returns>False when the directory could not be resolved - it is in a library not loaded.</returns>
     private static bool AddResolved(

@@ -217,6 +217,14 @@ these two are what replaced them, and they are the whole of the host's dependenc
 - **License**: [BSD 3-Clause](https://github.com/moq/moq4/blob/main/License.txt)
 - **NuGet**: https://www.nuget.org/packages/Moq
 
+### Markdig (v0.45.0) — test-only
+- **Purpose**: Renders `HtmlToMarkdown`'s output back to HTML, so the opt-in documentation corpus test
+  can compare its structure with the original and draw it in the review report. The converter itself
+  has no dependencies; this never ships
+- **Used in**: ModelicaParser.Tests
+- **License**: [BSD 2-Clause](https://github.com/xoofx/markdig/blob/master/license.txt)
+- **NuGet**: https://www.nuget.org/packages/Markdig
+
 ### Microsoft.Playwright (v1.56.0)
 - **Purpose**: Drives a real browser against `MLQT.TestHost` for the journey tests and the
   generated documentation screenshots (see the `gui-testing` and `user-documentation` skills)
@@ -276,4 +284,4 @@ Test packages are marked as development dependencies and don't ship with the app
 | MLQT.Cli, MLQT.TestHost | none of their own _(project references only)_ |
 | MLQT.McpServer | ModelContextProtocol, Microsoft.Extensions.Hosting, Svg.Skia, SkiaSharp.NativeAssets.Linux |
 | MLQT.McpTester | Photino.Blazor, Microsoft.AspNetCore.Components.WebView, ModelContextProtocol, Microsoft.Extensions.Logging.Debug _(MudBlazor through MLQT.UI.Theme)_ |
-| Test Projects | xunit.v3, coverlet.MTP, Microsoft.Testing.Extensions.TrxReport (Moq in DymolaInterface/OpenModelicaInterface/Services/Shared/McpServer tests; MLQT.Shared.Tests also bunit; RevisionControl.Tests also SharpSvn; DymolaInterface.Tests also DependencyInjection; MLQT.Journeys also Microsoft.Playwright and LibGit2Sharp) |
+| Test Projects | xunit.v3, coverlet.MTP, Microsoft.Testing.Extensions.TrxReport (Moq in DymolaInterface/OpenModelicaInterface/Services/Shared/McpServer tests; ModelicaParser.Tests also Markdig; MLQT.Shared.Tests also bunit; RevisionControl.Tests also SharpSvn; DymolaInterface.Tests also DependencyInjection; MLQT.Journeys also Microsoft.Playwright and LibGit2Sharp) |

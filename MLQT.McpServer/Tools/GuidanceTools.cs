@@ -281,7 +281,10 @@ public sealed class GuidanceTools
               In a call for several classes a base is given once, and later classes name it with givenWith.
             - 'connections': its connect equations, nested ones included.
             - 'documentation': the description plus the Documentation(info/revisions) prose;
-              documentationFormat 'text' strips HTML, 'html' returns it raw. It also gives each base
+              documentationFormat 'markdown' (default) keeps paragraphs, lists, tables, links and code
+              blocks - a modelica://Full.Class.Id link names a class to read next, and a resource that is
+              on disk is given as its file path; 'html' returns the HTML itself, 'text' only its words
+              (code blocks removed). It also gives each base
               class's description and info, nearest base first, each under its class id - what a class
               does is often written once, on the interface it extends. Bases with no info, and icon
               classes (which declare nothing and extend only icons), are skipped and counted under
