@@ -45,6 +45,24 @@ public static class RepositorySettings
         "nothing but parse errors, and classes are written as composed. Turn on the rules you want, and " +
         "ApplyFormattingRules, with mlqt_style_settings.";
 
+    /// <summary>
+    /// What mlqt_check says when the settings it checked with turn no style rule on: that it looked for
+    /// parse errors only, so an empty answer is not a clean bill. Without it, "findingCount": 0 under the
+    /// defaults read exactly as a library that passed every rule.
+    /// </summary>
+    /// <param name="checkedWith">Where the settings came from, as a phrase: "the settings passed", the
+    /// repository's file, or no repository.</param>
+    /// <param name="inRepository">Whether mlqt_style_settings can change them: only a repository has settings
+    /// to change.</param>
+    /// <param name="what">What looked for parse errors only: the whole check, or the part of it named.</param>
+    internal static string NoRuleEnabled(string checkedWith, bool inRepository, string what = "this check") =>
+        $"No style rule is turned on in {checkedWith}, so {what} looked for parse errors only: no findings " +
+        "does not mean the code meets any style rule. " +
+        (inRepository
+            ? "Turn on the rules you want with mlqt_style_settings, or pass settings for one call."
+            : "Pass settings for this call, or create or load the library in a repository (a folder with a " +
+              ".mlqt/settings.json) and turn rules on there with mlqt_style_settings.");
+
     /// <summary>Why a class's writes are not formatted, as a phrase, or null when they are.</summary>
     internal static string? WhyWritesAreNotFormatted(StyleCheckingSettings? settings) =>
         settings is null ? "it is in no repository, so it has no formatting rules"

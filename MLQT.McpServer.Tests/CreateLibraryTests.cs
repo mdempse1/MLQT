@@ -150,6 +150,53 @@ public class CreateLibraryTests
         var check = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", new() { ["classId"] = "Lib.bad_name" }));
 
         Assert.Contains("\"findingCount\":0", check);
+        // And mlqt_check says so itself, so zero findings is not read as a clean class.
+        Assert.Contains("No style rule is turned on in repository", check);
+        Assert.Contains("mlqt_style_settings", check);
+
+        var library = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", new() { ["libraryId"] = "Lib" }));
+        Assert.Contains("No style rule is turned on in repository", library);
+
+        // With a rule on, nothing of the kind is said.
+        var ruled = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", new()
+        {
+            ["classId"] = "Lib.bad_name",
+            ["settings"] = new Dictionary<string, object?> { ["classHasDescription"] = true },
+        }));
+        Assert.DoesNotContain("No style rule is turned on", ruled);
+        Assert.DoesNotContain("\"findingCount\":0", ruled);
+    }
+
+    [Fact]
+    public async Task Check_OfSourceText_WithNoRepository_SaysNoRuleIsOn_AndHowToTurnThemOn()
+    {
+        await using var server = await InProcessServer.StartAsync();
+
+        var check = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check",
+            new() { ["source"] = "model m\nend m;" }));
+
+        Assert.Contains("No style rule is turned on in the settings used, because the code is in no repository", check);
+        Assert.Contains("Pass settings for this call", check);
+    }
+
+    [Fact]
+    public async Task Check_OfEveryLibrary_NamesOnlyTheOnesWithNoRuleOn()
+    {
+        await using var server = await InProcessServer.StartAsync();
+        var bare = server.TempDirectory();
+        var ruled = server.TempDirectory();
+        await server.CallAsync("mlqt_create_library", new() { ["name"] = "Bare", ["directory"] = bare });
+        Directory.CreateDirectory(Path.Combine(ruled, ".mlqt"));
+        File.WriteAllText(SettingsFile(ruled), new ModelicaGraph.StyleCheckingSettings { ClassHasDescription = true }.ToJson() + "\n");
+        await server.CallAsync("mlqt_create_library", new() { ["name"] = "Ruled", ["directory"] = ruled });
+
+        using var check = System.Text.Json.JsonDocument.Parse(
+            MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", [])));
+        var note = check.RootElement.GetProperty("style").GetProperty("note").GetString();
+
+        Assert.Contains("the settings of 'Bare'", note);
+        Assert.Contains("the check of those libraries", note);
+        Assert.DoesNotContain("'Ruled'", note);
     }
 
     [Fact]
