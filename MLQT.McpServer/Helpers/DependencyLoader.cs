@@ -200,7 +200,7 @@ internal sealed class DependencyLoader
     /// replacing it does, so that the caller can tell whether it is its own.
     /// </summary>
     private string AnotherCopy(string name, LoadedLibrary existing, string path) =>
-        $"'{name}' is already loaded from '{existing.SourcePath}', loaded {_session.LoadedAgo(existing.Id)}, and " +
+        $"'{name}' is already loaded from '{existing.SourcePath}', loaded {_session.LoadedAgo(existing)}, and " +
         $"'{path}' is another copy. MLQT holds one copy of a library, and a class id does not say whose: if " +
         "this conversation did not load that copy, it may be another task's using this MLQT server, or an " +
         $"earlier conversation's. Replacing it unloads it, and every later MLQT edit to {name}'s classes - that " +
@@ -373,8 +373,8 @@ internal sealed class DependencyLoader
                 await _repositories.RefreshRepositoryAsync(repositoryId);
                 return;
             }
-            var back = await _libraries.AddLibraryFromPathAsync(existing.SourcePath);
-            _session.SetOrigin(back, Explicit);
+            // Back from the same path, so as it came in: its origin was never forgotten (Unload).
+            await _libraries.AddLibraryFromPathAsync(existing.SourcePath);
         }
         catch (ArgumentException)
         {
@@ -385,12 +385,11 @@ internal sealed class DependencyLoader
 
     private bool IsLoaded(LoadedLibrary library) => _libraries.Libraries.Any(l => l.Id == library.Id);
 
-    private void Unload(LoadedLibrary library)
-    {
-        _libraries.RemoveLibrary(library.Id);
-        _session.ForgetOrigin(library);
-        _session.FoundInTheInstall.Remove(SessionState.InstallKey(library.SourcePath));
-    }
+    // How the library came in is left recorded: both are kept by path, so they still describe the copy
+    // RestoreIfGoneAsync puts back when the one it made way for fails to load - a library a search found
+    // came back explicit, and was never searched for again. Every route that loads a library records how
+    // it came in, so a stale record is overwritten before anything reads it.
+    private void Unload(LoadedLibrary library) => _libraries.RemoveLibrary(library.Id);
 
     // Explicit either way; tied to the install when a script found it there by name, and not when a
     // caller named its path.

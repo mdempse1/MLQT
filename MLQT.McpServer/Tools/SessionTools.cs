@@ -186,7 +186,7 @@ public sealed class SessionTools
             // the library is checked and formatted by settings from its first class - and mlqt_style_settings
             // can change them - rather than being a library in no repository until a reset and a reload.
             if (settingsCreated)
-                await WriteDefaultSettingsAsync(settingsPath);
+                RepositoryService.WriteDefaultSettingsFile(home.Root);
         }
         catch (Exception ex)
         {
@@ -277,27 +277,16 @@ public sealed class SessionTools
         }
     }
 
-    /// <summary>
-    /// The default settings, written as <c>RepositoryService</c> writes a repository's first settings file:
-    /// the defaults recorded, LF line endings, a final newline.
-    /// </summary>
-    private static async Task WriteDefaultSettingsAsync(string settingsPath)
-    {
-        var settings = new StyleCheckingSettings();
-        settings.RecordDefaults();
-        Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
-        await File.WriteAllTextAsync(settingsPath, settings.ToJson() + "\n");
-    }
-
     private static string SettingsNote(RepositoryHome home, bool created, bool formatsWrites)
     {
         if (created)
             return RepositorySettings.DefaultsInUse(home.Root);
         var where = $"The library is part of the repository at '{home.Root}' and uses its .mlqt/settings.json.";
         var formatting = formatsWrites
-            ? " Classes written into it are formatted with those rules."
-            : " Its settings have ApplyFormattingRules off, so classes are written as composed: turn it on, or " +
-              "change any other setting, with mlqt_style_settings.";
+            ? " Classes written into it, and edits to them, are formatted with those rules."
+            : " mlqt_write_class formats each class it writes with those rules, but they have ApplyFormattingRules " +
+              "off, so mlqt_edit_class writes its changes as composed: turn it on, or change any other setting, " +
+              "with mlqt_style_settings.";
         return where + formatting;
     }
 
@@ -515,7 +504,7 @@ public sealed class SessionTools
         l.ModelIds.Count, l.TopLevelModelIds.Count, l.RepositoryId, l.Revision,
         detailed ? DeclaredDependencies(l) : DeclaredDependencies(l).Where(d => _libraries.Libraries.All(x => x.Name != d.Name)).ToList(),
         l.Version, l.ReadOnlySource is { } readOnlySource ? WireNames.Of(readOnlySource) : null,
-        _session.LoadedAt(l.Id).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        _session.LoadedAt(l).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
         _session.OriginOf(l));
 
     // The library's declared dependencies (its top-level package's `uses(...)` annotation), so the caller

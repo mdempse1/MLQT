@@ -73,7 +73,7 @@ public sealed class FormattingTools
         var repository = library?.RepositoryId is { } id ? _repositories.GetRepository(id) : null;
         var why = classId is null ? "text given as source has no repository's settings"
             : repository is null ? "the code is in no repository, so it has no layout settings"
-            : $"repository '{repository.Name}''s settings turn none on";
+            : $"the settings of repository '{repository.Name}' turn none on";
         var how = repository is null
             ? "Pass the options you want for this call."
             : "Turn the ones you want on with mlqt_style_settings, which mlqt_check then judges the layout by, " +

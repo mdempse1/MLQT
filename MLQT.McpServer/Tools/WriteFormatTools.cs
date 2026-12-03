@@ -119,7 +119,7 @@ public sealed class WriteFormatTools
             }
         }
         return new WriteClassResult(preview, written,
-            RepositorySettings.AfterWrite(TargetsOf(classes.Select(c => c.ParentId))));
+            RepositorySettings.AfterWrite(TargetsOf(written.Select(w => w.ClassId))));
 
         ToolError Failed(int index, string why) => new(
             $"Class {index} was not written: {why}" +
@@ -127,10 +127,14 @@ public sealed class WriteFormatTools
                 $" Written before it: {string.Join(", ", written.Select(w => w.ClassId))}; nothing after it was tried."));
     }
 
-    // Asked of the package each class was written into: a previewed class is not in the graph.
-    private IEnumerable<(LoadedLibrary, Repository?)> TargetsOf(IEnumerable<string?> parentIds) =>
-        parentIds
-            .Select(p => string.IsNullOrWhiteSpace(p) ? null : _libraries.GetOwningLibrary(p))
+    // Asked of each class written, by its full id - not of its parent, which a top-level class replaced
+    // with no parentId does not have, so the answer said nothing about its formatting. A class only
+    // previewed is not in the graph, and is found by the library its id starts with.
+    private IEnumerable<(LoadedLibrary, Repository?)> TargetsOf(IEnumerable<string?> classIds) =>
+        classIds
+            .Select(id => string.IsNullOrWhiteSpace(id) ? null
+                : _libraries.GetOwningLibrary(id)
+                  ?? _libraries.Libraries.FirstOrDefault(l => l.Name == ModelicaName.RootLibraryOf(id)))
             .OfType<LoadedLibrary>()
             .Select(l => (l, l.RepositoryId is { } id ? _repositories.GetRepository(id) : null));
 

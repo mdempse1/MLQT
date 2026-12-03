@@ -231,6 +231,24 @@ public class FormatsWritesTests
         Assert.Contains("mlqt_style_settings", res.Note);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATopLevelClassReplaced_WithNoParentId_StillCarriesTheNote(bool preview)
+    {
+        // The library was looked up from each class's parentId, which a top-level class has none of, so
+        // the answer said nothing about how what was written was formatted.
+        var (host, root) = await Repository(applyFormattingRules: false);
+        using var _ = host;
+        await Session(host).LoadRepository(root);
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass(
+            [new() { Source = "package P \"the package\"\nend P;" }], replace: true, preview: preview));
+
+        Assert.Equal("P", Assert.Single(res.Written).ClassId);
+        Assert.Contains("ApplyFormattingRules is off", res.Note);
+    }
+
     [Fact]
     public async Task AWholeClassWritten_IntoALibraryFromNoRepository_IsLaidOut_AndTheNoteSaysSo()
     {

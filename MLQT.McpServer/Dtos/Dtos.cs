@@ -34,9 +34,10 @@ public sealed record LibrarySummary(
 /// <summary>A dependency a library declares via its <c>uses</c> annotation, e.g. Modelica 4.0.0.</summary>
 public sealed record LibraryDependency(string Name, string? Version);
 
-/// <param name="FormatsWrites">Whether a class written in this repository is formatted with its rules
-/// as it is written - its settings' ApplyFormattingRules. When false, what you write is left as you
-/// wrote it: call mlqt_format on it, or its library, when you have finished writing.</param>
+/// <param name="FormatsWrites">Whether an edit in this repository - mlqt_edit_class, or a move with
+/// mlqt_refactor_class - is written formatted with its rules: its settings' ApplyFormattingRules. When
+/// false, an edit is left as you wrote it: call mlqt_format on the class, or its library, when you have
+/// finished. mlqt_write_class formats every class it writes either way.</param>
 public sealed record RepositorySummary(
     string Id,
     string Name,

@@ -86,28 +86,52 @@ public sealed class SessionState
     /// <summary>Whether <paramref name="sourcePath"/> is a library <see cref="FoundInTheInstall"/>.</summary>
     internal bool IsFoundInTheInstall(string sourcePath) => FoundInTheInstall.Contains(InstallKey(sourcePath));
 
-    /// <summary>The form of a library's path <see cref="FoundInTheInstall"/> holds.</summary>
-    internal static string InstallKey(string sourcePath) => Path.GetFullPath(sourcePath).TrimEnd('/', '\\');
+    /// <summary>The form of a library's path <see cref="FoundInTheInstall"/>, <see cref="LibraryOrigins"/>
+    /// and the load times hold. A library a host supplied from memory is under
+    /// <see cref="ModelicaGraph.ReadOnlySources.InMemoryPathPrefix"/>, never on disk, and keeps its path as it
+    /// is rather than having the working folder put in front of it.</summary>
+    internal static string InstallKey(string sourcePath) =>
+        sourcePath.StartsWith(ModelicaGraph.ReadOnlySources.InMemoryPathPrefix, StringComparison.Ordinal)
+            ? sourcePath
+            : Path.GetFullPath(sourcePath).TrimEnd('/', '\\');
 
     // ---- When each library came in (B505) -------------------------------------------------------
     //
     // A server outlives a conversation - a client keeps it across /clear and new sessions - and can be
     // shared by tasks running at once, and MCP gives it no conversation id to tell them apart. What it
     // can do is say how old what it holds is, so an agent that did not load a library can see it did not.
+    //
+    // Kept by path (InstallKey), as the origins are: mlqt_session's reload loads a library again under a
+    // new id, and kept by id a library another task loaded hours ago read as loaded a moment ago after any
+    // reload - the very answer that tells an agent the copy is its own, and so may be replaced.
 
-    private readonly Dictionary<string, DateTimeOffset> _loadedAt = new(StringComparer.Ordinal);
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private readonly Dictionary<string, DateTimeOffset> _loadedAt = new(PathComparer);
 
     /// <summary>The clock load times are read from. A test sets it.</summary>
     internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
 
+    /// <summary>Records the first time each of <paramref name="libraries"/> is seen, and forgets any no
+    /// longer loaded.</summary>
+    internal void NoteLibraries(IEnumerable<MLQT.Services.DataTypes.LoadedLibrary> libraries) =>
+        NoteLibraries(libraries.Select(l => InstallKey(l.SourcePath)));
+
+    /// <summary>When the library was first seen loaded, from its path; now, if this is the first time.</summary>
+    internal DateTimeOffset LoadedAt(MLQT.Services.DataTypes.LoadedLibrary library) => LoadedAt(InstallKey(library.SourcePath));
+
+    /// <summary>How long ago the library came in, from its path.</summary>
+    internal string LoadedAgo(MLQT.Services.DataTypes.LoadedLibrary library) => LoadedAgo(InstallKey(library.SourcePath));
+
     /// <summary>
-    /// Records the first time each of <paramref name="libraryIds"/> is seen, and forgets any no longer
+    /// Records the first time each of <paramref name="libraryKeys"/> is seen, and forgets any no longer
     /// loaded. Called around every tool call, so a library is timed by the call that loaded it, whatever
     /// loaded it - a load tool, a repository, a host supplying it.
     /// </summary>
-    internal void NoteLibraries(IEnumerable<string> libraryIds)
+    internal void NoteLibraries(IEnumerable<string> libraryKeys)
     {
-        var ids = libraryIds.ToHashSet(StringComparer.Ordinal);
+        var ids = libraryKeys.ToHashSet(PathComparer);
         lock (_loadedAt)
         {
             var now = Clock();
@@ -118,21 +142,22 @@ public sealed class SessionState
         }
     }
 
-    /// <summary>When the library was first seen loaded; now, if this is the first time it is asked about.</summary>
-    internal DateTimeOffset LoadedAt(string libraryId)
+    /// <summary>When the library under <paramref name="libraryKey"/> (its <see cref="InstallKey"/>) was first
+    /// seen loaded; now, if this is the first time it is asked about.</summary>
+    internal DateTimeOffset LoadedAt(string libraryKey)
     {
         lock (_loadedAt)
         {
-            if (!_loadedAt.TryGetValue(libraryId, out var at))
-                _loadedAt[libraryId] = at = Clock();
+            if (!_loadedAt.TryGetValue(libraryKey, out var at))
+                _loadedAt[libraryKey] = at = Clock();
             return at;
         }
     }
 
     /// <summary>How long ago the library came in, for a sentence: "34 minutes ago".</summary>
-    internal string LoadedAgo(string libraryId)
+    internal string LoadedAgo(string libraryKey)
     {
-        var age = Clock() - LoadedAt(libraryId);
+        var age = Clock() - LoadedAt(libraryKey);
         return age.TotalMinutes < 1 ? "less than a minute ago"
             : age.TotalHours < 2 ? $"{(int)age.TotalMinutes} minute{((int)age.TotalMinutes == 1 ? "" : "s")} ago"
             : $"{(int)age.TotalHours} hours ago";

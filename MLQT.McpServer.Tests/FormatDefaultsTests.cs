@@ -144,7 +144,8 @@ public class FormatDefaultsTests
         var all = ToolAssert.Ok<LibraryFormatResult>(await Tools(host).Format(library: "P", preview: true));
 
         Assert.Contains("reordered nothing", one.Note);
-        Assert.Contains("settings turn none on", one.Note);
+        Assert.Contains("the settings of repository '", one.Note);
+        Assert.Contains("' turn none on", one.Note);
         Assert.Contains("mlqt_style_settings", one.Note);
         Assert.Equal(one.Note, all.Note);
     }

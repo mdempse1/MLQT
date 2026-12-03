@@ -250,7 +250,7 @@ public sealed class StyleTools
     private static string NoRuleMessage(bool passed, Repository? repository) =>
         passed ? RepositorySettings.NoRuleEnabled("the settings passed", inRepository: true)
         : repository is not null
-            ? RepositorySettings.NoRuleEnabled($"repository '{repository.Name}''s .mlqt/settings.json", inRepository: true)
+            ? RepositorySettings.NoRuleEnabled($"the .mlqt/settings.json of repository '{repository.Name}'", inRepository: true)
             : RepositorySettings.NoRuleEnabled("the settings used, because the code is in no repository", inRepository: false);
 
     /// <summary>

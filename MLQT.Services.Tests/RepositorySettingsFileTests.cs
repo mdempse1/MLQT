@@ -62,6 +62,28 @@ public class RepositorySettingsFileTests : IDisposable
     }
 
     [Fact]
+    public async Task TheDefaultSettingsFileWrittenAhead_IsTheOneAddingTheRepositoryWrites()
+    {
+        // The MCP server's mlqt_create_library makes a folder a repository before adding it, and kept a
+        // copy of how the first settings file is written: the two files could drift apart unnoticed.
+        var service = Build();
+        var added = WriteRepository("Added");
+        await service.AddRepositoryAsync(added, startMonitoring: false);
+        await service.SaveRepositorySettingsAsync();
+        var ahead = WriteRepository("Ahead");
+
+        var path = RepositoryService.WriteDefaultSettingsFile(ahead);
+
+        Assert.Equal(SettingsPath(ahead), path);
+        Assert.Equal(File.ReadAllText(SettingsPath(added)), File.ReadAllText(path));
+
+        // And a file there already is left alone.
+        File.WriteAllText(path, Committed);
+        RepositoryService.WriteDefaultSettingsFile(ahead);
+        Assert.Equal(Committed, File.ReadAllText(path));
+    }
+
+    [Fact]
     public async Task ReorderingRepositories_LeavesEverySettingsFileAlone()
     {
         var service = Build();

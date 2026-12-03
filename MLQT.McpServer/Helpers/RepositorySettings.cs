@@ -41,8 +41,9 @@ public static class RepositorySettings
     /// <remarks>The one wording, for mlqt_load and mlqt_create_library alike.</remarks>
     internal static string DefaultsInUse(string repositoryRoot) =>
         $"'{repositoryRoot}' had no .mlqt/settings.json, so it uses the default style settings, now written " +
-        "there. The defaults turn no style rule on and leave ApplyFormattingRules off: mlqt_check reports " +
-        "nothing but parse errors, and classes are written as composed. Turn on the rules you want, and " +
+        "there. The defaults turn no style rule on and leave ApplyFormattingRules off: mlqt_check's style " +
+        "check reports nothing but parse errors, mlqt_write_class lays each line out but reorders nothing, " +
+        "and mlqt_edit_class writes its changes as composed. Turn on the rules you want, and " +
         "ApplyFormattingRules, with mlqt_style_settings.";
 
     /// <summary>

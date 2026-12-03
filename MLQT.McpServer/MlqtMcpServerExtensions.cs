@@ -100,7 +100,7 @@ public static class MlqtMcpServerExtensions
         static void Note(IServiceProvider? provider)
         {
             if (provider?.GetService<SessionState>() is { } session && provider.GetService<ILibraryDataService>() is { } libraries)
-                session.NoteLibraries(libraries.Libraries.Select(l => l.Id));
+                session.NoteLibraries(libraries.Libraries.ToList());
         }
 
         // The instructions are returned in the initialize response; see ServerInstructions for what they

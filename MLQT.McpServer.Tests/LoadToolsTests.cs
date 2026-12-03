@@ -1,5 +1,6 @@
 using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
+using MLQT.McpServer.Services;
 using MLQT.McpServer.Tools;
 
 namespace MLQT.McpServer.Tests;
@@ -355,6 +356,63 @@ public class LoadToolsTests
 
         Assert.Equal("explicit", status.Single(l => l.Name == "App").Origin);
         Assert.Equal("search", status.Single(l => l.Name == "Dep").Origin);
+    }
+
+    [Fact]
+    public async Task ALibraryPutBackAfterAFailedReplacement_KeepsHowItCameIn()
+    {
+        // An explicit copy takes a searched one's place by unloading it first, and puts it back if the
+        // copy then fails to load. The library put back was marked explicit, so a later explicit copy was
+        // refused and a new install did not search for it again.
+        using var w = new World();
+        await w.Load("Project/App");
+        // A file of that name holding no class: it is taken for a copy of Dep, and loads nothing.
+        Directory.CreateDirectory(w.Path_("Broken"));
+        File.WriteAllText(w.Path_("Broken/Dep.mo"), "within;\n");
+
+        var res = ToolAssert.Ok<LoadResult>(await w.Tools().Load([w.Path_("Broken/Dep.mo")], withDependencies: false));
+
+        Assert.NotEmpty(res.Errors);
+        var dep = Assert.Single(w.Host.Libraries.Libraries, l => l.Name == "Dep");
+        Assert.Equal(w.Path_("Project/Dep"), dep.SourcePath.TrimEnd('/', '\\'));
+        Assert.Equal("search", w.Host.Session.OriginOf(dep));
+    }
+
+    [Fact]
+    public async Task AReload_KeepsWhenEachLibraryWasLoaded()
+    {
+        // The other answer kept by id: after a reload a library loaded hours ago read as loaded a moment
+        // ago, which is what tells an agent a copy is its own and may be replaced (B505).
+        using var w = new World();
+        var now = DateTimeOffset.UtcNow;
+        w.Host.Session.Clock = () => now;
+        await w.Load("Project/App");
+        w.Host.Session.NoteLibraries(w.Host.Libraries.Libraries.ToList());
+        var loadedAt = w.Host.Session.LoadedAt(w.Host.Libraries.Libraries.Single(l => l.Name == "Dep"));
+
+        now = now.AddHours(3);
+        var session = new SessionTools(w.Host.Libraries, w.Host.Repositories, w.Host.Resources, w.Host.Session);
+        Assert.IsNotType<ToolError>(await session.Reload());
+        w.Host.Session.NoteLibraries(w.Host.Libraries.Libraries.ToList());
+
+        var dep = w.Host.Libraries.Libraries.Single(l => l.Name == "Dep");
+        Assert.Equal(loadedAt, w.Host.Session.LoadedAt(dep));
+        Assert.Equal("3 hours ago", w.Host.Session.LoadedAgo(dep));
+    }
+
+    [Fact]
+    public async Task AnUnloadedLibrary_ForgetsHowItCameIn()
+    {
+        // Origins are kept by path, so mlqt_session's unload has to forget one, or the same folder loaded
+        // later by a route that records none would come back as it was.
+        using var w = new World();
+        await w.Load("Project/App");
+        var dep = w.Host.Libraries.Libraries.Single(l => l.Name == "Dep");
+        var session = new SessionTools(w.Host.Libraries, w.Host.Repositories, w.Host.Resources, w.Host.Session);
+
+        Assert.IsNotType<ToolError>(session.UnloadLibrary("Dep"));
+
+        Assert.False(w.Host.Session.LibraryOrigins.ContainsKey(SessionState.InstallKey(dep.SourcePath)));
     }
 
     [Theory]

@@ -151,11 +151,11 @@ public class CreateLibraryTests
 
         Assert.Contains("\"findingCount\":0", check);
         // And mlqt_check says so itself, so zero findings is not read as a clean class.
-        Assert.Contains("No style rule is turned on in repository", check);
+        Assert.Contains("No style rule is turned on in the .mlqt/settings.json of repository", check);
         Assert.Contains("mlqt_style_settings", check);
 
         var library = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", new() { ["libraryId"] = "Lib" }));
-        Assert.Contains("No style rule is turned on in repository", library);
+        Assert.Contains("No style rule is turned on in the .mlqt/settings.json of repository", library);
 
         // With a rule on, nothing of the kind is said.
         var ruled = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", new()
