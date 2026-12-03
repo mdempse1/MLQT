@@ -155,7 +155,7 @@ public sealed class SearchTools
             return ("description", description!);
 
         var info = DocumentationExtractor.Extract(tree).Info;
-        var plain = info is null ? null : TextExtractor.StripHtml(info);
+        var plain = info is null ? null : TextExtractor.StripHtml(ModelicaStringEscapes.Unescape(info));
         if (q.AllIn(plain))
             return ("documentation", plain!);
         if (q.AllInAny(description, plain))

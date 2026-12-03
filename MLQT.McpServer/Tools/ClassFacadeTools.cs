@@ -72,7 +72,8 @@ public sealed class ClassFacadeTools
         [Description("For 'source': include annotations. Default false.")] bool includeAnnotations = false,
         [Description("For 'interface' and 'elements': include inherited members. Default true.")] bool includeInherited = true,
         [Description("For 'elements': include protected ones. Default false.")] bool includeProtected = false,
-        [Description("For 'documentation': 'text' (default) or 'html'.")] string documentationFormat = "text",
+        [Description("For 'documentation': 'markdown' (default; a modelica://Class.Id link names a class), " +
+                     "'html' the HTML itself, or 'text' with all markup and code removed.")] string documentationFormat = "markdown",
         [Description("For 'documentation': also each base class's documentation, nearest first, labelled with its " +
                      "class; bases with none are skipped and long chains are cut, naming the rest. Default true; " +
                      "false for the class's own alone.")]
