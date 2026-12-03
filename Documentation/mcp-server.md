@@ -243,6 +243,12 @@ An agent must not author a model by sending it to the simulator as a string (Ope
 never written to your library, and MLQT cannot see, check or format it. And if the simulator, or
 anything else, writes a `.mo` file, `mlqt_session`'s reload brings MLQT up to date.
 
+The server does not watch your files, and it composes every edit from the text it read. So a tool that
+would write a file changed on disk since MLQT read it — by an editor, a script, `sed` or a pull — refuses
+and names the file rather than putting the old text back; reload, read the class again, and repeat the
+edit. Importing with `mlqt_write_class`'s `importFrom` reads the files as they are now, so a file a
+generator rewrote in place is adopted, not refused.
+
 ## Making an agent reach for it
 
 An agent always has its own tools for reading and editing files, and prefers them by default; the

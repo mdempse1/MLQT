@@ -464,7 +464,7 @@ public class SuppliedLibraryToolTests : IAsyncLifetime
         Assert.NotNull(file);
 
         Assert.False(FileWritability.IsWritable(file.FilePath));
-        Assert.NotNull(FileWritability.PreflightWritable([file.FilePath], "edit"));
+        Assert.NotNull(FileWritability.PreflightWritable(_host.Libraries, [file.FilePath], "edit"));
     }
 
     [Fact]

@@ -375,7 +375,8 @@ public sealed class GuidanceTools
               See the 'diagrams' topic for the conventions to place by.
 
             After an external change (a manual edit or VCS pull), mlqt_session with action 'reload'
-            re-reads from disk. Then validate: mlqt_check with style, spelling and references.
+            re-reads from disk. Until then an edit or format of a changed file is refused, naming it: the
+            edit was composed from the text MLQT read, and writing it would undo the change. Then validate: mlqt_check with style, spelling and references.
             Type/unit/equation-balance and simulation are out of scope here — reload the file in a
             simulator and check it there (see the 'simulators' topic).
             """,

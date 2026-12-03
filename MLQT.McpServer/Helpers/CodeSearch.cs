@@ -33,7 +33,8 @@ internal static class CodeSearch
         if (string.IsNullOrEmpty(query))
             return new ToolError("query must be the text to look for in the code.");
 
-        Func<string, bool> matches;
+        // Where on the line the query matched, or null: the snippet is cut around it.
+        Func<string, (int Index, int Length)?> matches;
         if (regex)
         {
             Regex pattern;
@@ -46,12 +47,12 @@ internal static class CodeSearch
             {
                 return new ToolError($"query is not a valid regular expression: {ex.Message}");
             }
-            matches = line => pattern.IsMatch(line);
+            matches = line => pattern.Match(line) is { Success: true } m ? (m.Index, m.Length) : null;
         }
         else
         {
             var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            matches = line => line.Contains(query, comparison);
+            matches = line => line.IndexOf(query, comparison) is var at and >= 0 ? (at, query.Length) : null;
         }
 
         string? onlyLibrary = null;
@@ -88,13 +89,14 @@ internal static class CodeSearch
                 string? filePath = null;
                 for (var i = 0; i < lines.Length; i++)
                 {
-                    if (masked.Contains(i) || !matches(lines[i]))
+                    if (masked.Contains(i) || matches(lines[i]) is not { } match)
                         continue;
                     total++;
                     if (total <= offset || items.Count >= limit)
                         continue;
                     filePath ??= FilePathOf(libraries, model);
-                    items.Add(new CodeSearchItem(model.Id, i + 1, filePath, FileLine(model, i + 1), Shorten(lines[i])));
+                    items.Add(new CodeSearchItem(model.Id, i + 1, filePath, FileLine(model, i + 1),
+                        Shorten(lines[i], match.Index, match.Length)));
                 }
             }
         }
@@ -149,9 +151,25 @@ internal static class CodeSearch
         return model.StartLine + sourceLine - 1;
     }
 
-    private static string Shorten(string line)
+    /// <summary>
+    /// The line trimmed, and when it is longer than <see cref="MaxLineLength"/>, the part of it around
+    /// the match, with "…" where text was cut. Cut from the start, a library example's extends clause -
+    /// often one line of a thousand characters - lost the very modifier the search had found.
+    /// </summary>
+    internal static string Shorten(string line, int matchIndex, int matchLength)
     {
         var trimmed = line.Trim();
-        return trimmed.Length <= MaxLineLength ? trimmed : trimmed[..MaxLineLength] + "…";
+        if (trimmed.Length <= MaxLineLength)
+            return trimmed;
+
+        var lead = line.Length - line.TrimStart().Length;
+        var at = Math.Clamp(matchIndex - lead, 0, trimmed.Length);
+        var length = Math.Min(matchLength, trimmed.Length - at);
+
+        // The match in the middle of the window, or from its start when it is longer than the window.
+        var start = length >= MaxLineLength ? at : at - (MaxLineLength - length) / 2;
+        start = Math.Clamp(start, 0, trimmed.Length - MaxLineLength);
+        var end = start + MaxLineLength;
+        return (start > 0 ? "…" : "") + trimmed[start..end] + (end < trimmed.Length ? "…" : "");
     }
 }

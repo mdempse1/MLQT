@@ -99,6 +99,48 @@ public class FindToolsTests
     }
 
     [Fact]
+    public void Code_ALongLine_IsCutAroundTheMatch_NotFromItsStart()
+    {
+        // A library example's extends clause is often one line of a thousand characters; cut from the
+        // start, the modifier the search found was not in the text returned.
+        using var host = new TestHost();
+        var modifiers = string.Join(", ", Enumerable.Range(1, 60).Select(i => $"p{i}={i}"));
+        var dir = host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["package.mo"] = $"within;\npackage W \"w\"\n  model Ex \"e\"\n    extends Base({modifiers}, needle=7);\n  end Ex;\nend W;\n",
+        });
+        host.Libraries.AddLibraryFromDirectoryAsync(dir).GetAwaiter().GetResult();
+
+        var hit = Assert.Single(Code(new FindTools(host.Libraries), "needle=7").Items);
+        var regexHit = Assert.Single(Code(new FindTools(host.Libraries), @"needle=\d", regex: true).Items);
+
+        Assert.Contains("needle=7", hit.Text);
+        Assert.StartsWith("…", hit.Text);
+        Assert.Equal(hit.Text, regexHit.Text);
+    }
+
+    [Theory]
+    [InlineData(0, 3, "", "…")]        // a match at the start: cut at the end only
+    [InlineData(150, 3, "…", "…")]     // in the middle: cut both sides
+    [InlineData(297, 3, "…", "")]      // at the end: cut at the start only
+    public void Shorten_KeepsTheMatchInTheWindow(int at, int length, string before, string after)
+    {
+        var line = "  " + new string('x', 300);
+        line = line[..(2 + at)] + "abc" + line[(2 + at + 3)..];
+
+        var text = MLQT.McpServer.Helpers.CodeSearch.Shorten(line, 2 + at, length);
+
+        Assert.Contains("abc", text);
+        Assert.Equal(200 + before.Length + after.Length, text.Length);
+        Assert.Equal(after.Length == 1, text.EndsWith('…'));
+        Assert.Equal(before.Length == 1, text.StartsWith('…'));
+    }
+
+    [Fact]
+    public void Shorten_AShortLine_IsOnlyTrimmed()
+        => Assert.Equal("Real x;", MLQT.McpServer.Helpers.CodeSearch.Shorten("    Real x;", 4, 4));
+
+    [Fact]
     public void Code_ReadsARegularExpression_AndCanIgnoreCase()
     {
         using var host = new TestHost();

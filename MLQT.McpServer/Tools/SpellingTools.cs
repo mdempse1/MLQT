@@ -261,7 +261,7 @@ public sealed class SpellingTools
         if (preview)
             return new CorrectSpellingResult(classId, ctx.FilePath, replacements, Changed: true, PreviewOnly: true, corrected);
 
-        if (FileWritability.RequireWritable(ctx.FilePath, "correct spelling in this file") is { } readOnly)
+        if (FileWritability.RequireWritable(_libraries, ctx.FilePath, "correct spelling in this file") is { } readOnly)
             return readOnly;
 
         await ModelicaFileEncoding.WriteAllTextAsync(ctx.FilePath, corrected);

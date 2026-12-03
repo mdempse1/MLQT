@@ -85,6 +85,19 @@ public sealed class WriteFormatTools
         for (var i = 0; i < classes.Count; i++)
         {
             var item = classes[i];
+
+            // A within clause naming the parentId says what parentId says, so it is dropped rather than
+            // refused - agents copy a file's text whole. One naming another package is a contradiction.
+            if (!string.IsNullOrWhiteSpace(item.Source) && WithinClause.NameOf(item.Source) is { } within)
+            {
+                var parent = string.IsNullOrWhiteSpace(item.ParentId) ? string.Empty : item.ParentId.Trim();
+                if (!string.Equals(within, parent, StringComparison.Ordinal))
+                    return Failed(i, $"its source opens with 'within {within};' but its parentId is '{parent}'. " +
+                                     "parentId says where the class goes: leave the within clause out, or give the " +
+                                     "parentId it names.");
+                item = new ClassToWrite { ParentId = item.ParentId, Source = WithinClause.Strip(item.Source), Standalone = item.Standalone };
+            }
+
             var name = string.IsNullOrWhiteSpace(item.Source) ? null : ModelicaParserHelper.ExtractModels(item.Source).FirstOrDefault()?.Name;
             if (name is null)
                 return Failed(i, "its source holds no class that parses.");

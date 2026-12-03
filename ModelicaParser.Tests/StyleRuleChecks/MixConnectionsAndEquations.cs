@@ -183,4 +183,113 @@ end WithInitialEquation;
         // Assert - initial equation connect is not checked, regular equation only has connect
         Assert.Empty(ruleFindings);
     }
+
+    // ---- Conditional connectors (MLS 4.4.5) ------------------------------------------------------
+
+    [Fact]
+    public void AConditionalInput_WiredAndSuppliedWhenSwitchedOff_IsNotMixing()
+    {
+        // How MSL's use_..._in blocks are written: a connect for the conditional input, and an
+        // equation for the internal connector where the input is switched off.
+        var code = """
+model Source
+  parameter Boolean use_k_in = false;
+  parameter Real k = 1;
+  Modelica.Blocks.Interfaces.RealInput k_in if use_k_in;
+  Modelica.Blocks.Interfaces.RealOutput y;
+protected
+  Modelica.Blocks.Interfaces.RealInput k_in_internal;
+equation
+  connect(k_in, k_in_internal);
+  if not use_k_in then
+    k_in_internal = k;
+  end if;
+  connect(k_in_internal, y);
+end Source;
+""";
+
+        Assert.Empty(CheckRule(code, true));
+    }
+
+    [Fact]
+    public void ASupportFlange_ChosenByAnIfOverItsCondition_IsNotMixing()
+    {
+        // MSL's useSupport pattern, the connect inside the branch.
+        var code = """
+model Partial
+  parameter Boolean useSupport = false;
+  Flange support if useSupport;
+  Flange internalSupport;
+  Real phi_support;
+equation
+  if useSupport then
+    connect(support, internalSupport);
+  else
+    phi_support = 0;
+  end if;
+  connect(internalSupport, other.flange);
+end Partial;
+""";
+
+        Assert.Empty(CheckRule(code, true));
+    }
+
+    [Fact]
+    public void AnEquationBesideTheConditionalWiring_IsStillMixing()
+    {
+        // Only the pattern is excused: an equation outside the if over the condition is reported.
+        var code = """
+model Source
+  parameter Boolean use_k_in = false;
+  Modelica.Blocks.Interfaces.RealInput k_in if use_k_in;
+  Real x;
+equation
+  connect(k_in, k_in_internal);
+  connect(a.y, b.u);
+  x = 2;
+end Source;
+""";
+
+        Assert.Single(CheckRule(code, true));
+    }
+
+    [Fact]
+    public void AnIfOverAnotherCondition_IsStillMixing()
+    {
+        var code = """
+model M
+  parameter Boolean use_k_in = false;
+  parameter Boolean other = false;
+  Modelica.Blocks.Interfaces.RealInput k_in if use_k_in;
+  Real x;
+equation
+  connect(a.y, b.u);
+  if other then
+    x = 2;
+  else
+    x = 3;
+  end if;
+end M;
+""";
+
+        Assert.Single(CheckRule(code, true));
+    }
+
+    [Fact]
+    public void ConnectsOnlyToConditionalComponents_WithOtherEquations_AreNotMixing()
+    {
+        // The conditional wiring is not a connection for this rule, so the equations stand alone.
+        var code = """
+model M
+  parameter Boolean use_heat = false;
+  HeatPort heatPort if use_heat;
+  Real x;
+equation
+  connect(heatPort, internalHeatPort);
+  x = 2;
+end M;
+""";
+
+        Assert.Empty(CheckRule(code, true));
+    }
   }

@@ -93,7 +93,7 @@ internal static class EditFormatting
             || ModelicaFileEncoding.ForFileText(onDisk, formatted) == onDisk)
             return null;
 
-        if (FileWritability.RequireWritable(ctx.FilePath, "format the edited class") is { } readOnly)
+        if (FileWritability.RequireWritable(libraries, ctx.FilePath, "format the edited class") is { } readOnly)
             return readOnly;
         await ModelicaFileEncoding.WriteAllTextAsync(ctx.FilePath, formatted);
         var affected = await libraries.ReloadFileAsync(ctx.FilePath);

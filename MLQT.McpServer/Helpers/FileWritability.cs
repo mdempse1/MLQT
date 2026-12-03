@@ -1,5 +1,7 @@
 using ModelicaGraph;
+using ModelicaGraph.DataTypes;
 using MLQT.McpServer.Dtos;
+using MLQT.Services.Interfaces;
 
 namespace MLQT.McpServer.Helpers;
 
@@ -20,6 +22,9 @@ namespace MLQT.McpServer.Helpers;
 /// design note calls this "the highest-severity failure mode" and asks for a refusal rather than a
 /// skip, which is what <c>ModelicaPackageSaver</c> does on the desktop side; this is the same refusal
 /// on the path that does not go through it.</para>
+///
+/// <para><b>A file changed on disk since MLQT read it is refused</b>, because every write is composed
+/// from the text MLQT read and would put the file back as it was (<see cref="ChangedSinceLoaded"/>).</para>
 /// </summary>
 internal static class FileWritability
 {
@@ -74,14 +79,18 @@ internal static class FileWritability
     /// <summary>
     /// Guard for a single write. Returns null when writable, or a state-aware <see cref="ToolError"/>.
     /// </summary>
-    public static ToolError? RequireWritable(string path, string operation)
-        => PreflightWritable(new[] { path }, operation);
+    public static ToolError? RequireWritable(ILibraryDataService libraries, string path, string operation)
+        => PreflightWritable(libraries, new[] { path }, operation);
 
     /// <summary>
     /// Guard for a multi-file operation: returns null only when EVERY path is writable, otherwise a
     /// <see cref="ToolError"/> listing the blocked files so the caller can leave the change unmade.
     /// </summary>
-    public static ToolError? PreflightWritable(IEnumerable<string> paths, string operation)
+    /// <param name="libraries">Whose graph says when each file was read, so a file changed on disk
+    /// since then is refused (<see cref="ChangedSinceLoaded"/>). Null only for a write composed from
+    /// what is on disk now rather than from the graph - mlqt_write_class's import, which adopts a file
+    /// a generator rewrote in place - where there is nothing for it to undo.</param>
+    public static ToolError? PreflightWritable(ILibraryDataService? libraries, IEnumerable<string> paths, string operation)
     {
         var pathList = paths as IReadOnlyCollection<string> ?? paths.ToList();
 
@@ -112,15 +121,64 @@ internal static class FileWritability
         var blocked = pathList.Where(p => !IsWritable(p))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (blocked.Count == 0)
+        if (blocked.Count > 0)
+        {
+            var shown = string.Join(", ", blocked.Take(10));
+            var more = blocked.Count > 10 ? $" (+{blocked.Count - 10} more)" : "";
+            return new ToolError(
+                $"Cannot {operation}: {blocked.Count} file(s) are read-only or outside your write permissions " +
+                "(for example a reference library installed under Program Files, which needs admin rights to " +
+                $"modify). No files were changed. Blocked: {shown}{more}. Edit a writable copy of that library " +
+                "instead.");
+        }
+
+        var changed = libraries is null ? [] : ChangedSinceLoaded(libraries, pathList);
+        if (changed.Count == 0)
             return null;
 
-        var shown = string.Join(", ", blocked.Take(10));
-        var more = blocked.Count > 10 ? $" (+{blocked.Count - 10} more)" : "";
         return new ToolError(
-            $"Cannot {operation}: {blocked.Count} file(s) are read-only or outside your write permissions " +
-            "(for example a reference library installed under Program Files, which needs admin rights to " +
-            $"modify). No files were changed. Blocked: {shown}{more}. Edit a writable copy of that library " +
-            "instead.");
+            $"Cannot {operation}: {string.Join(", ", changed.Take(10))}" +
+            (changed.Count > 10 ? $" (+{changed.Count - 10} more)" : "") +
+            $" {(changed.Count == 1 ? "has" : "have")} changed on disk since MLQT read {(changed.Count == 1 ? "it" : "them")} " +
+            "- by another tool, a script, an editor or a VCS operation. MLQT composes an edit from the text it " +
+            "read, so writing now would undo that change. No files were changed. Call mlqt_session's reload, " +
+            "read the class again, and repeat the edit.");
+    }
+
+    /// <summary>
+    /// The files among <paramref name="paths"/> that were changed or deleted on disk after the graph
+    /// read them: their write time is not the one <see cref="GraphBuilder"/> recorded on the file's
+    /// node. The MCP server does not watch files, and every write tool composes its edit from the text
+    /// the graph holds, so writing over such a file silently put back what it held before - a change
+    /// made with sed or by a pull disappeared at the next mlqt_edit_class, and only a simulation result
+    /// showed it. A file not in the graph (a new one) or with no recorded time is not judged.
+    /// </summary>
+    internal static List<string> ChangedSinceLoaded(ILibraryDataService libraries, IEnumerable<string> paths)
+    {
+        var graph = libraries.CombinedGraph;
+        var changed = new List<string>();
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (ReadOnlySources.IsReadOnlyPath(path))
+                continue;
+            if (graph.GetNode<FileNode>(GraphBuilder.GenerateFileId(path))?.LoadedWriteTimeUtc is not { } readAt)
+                continue;
+            if (WriteTimeOf(path) != readAt)
+                changed.Add(path);
+        }
+        return changed;
+    }
+
+    private static DateTime? WriteTimeOf(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? file.LastWriteTimeUtc : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 }

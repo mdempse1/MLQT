@@ -123,7 +123,7 @@ internal static class ClassBodyEditor
         if (preview)
             return new ClassEditResult(filePath, PreviewOnly: true, AffectedCount: 0, fileContent);
 
-        if (FileWritability.RequireWritable(filePath, operation) is { } readOnly)
+        if (FileWritability.RequireWritable(libraries, filePath, operation) is { } readOnly)
             return readOnly;
 
         await ModelicaFileEncoding.WriteAllTextAsync(filePath, fileContent);
@@ -155,7 +155,7 @@ internal static class ClassBodyEditor
         if (preview)
             return new ClassEditResult(filePath, PreviewOnly: true, AffectedCount: 0, newFileContent);
 
-        if (FileWritability.RequireWritable(filePath, operation) is { } readOnly)
+        if (FileWritability.RequireWritable(libraries, filePath, operation) is { } readOnly)
             return readOnly;
 
         await ModelicaFileEncoding.WriteAllTextAsync(filePath, newFileContent);
