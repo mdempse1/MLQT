@@ -359,6 +359,23 @@ public class LoadToolsTests
     }
 
     [Fact]
+    public async Task ALibraryStoredAsOneFile_IsFoundInTheToolsFolder_LikeComplex()
+    {
+        // MSL's Complex is one file, Complex.mo, and its top-level class is an operator record, not a package.
+        using var w = new World();
+        File.WriteAllText(w.Path_("Dymola/Modelica/Library/Complex.mo"),
+            "within;\noperator record Complex \"Complex number\"\n  Real re;\n  Real im;\n" +
+            "annotation (\nversion=\"4.1.0\",\nversionDate=\"2025-05-23\");\nend Complex;\n");
+        w.Write("Project/UsesComplex", Package("UsesComplex", uses: "Complex(version=\"4.1.0\")"));
+
+        var res = await w.Load("Project/UsesComplex");
+
+        Assert.Empty(res.NotFound);
+        var complex = Named(res, "Complex");
+        Assert.Equal(("search", "the tool's library folder", "4.1.0"), (complex.Origin, complex.FoundBy, complex.Version));
+    }
+
+    [Fact]
     public async Task ALibraryPutBackAfterAFailedReplacement_KeepsHowItCameIn()
     {
         // An explicit copy takes a searched one's place by unloading it first, and puts it back if the
