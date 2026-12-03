@@ -357,6 +357,30 @@ public class LoadToolsTests
         Assert.Equal("search", status.Single(l => l.Name == "Dep").Origin);
     }
 
+    [Theory]
+    [InlineData(null)]    // everything
+    [InlineData("Dep")]   // the one library
+    public async Task AReload_KeepsHowEachLibraryCameIn(string? target)
+    {
+        // A reload loads a library again under a new id, and the origin was kept by id: every library a
+        // search had found was listed as explicit afterwards, and treated as one - a later explicit copy
+        // was refused rather than taking its place, and a new install no longer searched for it again.
+        using var w = new World();
+        await w.Load("Project/App");
+        var session = new SessionTools(w.Host.Libraries, w.Host.Repositories, w.Host.Resources, w.Host.Session);
+
+        Assert.IsNotType<ToolError>(await session.Reload(target));
+
+        var status = session.ListLibraries();
+        Assert.Equal("explicit", status.Single(l => l.Name == "App").Origin);
+        Assert.Equal("search", status.Single(l => l.Name == "Dep").Origin);
+
+        // And it is still treated as found by a search: an explicit copy takes its place.
+        var res = await w.Load("Project/vendor/Dep 2.0.0");
+        Assert.Equal(("explicit", "2.0.0"), (Named(res, "Dep").Origin, Named(res, "Dep").Version));
+        Assert.Empty(res.Errors);
+    }
+
     [Fact]
     public async Task ALoadThatChangesNothing_KeepsTheAnalysis()
     {

@@ -325,6 +325,9 @@ public sealed class SessionTools
             return error;
 
         _libraries.RemoveLibrary(match!.Id);
+        // Kept by path, so it would otherwise outlive the library: the same folder loaded later by
+        // another route would come back with this one's origin.
+        _session.ForgetOrigin(match);
         return new UnloadLibraryResult(true, match.Id, match.Name);
     }
 
@@ -513,7 +516,7 @@ public sealed class SessionTools
         detailed ? DeclaredDependencies(l) : DeclaredDependencies(l).Where(d => _libraries.Libraries.All(x => x.Name != d.Name)).ToList(),
         l.Version, l.ReadOnlySource is { } readOnlySource ? WireNames.Of(readOnlySource) : null,
         _session.LoadedAt(l.Id).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
-        _session.OriginOf(l.Id));
+        _session.OriginOf(l));
 
     // The library's declared dependencies (its top-level package's `uses(...)` annotation), so the caller
     // knows what else to load — most importantly the Modelica Standard Library, at the right version.

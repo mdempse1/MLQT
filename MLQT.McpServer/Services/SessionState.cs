@@ -34,19 +34,36 @@ public sealed class SessionState
     public bool ResourcesAnalyzed { get; set; }
 
     /// <summary>
-    /// How each library came in, by its id: <c>"explicit"</c> when the caller named its path to
-    /// <c>mlqt_load</c>, <c>"search"</c> when <c>mlqt_load</c> found it for a <c>uses</c> annotation. An
-    /// explicit library is what the user's simulator loaded, so it replaces a searched copy, and a search
-    /// never replaces anything (<c>.claude/skills/mcp-library-loading/SKILL.md</c>, B503).
+    /// How each library came in, by the full path it was loaded from (<see cref="InstallKey"/>):
+    /// <c>"explicit"</c> when the caller named its path to <c>mlqt_load</c>, <c>"search"</c> when
+    /// <c>mlqt_load</c> found it for a <c>uses</c> annotation. An explicit library is what the user's
+    /// simulator loaded, so it replaces a searched copy, and a search never replaces anything
+    /// (<c>.claude/skills/mcp-library-loading/SKILL.md</c>, B503).
     /// </summary>
-    internal Dictionary<string, string> LibraryOrigins { get; } = new(StringComparer.Ordinal);
+    /// <remarks>
+    /// <b>By path, not id</b>, as <see cref="FoundInTheInstall"/> is and for the same reason:
+    /// <c>mlqt_session</c>'s reload loads a library again under a new id. Kept by id, every library a
+    /// search had found was explicit after a reload - listed so by <c>mlqt_session</c>, and treated so,
+    /// so a later explicit copy was refused rather than taking its place, and a load naming another
+    /// install no longer searched for it again.
+    /// </remarks>
+    internal Dictionary<string, string> LibraryOrigins { get; } =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     /// <summary>
     /// How the library came in. One with no record was not loaded by <c>mlqt_load</c>'s search - a
-    /// repository, a reload or a host supplied it - and counts as explicit, as the loader treats it.
+    /// repository or a host supplied it - and counts as explicit, as the loader treats it.
     /// </summary>
-    internal string OriginOf(string libraryId) =>
-        LibraryOrigins.TryGetValue(libraryId, out var origin) ? origin : "explicit";
+    internal string OriginOf(MLQT.Services.DataTypes.LoadedLibrary library) =>
+        LibraryOrigins.TryGetValue(InstallKey(library.SourcePath), out var origin) ? origin : "explicit";
+
+    /// <summary>Records how <paramref name="library"/> came in.</summary>
+    internal void SetOrigin(MLQT.Services.DataTypes.LoadedLibrary library, string origin) =>
+        LibraryOrigins[InstallKey(library.SourcePath)] = origin;
+
+    /// <summary>Forgets how <paramref name="library"/> came in, as it is unloaded.</summary>
+    internal void ForgetOrigin(MLQT.Services.DataTypes.LoadedLibrary library) =>
+        LibraryOrigins.Remove(InstallKey(library.SourcePath));
 
     /// <summary>
     /// The simulation tool install whose library folders the last dependency search used, or null when

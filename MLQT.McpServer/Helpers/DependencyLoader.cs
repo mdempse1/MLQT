@@ -215,7 +215,7 @@ internal sealed class DependencyLoader
         $"'{name}' at '{path}' was not loaded: the {(keeper.ReadOnlySource == ReadOnlySourceKind.Supplied ? "copy the host supplied" : "copy")} " +
         $"loaded from '{keeper.SourcePath}' takes precedence over it and is used instead.";
 
-    private string OriginOf(LoadedLibrary library) => _session.OriginOf(library.Id);
+    private string OriginOf(LoadedLibrary library) => _session.OriginOf(library);
 
     private async Task LoadExplicitAsync(string path, bool replace, bool foundInTheInstall = false)
     {
@@ -374,7 +374,7 @@ internal sealed class DependencyLoader
                 return;
             }
             var back = await _libraries.AddLibraryFromPathAsync(existing.SourcePath);
-            _session.LibraryOrigins[back.Id] = Explicit;
+            _session.SetOrigin(back, Explicit);
         }
         catch (ArgumentException)
         {
@@ -388,7 +388,7 @@ internal sealed class DependencyLoader
     private void Unload(LoadedLibrary library)
     {
         _libraries.RemoveLibrary(library.Id);
-        _session.LibraryOrigins.Remove(library.Id);
+        _session.ForgetOrigin(library);
         _session.FoundInTheInstall.Remove(SessionState.InstallKey(library.SourcePath));
     }
 
@@ -396,7 +396,7 @@ internal sealed class DependencyLoader
     // caller named its path.
     private void MarkExplicit(LoadedLibrary library, bool foundInTheInstall)
     {
-        _session.LibraryOrigins[library.Id] = Explicit;
+        _session.SetOrigin(library, Explicit);
         var key = SessionState.InstallKey(library.SourcePath);
         if (foundInTheInstall)
             _session.FoundInTheInstall.Add(key);
@@ -517,7 +517,7 @@ internal sealed class DependencyLoader
         var count = _loaded.Count;
         foreach (var library in _libraries.Libraries.Where(l => l.RepositoryId == result.RepositoryId))
         {
-            _session.LibraryOrigins[library.Id] = Explicit;
+            _session.SetOrigin(library, Explicit);
             _loaded.Add(Item(library, Explicit, $"in repository '{result.Name}'", null, null));
         }
         // A folder with no library in it, an empty one or a mistyped one, loaded nothing and said nothing.
@@ -566,7 +566,7 @@ internal sealed class DependencyLoader
                 var loaded = await TryLoadAsync(chosen.Path);
                 if (loaded is null)
                     continue;
-                _session.LibraryOrigins[loaded.Id] = Search;
+                _session.SetOrigin(loaded, Search);
                 _loaded.Add(Item(loaded, Search, foundBy!, rule, library.Name));
                 queue.Enqueue(loaded);
             }
