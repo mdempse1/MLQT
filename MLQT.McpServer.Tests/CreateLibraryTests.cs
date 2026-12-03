@@ -1,4 +1,5 @@
 using MLQT.McpServer.Dtos;
+using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 
 namespace MLQT.McpServer.Tests;
@@ -122,11 +123,65 @@ public class CreateLibraryTests
         Assert.Equal(repository.Id, host.Libraries.Libraries.Single(l => l.Id == res.LibraryId).RepositoryId);
         Assert.NotNull(repository.StyleSettings);
         Assert.False(res.FormatsWrites);
-        Assert.Contains("mlqt_style_settings", res.Note);
+        Assert.Equal(RepositorySettings.DefaultsInUse(dir), res.Note);
 
         // The file is the defaults, and loading the repository takes it as it is.
         Assert.Equal(new ModelicaGraph.StyleCheckingSettings().ToJson(),
             ModelicaGraph.StyleCheckingSettings.FromJson(File.ReadAllText(SettingsFile(dir)))!.ToJson());
+    }
+
+    [Fact]
+    public async Task TheDefaults_ReportNothing_AsTheirNoteSays()
+    {
+        // The note tells an agent the defaults turn no rule on; a class full of what the rules catch
+        // holds the note to that.
+        await using var server = await InProcessServer.StartAsync();
+        await server.CallAsync("mlqt_create_library", new() { ["name"] = "Lib", ["directory"] = server.TempDirectory() });
+        var write = await server.CallAsync("mlqt_write_class", new()
+        {
+            ["classes"] = new[] { new Dictionary<string, object?>
+            {
+                ["parentId"] = "Lib",
+                ["source"] = "model bad_name\n  Real x;\n  parameter Real k=1;\nequation\n  der(x)=-k*x;\nend bad_name;",
+            } },
+        });
+        Assert.NotEqual(true, write.IsError);
+
+        var check = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_check", new() { ["classId"] = "Lib.bad_name" }));
+
+        Assert.Contains("\"findingCount\":0", check);
+    }
+
+    [Fact]
+    public async Task Load_AFolderWithNoSettings_SaysTheDefaultsTurnNothingOn()
+    {
+        await using var server = await InProcessServer.StartAsync();
+        var folder = server.TempDirectory();
+        Directory.CreateDirectory(Path.Combine(folder, "Lib"));
+        File.WriteAllText(Path.Combine(folder, "Lib", "package.mo"), "package Lib\nend Lib;\n");
+
+        var load = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_load",
+            new() { ["paths"] = new[] { folder }, ["withDependencies"] = false }));
+
+        Assert.Contains("turn no style rule on", load);
+        Assert.Contains("mlqt_style_settings", load);
+        Assert.True(File.Exists(SettingsFile(folder)));
+    }
+
+    [Fact]
+    public async Task Load_AFolderWithSettings_SaysNothingAboutDefaults()
+    {
+        await using var server = await InProcessServer.StartAsync();
+        var folder = server.TempDirectory();
+        Directory.CreateDirectory(Path.Combine(folder, "Lib"));
+        File.WriteAllText(Path.Combine(folder, "Lib", "package.mo"), "package Lib\nend Lib;\n");
+        Directory.CreateDirectory(Path.Combine(folder, ".mlqt"));
+        File.WriteAllText(SettingsFile(folder), new ModelicaGraph.StyleCheckingSettings().ToJson() + "\n");
+
+        var load = MlqtMcpServerExtensionsTests.Text(await server.CallAsync("mlqt_load",
+            new() { ["paths"] = new[] { folder }, ["withDependencies"] = false }));
+
+        Assert.DoesNotContain("turn no style rule on", load);
     }
 
     [Fact]

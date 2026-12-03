@@ -58,6 +58,9 @@ public sealed class SessionTools
             return await Answer(known, again, [], path, loadLibraries, detailed);
         }
 
+        // Asked before the add, which writes the defaults into a new settings file. mlqt_load adds the
+        // repository on its first look at it, and carries that look's warnings into its answer.
+        var hadSettings = File.Exists(Path.Combine(path, ".mlqt", "settings.json"));
         var result = await _repositories.AddRepositoryAsync(
             path, checkoutPath: null, name: name, startMonitoring: false);
 
@@ -72,7 +75,10 @@ public sealed class SessionTools
         var discovered = result.DiscoveredLibraries
             .Select(d => new DiscoveredLibrarySummary(d.LibraryName, d.RelativePath, d.FullPath))
             .ToList();
-        return await Answer(result.Repository, discovered, result.Warnings, path, loadLibraries, detailed);
+        var warnings = result.Warnings.ToList();
+        if (!hadSettings && !result.Repository.IsReferenceOnly)
+            warnings.Add(RepositorySettings.DefaultsInUse(result.Repository.LocalPath));
+        return await Answer(result.Repository, discovered, warnings, path, loadLibraries, detailed);
     }
 
     private static bool SameFolder(string a, string b) =>
@@ -285,9 +291,9 @@ public sealed class SessionTools
 
     private static string SettingsNote(RepositoryHome home, bool created, bool formatsWrites)
     {
-        var where = created
-            ? $"'{home.Root}' had no .mlqt/settings.json, so it is made a repository, with the default style settings written there."
-            : $"The library is part of the repository at '{home.Root}' and uses its .mlqt/settings.json.";
+        if (created)
+            return RepositorySettings.DefaultsInUse(home.Root);
+        var where = $"The library is part of the repository at '{home.Root}' and uses its .mlqt/settings.json.";
         var formatting = formatsWrites
             ? " Classes written into it are formatted with those rules."
             : " Its settings have ApplyFormattingRules off, so classes are written as composed: turn it on, or " +

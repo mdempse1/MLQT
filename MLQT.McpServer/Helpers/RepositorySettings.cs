@@ -33,6 +33,18 @@ public static class RepositorySettings
     /// mlqt_session and mlqt_check tell an agent is read from it.</remarks>
     internal static bool FormatsWrites(StyleCheckingSettings? settings) => settings is { ApplyFormattingRules: true };
 
+    /// <summary>
+    /// What an agent must be told when a repository's settings are the defaults because it had no
+    /// <c>.mlqt/settings.json</c>: that they turn nothing on. "The default settings" read as a sensible
+    /// standard set, and an agent took a check that reported nothing for a clean library.
+    /// </summary>
+    /// <remarks>The one wording, for mlqt_load and mlqt_create_library alike.</remarks>
+    internal static string DefaultsInUse(string repositoryRoot) =>
+        $"'{repositoryRoot}' had no .mlqt/settings.json, so it uses the default style settings, now written " +
+        "there. The defaults turn no style rule on and leave ApplyFormattingRules off: mlqt_check reports " +
+        "nothing but parse errors, and classes are written as composed. Turn on the rules you want, and " +
+        "ApplyFormattingRules, with mlqt_style_settings.";
+
     /// <summary>Why a class's writes are not formatted, as a phrase, or null when they are.</summary>
     internal static string? WhyWritesAreNotFormatted(StyleCheckingSettings? settings) =>
         settings is null ? "it is in no repository, so it has no formatting rules"

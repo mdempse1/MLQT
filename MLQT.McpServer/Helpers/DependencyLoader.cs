@@ -478,6 +478,9 @@ internal sealed class DependencyLoader
             Unload(existing);
 
         var result = await loadRepository(root, true);
+        // What the look learnt adding the repository - its settings were the defaults, or cannot be
+        // saved - is said only in the look's answer: the load finds the repository registered already.
+        result = result with { Warnings = look.Warnings.Concat(result.Warnings).Distinct().ToList() };
         _repositoriesLoaded.Add(result);
         if (!result.Success)
         {
