@@ -252,6 +252,27 @@ public class CreateLibraryTests
         Assert.Equal(json, File.ReadAllText(SettingsFile(dir)));   // read, not rewritten
     }
 
+    [Theory]
+    [InlineData(null)]          // reload everything
+    [InlineData("Second")]      // reload the library
+    public async Task Reload_AfterCreatingInAFolderOfOtherLibraries_LoadsOnlyTheNewOne(string? target)
+    {
+        // The refresh a reload used loads every library in the repository's folder, so the libraries
+        // beside the new one, never loaded, came in with it.
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "Other"));
+        File.WriteAllText(Path.Combine(dir, "Other", "package.mo"), "package Other\nend Other;\n");
+        ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("Second", dir));
+        File.WriteAllText(Path.Combine(dir, "Second", "Added.mo"), "within Second;\nmodel Added\nend Added;\n");
+        File.WriteAllText(Path.Combine(dir, "Second", "package.order"), "Added\n");
+
+        ToolAssert.Ok<ReloadResult>(await Session(host).Reload(target));
+
+        Assert.Equal("Second", Assert.Single(host.Libraries.Libraries).Name);
+        Assert.NotNull(host.Libraries.GetModelById("Second.Added"));
+    }
+
     [Fact]
     public async Task Create_InARepositoryLoaded_JoinsIt()
     {
@@ -294,6 +315,23 @@ public class CreateLibraryTests
 
         Assert.IsType<ToolError>(await Session(host).CreateLibrary("Inner", dir));
         Assert.False(Directory.Exists(Path.Combine(dir, ".mlqt")));
+    }
+
+    [Fact]
+    public async Task Create_DeeperInsideALibrary_Refused()
+    {
+        // A subfolder of a library is one of its packages, not a place for a library of its own.
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        File.WriteAllText(Path.Combine(dir, "package.mo"), "package Host\nend Host;\n");
+        var sub = Path.Combine(dir, "Sub");
+        Directory.CreateDirectory(sub);
+
+        var error = Assert.IsType<ToolError>(await Session(host).CreateLibrary("Inner", sub));
+
+        Assert.Contains($"inside the library folder '{dir}'", error.Error);
+        Assert.False(Directory.Exists(Path.Combine(sub, "Inner")));
+        Assert.False(Directory.Exists(Path.Combine(sub, ".mlqt")));
     }
 
     [Fact]

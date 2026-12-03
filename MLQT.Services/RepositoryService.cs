@@ -1168,18 +1168,9 @@ public class RepositoryService : IRepositoryService
     }
 
     /// <summary>
-    /// Writes <paramref name="repo"/>'s <c>.mlqt/settings.json</c> if, and only if, its settings
-    /// differ from what was last read from or written to it — or there is no file yet, in which case
-    /// the defaults are recorded in the new one (B244): creating a file rewrites nothing anybody
-    /// committed.
-    ///
-    /// <para><b>Written in the file's own line endings</b> and with its own final newline, so a change
-    /// to one setting is a one-line diff on every platform rather than a whole-file one: the
-    /// serializer's default is <c>Environment.NewLine</c>, which flipped a file between the endings of
-    /// whichever machine saved it last.</para>
+    /// The text a settings file holds for <paramref name="json"/>: in the endings of the file it
+    /// replaces, and ending as it did - a new file with LF and a final newline.
     /// </summary>
-    // The text a settings file holds for json: in the endings of the file it replaces, and ending as it
-    // did - a new file with LF and a final newline.
     private static string SettingsFileText(string json, string? existing)
     {
         var newline = existing?.Contains("\r\n") == true ? "\r\n" : "\n";
@@ -1209,6 +1200,17 @@ public class RepositoryService : IRepositoryService
         return settingsPath;
     }
 
+    /// <summary>
+    /// Writes <paramref name="repo"/>'s <c>.mlqt/settings.json</c> if, and only if, its settings
+    /// differ from what was last read from or written to it — or there is no file yet, in which case
+    /// the defaults are recorded in the new one (B244): creating a file rewrites nothing anybody
+    /// committed.
+    ///
+    /// <para><b>Written in the file's own line endings</b> and with its own final newline, so a change
+    /// to one setting is a one-line diff on every platform rather than a whole-file one: the
+    /// serializer's default is <c>Environment.NewLine</c>, which flipped a file between the endings of
+    /// whichever machine saved it last.</para>
+    /// </summary>
     private static void WriteSettingsFileIfChanged(Repository repo)
     {
         var settingsPath = Path.Combine(repo.LocalPath, ".mlqt", "settings.json");

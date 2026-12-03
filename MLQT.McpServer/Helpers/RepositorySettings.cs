@@ -72,12 +72,16 @@ public static class RepositorySettings
 
     /// <summary>
     /// What mlqt_write_class says about the repositories it wrote into, which it formats whatever
-    /// ApplyFormattingRules says: those with no layout option on (nothing was reordered), those with
-    /// ApplyFormattingRules off (mlqt_edit_class and a move will write as composed), and libraries in no
-    /// repository. Null when every repository written into has both.
+    /// ApplyFormattingRules says where a class has a file of its own: those with no layout option on
+    /// (nothing was reordered), those with ApplyFormattingRules off (mlqt_edit_class and a move will
+    /// write as composed), libraries in no repository, and the classes written as composed because they
+    /// share their file. Null when there is nothing to say.
     /// </summary>
     /// <param name="targets">Each library written into, with its repository; null for none.</param>
-    internal static string? AfterWrite(IEnumerable<(LoadedLibrary Library, Repository? Repository)> targets)
+    /// <param name="sharedFile">The classes written into a file other classes share where writes are not
+    /// formatted: formatting renders the whole file, so they were left as composed.</param>
+    internal static string? AfterWrite(
+        IEnumerable<(LoadedLibrary Library, Repository? Repository)> targets, IReadOnlyCollection<string>? sharedFile = null)
     {
         var distinct = targets.DistinctBy(t => t.Library.Id).ToList();
         var inRepositories = distinct.Where(t => t.Repository?.StyleSettings is not null)
@@ -96,8 +100,13 @@ public static class RepositorySettings
                       "indentation, spacing, line breaks - and nothing in it was reordered.");
         if (noFormatting.Count > 0)
             notes.Add($"ApplyFormattingRules is off in the settings of {Named(noFormatting)}: mlqt_write_class formats " +
-                      "what it writes regardless, but mlqt_edit_class and a move with mlqt_refactor_class write their " +
-                      "changes as composed, so call mlqt_format after them.");
+                      "a class in a file of its own regardless, but mlqt_edit_class and a move with mlqt_refactor_class " +
+                      "write their changes as composed, so call mlqt_format after them.");
+        if (sharedFile is { Count: > 0 })
+            notes.Add($"{string.Join(", ", sharedFile.Select(id => $"'{id}'"))} {(sharedFile.Count == 1 ? "was" : "were")} " +
+                      "written into a file other classes share, in a library whose writes are not formatted, so " +
+                      $"{(sharedFile.Count == 1 ? "it was" : "they were")} written as composed: formatting lays out the " +
+                      "whole file, and would have rewritten every other class in it. mlqt_format formats that whole file.");
         if (notes.Count > 0)
             notes.Add("Turn on the options you want, and ApplyFormattingRules, with mlqt_style_settings.");
         if (noRepository.Count > 0)

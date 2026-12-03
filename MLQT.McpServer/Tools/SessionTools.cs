@@ -236,7 +236,7 @@ public sealed class SessionTools
     /// <summary>
     /// The repository a library created in <paramref name="directory"/> belongs to: always that folder,
     /// since a repository's libraries are the folders directly inside it. Refused where that cannot
-    /// be - the folder is itself a library, or lies inside a repository higher up, whose settings a
+    /// be - the folder is a library or lies inside one, or lies inside a repository higher up, whose settings a
     /// library this deep would not get, there or when the repository is next loaded.
     /// </summary>
     private (RepositoryHome? Home, ToolError? Error) RepositoryFor(string directory)
@@ -246,6 +246,16 @@ public sealed class SessionTools
             return (null, new ToolError(
                 $"'{directory}' is itself a library folder (it holds a package.mo). A new top-level library goes " +
                 "beside another library, not inside it: pass the folder that holds it as directory."));
+
+        // Deeper inside one too: a library's subfolders are its packages.
+        for (var parent = Path.GetDirectoryName(root); parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            if (File.Exists(Path.Combine(parent, "package.mo")) || File.Exists(Path.Combine(parent, "package.moe")))
+                return (null, new ToolError(
+                    $"'{directory}' is inside the library folder '{parent}' (it holds a package.mo), whose subfolders " +
+                    "are its packages. A new top-level library goes beside another library, not inside it: pass the " +
+                    "folder that holds that library as directory."));
+        }
 
         for (var parent = Path.GetDirectoryName(root); parent is not null; parent = Path.GetDirectoryName(parent))
         {
@@ -372,7 +382,7 @@ public sealed class SessionTools
             var (repo, _) = EntityResolver.ResolveRepository(_repositories, target);
             if (repo is not null)
             {
-                await _repositories.RefreshRepositoryAsync(repo.Id);
+                await ReloadRepositoryAsync(repo.Id);
                 var settings = ReloadSettings([repo.Id]);
                 ResetAnalysis();
                 var libs = _libraries.Libraries.Where(l => l.RepositoryId == repo.Id).Select(l => l.Name).ToList();
@@ -405,7 +415,7 @@ public sealed class SessionTools
         var repositoryIds = _repositories.Repositories.Select(r => r.Id).ToList();
         foreach (var repoId in repositoryIds)
         {
-            await _repositories.RefreshRepositoryAsync(repoId);
+            await ReloadRepositoryAsync(repoId);
             reloaded.AddRange(_libraries.Libraries.Where(l => l.RepositoryId == repoId).Select(l => l.Name));
         }
         var settingsNote = ReloadSettings(repositoryIds);
@@ -468,12 +478,38 @@ public sealed class SessionTools
     private static bool IsSupplied(LoadedLibrary library) =>
         library.ReadOnlySource == ReadOnlySourceKind.Supplied;
 
+    /// <summary>
+    /// Reloads the libraries this session has loaded from <paramref name="repositoryId"/>, and only those.
+    /// <see cref="IRepositoryService.RefreshRepositoryAsync"/> loads every library it finds in the
+    /// repository's folder, as the desktop app wants; but mlqt_create_library registers a folder that may
+    /// hold other libraries and loads only the new one, and a reload then loaded all its neighbours too.
+    /// The refresh is used whenever every library found there is loaded, so files added or removed are
+    /// still re-discovered.
+    /// </summary>
+    private async Task ReloadRepositoryAsync(string repositoryId)
+    {
+        if (_repositories.GetRepository(repositoryId) is not { } repository)
+            return;
+        var loaded = _libraries.Libraries.Where(l => l.RepositoryId == repositoryId).ToList();
+        var paths = loaded.Select(l => l.RelativePathInRepository).OfType<string>().ToList();
+        if (loaded.Count == 0 || paths.Count != loaded.Count
+            || repository.DiscoveredLibraries.Keys.All(p => paths.Contains(p, StringComparer.Ordinal)))
+        {
+            await _repositories.RefreshRepositoryAsync(repositoryId);
+            return;
+        }
+
+        foreach (var library in loaded)
+            _libraries.RemoveLibrary(library.Id);
+        await _repositories.LoadLibrariesAsync(repositoryId, paths);
+    }
+
     private async Task ReloadLibraryAsync(LoadedLibrary library)
     {
         // Repository-backed libraries are refreshed through the repository (re-discovers add/removed files).
         if (library.RepositoryId is { } repoId && _repositories.GetRepository(repoId) is not null)
         {
-            await _repositories.RefreshRepositoryAsync(repoId);
+            await ReloadRepositoryAsync(repoId);
             return;
         }
 

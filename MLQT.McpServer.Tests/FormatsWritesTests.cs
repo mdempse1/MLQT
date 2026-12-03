@@ -249,6 +249,50 @@ public class FormatsWritesTests
         Assert.Contains("ApplyFormattingRules is off", res.Note);
     }
 
+    [Theory]
+    [InlineData(false)]   // added beside them
+    [InlineData(true)]    // replacing one of them
+    public async Task AClassInAFileItShares_IsWrittenAsComposed_WhereWritesAreNotFormatted(bool replace)
+    {
+        // Formatting renders the whole file: a class replaced or added inside a package.mo re-laid out
+        // every other class in it, in a repository that had not asked for formatting.
+        using var host = new TestHost();
+        const string untouched = "  model Other \"o\"\n  Real a;Real b;\n  end Other;\n";
+        var root = host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["P/package.mo"] = "within;\npackage P \"p\"\n" + untouched +
+                               (replace ? "  model Inner \"i\"\n  end Inner;\n" : "") + "end P;\n",
+            [".mlqt/settings.json"] = "{\n  \"ApplyFormattingRules\": false\n}\n",
+        });
+        await Session(host).LoadRepository(root);
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass(
+            [new() { ParentId = "P", Source = "model Inner \"i\"\nReal x;Real y;\nend Inner;", Standalone = false }], replace: replace));
+
+        var text = File.ReadAllText(Path.Combine(root, "P", "package.mo"));
+        Assert.Contains(untouched, text);
+        Assert.Contains("Real x;Real y;", text);
+        Assert.Contains("'P.Inner' was written into a file other classes share", res.Note);
+    }
+
+    [Fact]
+    public async Task AClassInAFileItShares_IsFormattedWhereWritesAre()
+    {
+        using var host = new TestHost();
+        var root = host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["P/package.mo"] = "within;\npackage P \"p\"\nend P;\n",
+            [".mlqt/settings.json"] = "{\n  \"ApplyFormattingRules\": true\n}\n",
+        });
+        await Session(host).LoadRepository(root);
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass(
+            [new() { ParentId = "P", Source = "model Inner \"i\"\nReal x;Real y;\nend Inner;", Standalone = false }]));
+
+        Assert.DoesNotContain("Real x;Real y;", File.ReadAllText(Path.Combine(root, "P", "package.mo")));
+        Assert.DoesNotContain("file other classes share", res.Note ?? "");
+    }
+
     [Fact]
     public async Task AWholeClassWritten_IntoALibraryFromNoRepository_IsLaidOut_AndTheNoteSaysSo()
     {

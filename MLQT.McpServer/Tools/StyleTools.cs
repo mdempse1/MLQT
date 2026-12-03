@@ -439,7 +439,8 @@ public sealed class StyleTools
                 "(mlqt_check). Filter by severity, source ('Parser' or 'StyleChecking'), " +
                 "or a specific class id, and page with limit/offset. Each item carries two line numbers: " +
                 "'line' is the line in 'filePath' - use that pair to edit the file - and 'modelLine' is " +
-                "the line within the class's own source, for a caller working from mlqt_get_class's source view. " +
+                "the line within the class's own source, counted with its annotations - mlqt_get_class's source " +
+                "view numbers the same lines only with includeAnnotations=true. " +
                 "Where the repository has a committed baseline (.mlqt/baseline.json), each item's 'status' says " +
                 "whether it is New, TouchedDebt (accepted debt in a class the working copy changed) or " +
                 "AcceptedDebt; baseline 'new' lists only the New ones.")]

@@ -85,14 +85,22 @@ public class ExternalChangeGuardTests
     }
 
     [Fact]
-    public async Task AFormat_OfAFileChangedOutsideMlqt_IsRefused()
+    public async Task AFormat_OfAFileChangedOutsideMlqt_GoesAhead_AndKeepsTheChange()
     {
+        // mlqt_format re-reads the file, so it has nothing to undo: refusing it sent an agent to reload
+        // for a change it would have kept. The reload it makes brings the graph up to date.
         using var host = new TestHost();
         var file = Load(host);
         ChangeOutsideMlqt(file, "k = 1", "k = 5");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("    Real a;", "Real    a;"));
+        File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddSeconds(2));
 
-        Assert.IsType<ToolError>(await WriteFormat(host).Format(classId: "P.M"));
-        Assert.Contains("k = 5", File.ReadAllText(file));
+        var formatted = ToolAssert.Ok<FormatClassResult>(await WriteFormat(host).Format(classId: "P.M"));
+
+        Assert.True(formatted.Changed);
+        Assert.Contains("5 \"gain\"", File.ReadAllText(file));
+        Assert.Empty(FileWritability.ChangedSinceLoaded(host.Libraries, [file]));
+        ToolAssert.Ok<EditClassResult>(await Edit(host).EditClass("P.M", [Replace("Real a;", "Real a \"a\";")]));
     }
 
     [Fact]

@@ -79,7 +79,7 @@ internal static class FileWritability
     /// <summary>
     /// Guard for a single write. Returns null when writable, or a state-aware <see cref="ToolError"/>.
     /// </summary>
-    public static ToolError? RequireWritable(ILibraryDataService libraries, string path, string operation)
+    public static ToolError? RequireWritable(ILibraryDataService? libraries, string path, string operation)
         => PreflightWritable(libraries, new[] { path }, operation);
 
     /// <summary>
@@ -87,9 +87,12 @@ internal static class FileWritability
     /// <see cref="ToolError"/> listing the blocked files so the caller can leave the change unmade.
     /// </summary>
     /// <param name="libraries">Whose graph says when each file was read, so a file changed on disk
-    /// since then is refused (<see cref="ChangedSinceLoaded"/>). Null only for a write composed from
-    /// what is on disk now rather than from the graph - mlqt_write_class's import, which adopts a file
-    /// a generator rewrote in place - where there is nothing for it to undo.</param>
+    /// since then is refused (<see cref="ChangedSinceLoaded"/>). Null for a write composed from what is
+    /// on disk now rather than from the graph, where there is nothing for it to undo: mlqt_format and the
+    /// format after an edit batch, a spelling correction, the reference rewrites of a rename or move
+    /// (each re-reads the file and edits spans of it), and mlqt_write_class's import, which adopts a file
+    /// a generator rewrote in place. Refusing those sent an agent to reload for a change it would not
+    /// have lost.</param>
     public static ToolError? PreflightWritable(ILibraryDataService? libraries, IEnumerable<string> paths, string operation)
     {
         var pathList = paths as IReadOnlyCollection<string> ?? paths.ToList();

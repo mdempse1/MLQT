@@ -229,7 +229,7 @@ public sealed class FormattingTools
 
         if (changed)
         {
-            if (FileWritability.RequireWritable(_libraries, ctx.FilePath, "format this file") is { } readOnly)
+            if (FileWritability.RequireWritable(libraries: null, ctx.FilePath, "format this file") is { } readOnly)
             {
                 owner.RestoreSource(snapshot);
                 return readOnly;

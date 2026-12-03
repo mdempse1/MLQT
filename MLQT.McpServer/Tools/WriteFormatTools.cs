@@ -79,9 +79,10 @@ public sealed class WriteFormatTools
             return new ToolError("classes must hold at least one {parentId, source}, or give importFrom and importInto.");
 
         var written = new List<WrittenClassItem>();
-        // Every class written is formatted, whatever ApplyFormattingRules says: the agent has finished
-        // composing it, or a script has.
-        using var formatted = EditFormatting.Force();
+        // Every class written in a file of its own is formatted, whatever ApplyFormattingRules says: the
+        // agent has finished composing it. One written into a file it shares (a class nested in a
+        // package.mo) follows the repository's settings, since formatting renders the whole file.
+        var sharedFile = new List<string>();
         for (var i = 0; i < classes.Count; i++)
         {
             var item = classes[i];
@@ -105,17 +106,23 @@ public sealed class WriteFormatTools
 
             object result;
             string action;
-            if (_libraries.GetModelById(id) is not null)
+            var sharesItsFile = false;
+            using (EditFormatting.Force(id))
             {
-                if (!replace)
-                    return Failed(i, $"'{id}' already exists. Pass replace=true to replace it, or use mlqt_edit_class to change part of it.");
-                result = await _edit.UpdateClassSource(id, item.Source, preview);
-                action = "replaced";
-            }
-            else
-            {
-                result = await _edit.CreateClass(item.ParentId, item.Source, item.Standalone, preview);
-                action = "created";
+                if (_libraries.GetModelById(id) is not null)
+                {
+                    if (!replace)
+                        return Failed(i, $"'{id}' already exists. Pass replace=true to replace it, or use mlqt_edit_class to change part of it.");
+                    sharesItsFile = ModelFilePersistence.ResolveFileOwner(_libraries, id)?.FileOwner.Id is { } owner
+                                    && !string.Equals(owner, id, StringComparison.Ordinal);
+                    result = await _edit.UpdateClassSource(id, item.Source, preview);
+                    action = "replaced";
+                }
+                else
+                {
+                    result = await _edit.CreateClass(item.ParentId, item.Source, item.Standalone, preview);
+                    action = "created";
+                }
             }
 
             switch (result)
@@ -123,6 +130,7 @@ public sealed class WriteFormatTools
                 case ToolError error:
                     return Failed(i, error.Error);
                 case CreateClassResult created:
+                    sharesItsFile = created.Storage == "nested";
                     written.Add(new WrittenClassItem(created.NewClassId, action, created.FilePath, created.NewFileContent,
                         created.ListedInPackageOrder));
                     break;
@@ -130,9 +138,14 @@ public sealed class WriteFormatTools
                     written.Add(new WrittenClassItem(updated.ClassId, action, updated.FilePath ?? string.Empty, updated.NewFileContent));
                     break;
             }
+
+            // Asked of the parent for a class only previewed, which is not in the graph.
+            var governing = _libraries.GetModelById(id) is not null || string.IsNullOrWhiteSpace(item.ParentId) ? id : item.ParentId;
+            if (sharesItsFile && !RepositorySettings.FormatsWrites(RepositorySettings.ForClass(_libraries, _repositories, governing)))
+                sharedFile.Add(id);
         }
         return new WriteClassResult(preview, written,
-            RepositorySettings.AfterWrite(TargetsOf(written.Select(w => w.ClassId))));
+            RepositorySettings.AfterWrite(TargetsOf(written.Select(w => w.ClassId)), sharedFile));
 
         ToolError Failed(int index, string why) => new(
             $"Class {index} was not written: {why}" +

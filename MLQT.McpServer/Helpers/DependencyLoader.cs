@@ -370,7 +370,12 @@ internal sealed class DependencyLoader
         {
             if (existing.RepositoryId is { } repositoryId && _repositories.GetRepository(repositoryId) is not null)
             {
-                await _repositories.RefreshRepositoryAsync(repositoryId);
+                // Only the library that went: a refresh loads every library in the repository's folder,
+                // including ones the session never loaded.
+                if (existing.RelativePathInRepository is { } relativePath)
+                    await _repositories.LoadLibrariesAsync(repositoryId, [relativePath]);
+                else
+                    await _repositories.RefreshRepositoryAsync(repositoryId);
                 return;
             }
             // Back from the same path, so as it came in: its origin was never forgotten (Unload).

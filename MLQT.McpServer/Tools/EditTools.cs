@@ -214,7 +214,7 @@ public sealed class EditTools
         if (preview)
             return new CreateClassResult(newId, newFilePath, "standalone", PreviewOnly: true, Created: false, content);
 
-        if (FileWritability.PreflightWritable(_libraries,new[] { newFilePath }, $"create class '{newId}'") is { } readOnly)
+        if (FileWritability.PreflightWritable(_libraries, new[] { newFilePath }, $"create class '{newId}'") is { } readOnly)
             return readOnly;
 
         await ModelicaFileEncoding.WriteAllTextAsync(newFilePath, content);
@@ -239,8 +239,9 @@ public sealed class EditTools
             return new CreateClassResult(newId, newPackageMo, "directory-package", PreviewOnly: true, Created: false, content);
 
         // The new package.mo lives in a not-yet-created folder, so writability is judged from the parent's
-        // package.mo (whether we can write into the parent directory at all).
-        if (FileWritability.PreflightWritable(_libraries,new[] { parentPackageMoPath }, $"create package '{newId}'") is { } readOnly)
+        // package.mo (whether we can write into the parent directory at all). That file is not written,
+        // so whether it changed on disk since it was read is no reason to refuse.
+        if (FileWritability.PreflightWritable(libraries: null, new[] { parentPackageMoPath }, $"create package '{newId}'") is { } readOnly)
             return readOnly;
 
         Directory.CreateDirectory(packageDir);
@@ -475,8 +476,12 @@ public sealed class EditTools
                 PreviewOnly: true, Moved: false, requalCount, requalified.Count, Array.Empty<string>(), pv);
         }
 
-        if (FileWritability.PreflightWritable(_libraries,allWritePaths, $"move '{classId}'") is { } readOnly)
+        // The files whose references are rewritten are composed from disk; only the class's own file and
+        // its target are composed from the graph, so only they are refused for an outside change.
+        if (FileWritability.PreflightWritable(libraries: null, allWritePaths, $"move '{classId}'") is { } readOnly)
             return readOnly;
+        if (FileWritability.PreflightWritable(_libraries, [srcCtx.FilePath, tgtCtx.FilePath], $"move '{classId}'") is { } stale)
+            return stale;
 
         // 1) Write + reload the re-qualified referencing files (the class itself still exists as oldId).
         var touched = new List<string>();
@@ -599,7 +604,7 @@ public sealed class EditTools
             return new MoveClassResult(classId, newId, "directory-package", PreviewOnly: true, Moved: false,
                 requalCount, changed.Count, Array.Empty<string>(), note);
 
-        if (FileWritability.PreflightWritable(_libraries,changed.Keys, $"move package '{classId}'") is { } readOnly)
+        if (FileWritability.PreflightWritable(libraries: null, changed.Keys, $"move package '{classId}'") is { } readOnly)
             return readOnly;
 
         Directory.Move(dir, newDir);
@@ -707,7 +712,7 @@ public sealed class EditTools
             return new RenameClassResult(classId, newId, PreviewOnly: true, Changed: true, changed.Count, requalCount, previews, note);
         }
 
-        if (FileWritability.PreflightWritable(_libraries,changed.Keys, $"rename package '{classId}'") is { } readOnly)
+        if (FileWritability.PreflightWritable(libraries: null, changed.Keys, $"rename package '{classId}'") is { } readOnly)
             return readOnly;
 
         Directory.Move(dir, newDir);
@@ -875,7 +880,7 @@ public sealed class EditTools
         if (preview)
             return new DeleteClassResult(classId, dir, "directory-package", PreviewOnly: true, Deleted: false, depsChecked, dangling, note);
 
-        if (FileWritability.PreflightWritable(_libraries,subtreeFiles, $"delete package '{classId}'") is { } readOnly)
+        if (FileWritability.PreflightWritable(_libraries, subtreeFiles, $"delete package '{classId}'") is { } readOnly)
             return readOnly;
 
         try
@@ -1229,7 +1234,7 @@ public sealed class EditTools
                 planned.Count, total, previewChanges, note);
         }
 
-        if (FileWritability.PreflightWritable(_libraries,planned.Select(p => p.path), $"rename '{classId}'") is { } readOnly)
+        if (FileWritability.PreflightWritable(libraries: null, planned.Select(p => p.path), $"rename '{classId}'") is { } readOnly)
             return readOnly;
 
         // Moved before it is written, so the write keeps the file's own encoding and line endings.
@@ -1438,7 +1443,7 @@ public sealed class EditTools
             return new RenameComponentResult(classId, component, newName, PreviewOnly: true, Changed: true,
                 planned.Count, total, [.. planned.Select(p => new RenameFileChange(p.Path, p.Count, p.NewContent))], note);
 
-        if (FileWritability.PreflightWritable(_libraries,planned.Select(p => p.Path), $"rename '{classId}.{component}'") is { } notWritable)
+        if (FileWritability.PreflightWritable(libraries: null, planned.Select(p => p.Path), $"rename '{classId}.{component}'") is { } notWritable)
             return notWritable;
 
         var affected = new List<string>();
