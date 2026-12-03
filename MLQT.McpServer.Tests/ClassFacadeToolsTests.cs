@@ -133,6 +133,20 @@ public class ClassFacadeToolsTests
     }
 
     [Fact]
+    public async Task TheResourcesView_AfterAStyleCheckThatAnalysedOnlyTheDependencies_StillAnswers()
+    {
+        using var host = new TestHost();
+        var tools = Load(host);
+        await new StyleTools(host.Libraries, host.CodeReview, host.Repositories, host.CustomDictionary,
+            host.DictionaryManager, host.Session).CheckLibrary(settings: new StyleSettingsInput { CheckUnusedClass = true });
+        Assert.True(host.Session.DependenciesAnalyzed);
+
+        var res = Assert.IsType<GetClassResult>(await tools.GetClass(["P.B"], ["resources"]));
+
+        Assert.IsType<ClassResourcesResult>(Assert.Single(res.Classes).Resources);
+    }
+
+    [Fact]
     public async Task SeveralClasses_AreAnsweredInOrder_AndAnUnknownOneOnce()
     {
         using var host = new TestHost();

@@ -115,11 +115,15 @@ apart. Use `line` with `filePath` when editing the file; use `modelLine` when wo
 meaning different things. (`mlqt_check` returns the class-relative number only,
 under `line`, because it answers a question about a class rather than about a file.)
 
-   `modelLine` indexes `mlqt_get_class`'s source view **whether or not the annotations were asked for**. With
+   `modelLine` indexes `mlqt_get_class`'s source view directly when `includeAnnotations: true`. With
    `includeAnnotations: false` (the default) the annotations are cut out of the text rather than the class being
    re-rendered without them: each line comes back as the file wrote it, minus any annotation on it,
-   and an annotation written on its own lines leaves them blank rather than closing the gap. So the
-   two tools describe the same text, which is what re-rendering could not do.
+   and the lines that held nothing but an annotation are cut, not left blank (a blank line for every
+   `Placement` was most of what a diagram-heavy model cost to read). When any line is cut, the answer
+   carries a `note` saying how many, that the numbers no longer match `modelLine`, and to ask again
+   with `includeAnnotations: true` to find a line by number. It does not list the lines cut: a class
+   with dozens of annotated components would give dozens of ranges, and mapping a number through
+   them is arithmetic an agent gets wrong. `sourceFromLine` counts the lines of the text as returned.
 
 6. **In a library with accepted debt, ask for what is new.** Where a repository has a committed
    baseline (`.mlqt/baseline.json`, written by [`mlqt baseline`](cli.md)), each finding from
@@ -239,6 +243,12 @@ An agent must not author a model by sending it to the simulator as a string (Ope
 never written to your library, and MLQT cannot see, check or format it. And if the simulator, or
 anything else, writes a `.mo` file, `mlqt_session`'s reload brings MLQT up to date.
 
+The server does not watch your files, and it composes every edit from the text it read. So a tool that
+would write a file changed on disk since MLQT read it — by an editor, a script, `sed` or a pull — refuses
+and names the file rather than putting the old text back; reload, read the class again, and repeat the
+edit. Importing with `mlqt_write_class`'s `importFrom` reads the files as they are now, so a file a
+generator rewrote in place is adopted, not refused.
+
 ## Making an agent reach for it
 
 An agent always has its own tools for reading and editing files, and prefers them by default; the
@@ -296,13 +306,15 @@ is broken. Type references in code are `checkUndeclaredNames`'s
 
 ## When edits are written formatted
 
-Only where the repository formats its writes: its settings have **Apply formatting rules** on, which they do not unless someone turns it on. `mlqt_load` and `mlqt_session` say which repositories those are (`formatsWrites`). There, `mlqt_edit_class`, `mlqt_write_class` and a move with `mlqt_refactor_class` write the changed file already formatted with that repository's rules — the same rules, and the same whole-file formatting, the desktop app applies to a file that has changed. A `preview` shows the file formatted, as it would be written, and there is no need to call `mlqt_format` after an edit. An `mlqt_edit_class` call is formatted once, after its last operation, so a `replace` later in the call can name text an earlier operation wrote exactly as it was written.
+**A whole class written with `mlqt_write_class` is always formatted**, whatever **Apply formatting rules** says: the agent has finished composing it. It is laid out by its repository's layout options, and where they are all off - the default settings, or a library in no repository - each line is laid out and nothing is reordered. The answer's `note` says when the layout options are all off, and when **Apply formatting rules** is off, because then the edits that follow are not formatted. Classes brought in with `importFrom` are formatted the same way, so the tool writes every class alike however it arrived.
+
+Edits are formatted only where the repository formats its writes: its settings have **Apply formatting rules** on, which they do not unless someone turns it on. `mlqt_load` and `mlqt_session` say which repositories those are (`formatsWrites`). There, `mlqt_edit_class` and a move with `mlqt_refactor_class` write the changed file already formatted with that repository's rules — the same rules, and the same whole-file formatting, the desktop app applies to a file that has changed. A `preview` shows the file formatted, as it would be written, and there is no need to call `mlqt_format` after an edit. An `mlqt_edit_class` call is formatted once, after its last operation, so a `replace` later in the call can name text an earlier operation wrote exactly as it was written.
 
 Everywhere else, `mlqt_check` still judges the layout rules the repository turns on, so a class written with its imports after its `extends` is reported, and `mlqt_format` is what fixes it. When `mlqt_check` or `mlqt_list_findings` reports layout findings on classes whose writes are not formatted, its `note` says so and why. An agent that took writing to format everything — the guidance used to open with "edits format themselves" — wrote class after class into a repository that did not, and called `mlqt_format` before every commit to catch up.
 
-The file is written as composed instead — compact, as the operation built it — when the library came from no repository (there are no rules to apply), when the repository does not apply its formatting rules, and when a class in the file is excluded from formatting (`__MLQT(format=false)`, `preserveOrder=true`, or the repository's excluded list). A rename, a delete and a spelling correction change names and text in place, and are not reformatted.
+An edit's file is written as composed instead — compact, as the operation built it — when the library came from no repository (there are no rules to apply), when the repository does not apply its formatting rules, and when a class in the file is excluded from formatting (`__MLQT(format=false)`, `preserveOrder=true`, or the repository's excluded list). A rename, a delete and a spelling correction change names and text in place, and are not reformatted.
 
-**A library made with `mlqt_create_library` is in no repository**, so everything written into it is written as composed. `mlqt_format` formats it all the same, with its default layout: run it on the library once its classes are written. `mlqt_format` with `preview` writes nothing and says which files a format would change.
+**A library made with `mlqt_create_library` belongs to the folder it is created in, as a repository.** If that folder has a `.mlqt/settings.json`, its settings apply from the first class, whether or not the repository is loaded; if it has none, one holding the default settings is written there, so `mlqt_style_settings` can change them straight away. Only the new library is loaded, not the folder's other libraries, and `mlqt_session`'s reload re-reads only the libraries loaded from it. A folder inside another repository's folder is refused, because the repository would not see a library at that depth: create it in the repository's folder. So is a library folder (one holding a `package.mo`) or any folder below one, whose subfolders are that library's packages. The default settings turn no style rule on and leave `ApplyFormattingRules` off, and whenever they are written into a new file - by `mlqt_create_library`, or by `mlqt_load` loading a folder that had none - the answer says so and names `mlqt_style_settings` as the way to turn rules on. `mlqt_check` says it too: a style check made with settings that turn no rule on looks for parse errors only, and its `note` says so, naming the libraries concerned when it checked several. Until formatting is turned on everything written is written as composed; `mlqt_format` formats it all the same - `ApplyFormattingRules` decides only whether a class is formatted as it is written, never whether a format you ask for happens: run it on the library once its classes are written. It lays the code out by the repository's four layout options (one of each section, imports first, components before classes, declaration order), and the defaults turn none on; then it lays out each line and reorders nothing, and its `note` says so. `mlqt_format` with `preview` writes nothing and says which files a format would change.
 
 ## Waiving a rule
 

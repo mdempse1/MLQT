@@ -125,5 +125,42 @@ public class FormatDefaultsTests
 
         Assert.Equal(2, Count(plain.Source, "equation"));
         Assert.Equal(1, Count(merged.Source, "equation"));
+        Assert.Contains("text given as source", plain.Note);
+        Assert.Contains("Pass the options", plain.Note);
+        Assert.Null(merged.Note);
+    }
+
+    // ---- Saying when no layout option is on -------------------------------------------------------
+
+    [Fact]
+    public async Task ARepositoryWithNoLayoutOptionOn_IsToldTheFormatReorderedNothing()
+    {
+        // The defaults turn none on: the format lays out each line and leaves the order alone, which an
+        // agent that asked for formatting does not expect unless it is told.
+        using var host = new TestHost();
+        Load(host, repositoryLayout: false);
+
+        var one = ToolAssert.Ok<FormatClassResult>(await Tools(host).Format(classId: "P.Foo", preview: true));
+        var all = ToolAssert.Ok<LibraryFormatResult>(await Tools(host).Format(library: "P", preview: true));
+
+        Assert.Contains("reordered nothing", one.Note);
+        Assert.Contains("the settings of repository '", one.Note);
+        Assert.Contains("' turn none on", one.Note);
+        Assert.Contains("mlqt_style_settings", one.Note);
+        Assert.Equal(one.Note, all.Note);
+    }
+
+    [Fact]
+    public async Task ALayoutOptionOn_InTheRepositoryOrPassed_SaysNothing()
+    {
+        using var host = new TestHost();
+        Load(host, repositoryLayout: true);
+        Assert.Null(ToolAssert.Ok<FormatClassResult>(await Tools(host).Format(classId: "P.Foo", preview: true)).Note);
+        Assert.Null(ToolAssert.Ok<LibraryFormatResult>(await Tools(host).Format(library: "P", preview: true)).Note);
+
+        using var bare = new TestHost();
+        Load(bare, repositoryLayout: false);
+        Assert.Null(ToolAssert.Ok<FormatClassResult>(
+            await Tools(bare).Format(classId: "P.Foo", importStatementsFirst: true, preview: true)).Note);
     }
 }

@@ -1168,6 +1168,39 @@ public class RepositoryService : IRepositoryService
     }
 
     /// <summary>
+    /// The text a settings file holds for <paramref name="json"/>: in the endings of the file it
+    /// replaces, and ending as it did - a new file with LF and a final newline.
+    /// </summary>
+    private static string SettingsFileText(string json, string? existing)
+    {
+        var newline = existing?.Contains("\r\n") == true ? "\r\n" : "\n";
+        var text = json.Replace("\n", newline);
+        if (existing is null || existing.EndsWith('\n'))
+            text += newline;
+        return text;
+    }
+
+    /// <summary>
+    /// Writes a new <c>.mlqt/settings.json</c> under <paramref name="repositoryRoot"/> holding the default
+    /// settings, with the defaults recorded, exactly as adding a repository with no settings file writes
+    /// one - for a caller that makes a folder a repository before adding it, so the two files cannot
+    /// differ. Does nothing if the file exists. Returns its path.
+    /// </summary>
+    /// <exception cref="IOException">The file could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder cannot be written to.</exception>
+    public static string WriteDefaultSettingsFile(string repositoryRoot)
+    {
+        var settingsPath = Path.Combine(repositoryRoot, ".mlqt", "settings.json");
+        if (File.Exists(settingsPath))
+            return settingsPath;
+        var settings = new StyleCheckingSettings();
+        settings.RecordDefaults();
+        Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+        File.WriteAllText(settingsPath, SettingsFileText(SerializeSettings(settings), existing: null));
+        return settingsPath;
+    }
+
+    /// <summary>
     /// Writes <paramref name="repo"/>'s <c>.mlqt/settings.json</c> if, and only if, its settings
     /// differ from what was last read from or written to it — or there is no file yet, in which case
     /// the defaults are recorded in the new one (B244): creating a file rewrites nothing anybody
@@ -1191,10 +1224,7 @@ public class RepositoryService : IRepositoryService
             if (existing is not null && json == repo.SettingsOnDisk)
                 return;
 
-            var newline = existing?.Contains("\r\n") == true ? "\r\n" : "\n";
-            var text = json.Replace("\n", newline);
-            if (existing is null || existing.EndsWith('\n'))
-                text += newline;
+            var text = SettingsFileText(json, existing);
 
             // Nothing to write if the file already says exactly this, whoever wrote it.
             if (text != existing)

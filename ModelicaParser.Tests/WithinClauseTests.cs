@@ -6,6 +6,26 @@ namespace ModelicaParser.Tests;
 
 public class WithinClauseTests
 {
+    #region NameOf
+
+    [Theory]
+    [InlineData("within My.Package;\nmodel M\nend M;", "My.Package")]
+    [InlineData("within;\nmodel M\nend M;", "")]
+    [InlineData("// licence\nwithin  My . Package /* here */ ;\nmodel M\nend M;", "My.Package")]
+    [InlineData("within Lib.'a b'.P;\nmodel M\nend M;", "Lib.'a b'.P")]
+    [InlineData("within Lib.'unclosed;\nmodel M\nend M;", "Lib.'unclosed")]
+    public void NameOf_GivesThePackageTheClauseNames(string source, string expected)
+        => Assert.Equal(expected, WithinClause.NameOf(source));
+
+    [Theory]
+    [InlineData("model M\nend M;")]
+    [InlineData("model withinTolerance\nend withinTolerance;")]
+    [InlineData("within My.Package")]
+    public void NameOf_IsNullWithNoClause(string source)
+        => Assert.Null(WithinClause.NameOf(source));
+
+    #endregion
+
     #region Ensure
 
     [Fact]

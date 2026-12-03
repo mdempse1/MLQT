@@ -58,11 +58,13 @@ public class ModelicaFileAccessPolicyTests
         // Settings, baselines and metrics: JSON, all of it, and UTF-8 by definition.
         ["MLQT.Cli/SettingsResolver.cs"] = (1, "reads .mlqt/settings.json"),
         ["MLQT.McpServer/Services/HeadlessSettingsService.cs"] = (2, "reads and writes the MCP server's settings JSON"),
+        ["MLQT.McpServer/Tools/SessionTools.cs"] = (1, "reads the .mlqt/settings.json of the folder mlqt_create_library "
+            + "creates a library in, before that folder is a registered repository, for what the answer says about formatting"),
         ["MLQT.Services/Checking/Baseline.cs"] = (2, "reads and writes the accepted-debt baseline JSON"),
         ["MLQT.Services/Helpers/MetricsHistoryStore.cs"] = (2, "reads and writes the metrics history JSON"),
         ["MLQT.Services/JsonSettingsService.cs"] = (2, "reads and writes the application settings JSON"),
         ["MLQT.Services/MauiPreferencesFile.cs"] = (1, "reads the retired MAUI host's preferences JSON, once, on first run"),
-        ["MLQT.Services/RepositoryService.cs"] = (3, "reads and writes a repository's .mlqt/settings.json, reading it again before a write so an unchanged file is left alone (B310)"),
+        ["MLQT.Services/RepositoryService.cs"] = (4, "reads and writes a repository's .mlqt/settings.json, reading it again before a write so an unchanged file is left alone (B310), and writes the default one ahead of adding a folder as a repository"),
         ["MLQT.Services/StaticWebAssetManifest.cs"] = (1, "reads the RCL static web asset manifest JSON"),
 
         // Logs and word lists.

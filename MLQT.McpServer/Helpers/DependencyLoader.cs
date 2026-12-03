@@ -200,7 +200,7 @@ internal sealed class DependencyLoader
     /// replacing it does, so that the caller can tell whether it is its own.
     /// </summary>
     private string AnotherCopy(string name, LoadedLibrary existing, string path) =>
-        $"'{name}' is already loaded from '{existing.SourcePath}', loaded {_session.LoadedAgo(existing.Id)}, and " +
+        $"'{name}' is already loaded from '{existing.SourcePath}', loaded {_session.LoadedAgo(existing)}, and " +
         $"'{path}' is another copy. MLQT holds one copy of a library, and a class id does not say whose: if " +
         "this conversation did not load that copy, it may be another task's using this MLQT server, or an " +
         $"earlier conversation's. Replacing it unloads it, and every later MLQT edit to {name}'s classes - that " +
@@ -215,7 +215,7 @@ internal sealed class DependencyLoader
         $"'{name}' at '{path}' was not loaded: the {(keeper.ReadOnlySource == ReadOnlySourceKind.Supplied ? "copy the host supplied" : "copy")} " +
         $"loaded from '{keeper.SourcePath}' takes precedence over it and is used instead.";
 
-    private string OriginOf(LoadedLibrary library) => _session.OriginOf(library.Id);
+    private string OriginOf(LoadedLibrary library) => _session.OriginOf(library);
 
     private async Task LoadExplicitAsync(string path, bool replace, bool foundInTheInstall = false)
     {
@@ -370,11 +370,16 @@ internal sealed class DependencyLoader
         {
             if (existing.RepositoryId is { } repositoryId && _repositories.GetRepository(repositoryId) is not null)
             {
-                await _repositories.RefreshRepositoryAsync(repositoryId);
+                // Only the library that went: a refresh loads every library in the repository's folder,
+                // including ones the session never loaded.
+                if (existing.RelativePathInRepository is { } relativePath)
+                    await _repositories.LoadLibrariesAsync(repositoryId, [relativePath]);
+                else
+                    await _repositories.RefreshRepositoryAsync(repositoryId);
                 return;
             }
-            var back = await _libraries.AddLibraryFromPathAsync(existing.SourcePath);
-            _session.LibraryOrigins[back.Id] = Explicit;
+            // Back from the same path, so as it came in: its origin was never forgotten (Unload).
+            await _libraries.AddLibraryFromPathAsync(existing.SourcePath);
         }
         catch (ArgumentException)
         {
@@ -385,18 +390,17 @@ internal sealed class DependencyLoader
 
     private bool IsLoaded(LoadedLibrary library) => _libraries.Libraries.Any(l => l.Id == library.Id);
 
-    private void Unload(LoadedLibrary library)
-    {
-        _libraries.RemoveLibrary(library.Id);
-        _session.LibraryOrigins.Remove(library.Id);
-        _session.FoundInTheInstall.Remove(SessionState.InstallKey(library.SourcePath));
-    }
+    // How the library came in is left recorded: both are kept by path, so they still describe the copy
+    // RestoreIfGoneAsync puts back when the one it made way for fails to load - a library a search found
+    // came back explicit, and was never searched for again. Every route that loads a library records how
+    // it came in, so a stale record is overwritten before anything reads it.
+    private void Unload(LoadedLibrary library) => _libraries.RemoveLibrary(library.Id);
 
     // Explicit either way; tied to the install when a script found it there by name, and not when a
     // caller named its path.
     private void MarkExplicit(LoadedLibrary library, bool foundInTheInstall)
     {
-        _session.LibraryOrigins[library.Id] = Explicit;
+        _session.SetOrigin(library, Explicit);
         var key = SessionState.InstallKey(library.SourcePath);
         if (foundInTheInstall)
             _session.FoundInTheInstall.Add(key);
@@ -478,6 +482,9 @@ internal sealed class DependencyLoader
             Unload(existing);
 
         var result = await loadRepository(root, true);
+        // What the look learnt adding the repository - its settings were the defaults, or cannot be
+        // saved - is said only in the look's answer: the load finds the repository registered already.
+        result = result with { Warnings = look.Warnings.Concat(result.Warnings).Distinct().ToList() };
         _repositoriesLoaded.Add(result);
         if (!result.Success)
         {
@@ -514,7 +521,7 @@ internal sealed class DependencyLoader
         var count = _loaded.Count;
         foreach (var library in _libraries.Libraries.Where(l => l.RepositoryId == result.RepositoryId))
         {
-            _session.LibraryOrigins[library.Id] = Explicit;
+            _session.SetOrigin(library, Explicit);
             _loaded.Add(Item(library, Explicit, $"in repository '{result.Name}'", null, null));
         }
         // A folder with no library in it, an empty one or a mistyped one, loaded nothing and said nothing.
@@ -563,7 +570,7 @@ internal sealed class DependencyLoader
                 var loaded = await TryLoadAsync(chosen.Path);
                 if (loaded is null)
                     continue;
-                _session.LibraryOrigins[loaded.Id] = Search;
+                _session.SetOrigin(loaded, Search);
                 _loaded.Add(Item(loaded, Search, foundBy!, rule, library.Name));
                 queue.Enqueue(loaded);
             }

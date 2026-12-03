@@ -10,3 +10,6 @@ const ModelicaParser.StyleRules.RuleIds.DeepConnectorReference = "MLQT.Connectio
 override ModelicaParser.StyleRules.SpellCheckDescriptions.OnShortClassScopeReady(modelicaParser.Short_class_specifierContext! context) -> void
 override ModelicaParser.StyleRules.SpellCheckVisitorBase.VisitShort_class_specifier(modelicaParser.Short_class_specifierContext! context) -> object?
 virtual ModelicaParser.StyleRules.SpellCheckVisitorBase.OnShortClassScopeReady(modelicaParser.Short_class_specifierContext! context) -> void
+override ModelicaParser.StyleRules.MixConnectionsAndEquations.VisitComponent_declaration(modelicaParser.Component_declarationContext! context) -> object?
+override ModelicaParser.StyleRules.MixConnectionsAndEquations.VisitIf_equation(modelicaParser.If_equationContext! context) -> object?
+static ModelicaParser.Helpers.WithinClause.NameOf(string! source) -> string?

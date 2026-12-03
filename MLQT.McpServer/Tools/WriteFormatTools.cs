@@ -5,6 +5,7 @@ using ModelicaParser.Helpers;
 using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Services;
+using MLQT.Services.DataTypes;
 using MLQT.Services.Interfaces;
 
 namespace MLQT.McpServer.Tools;
@@ -20,6 +21,7 @@ namespace MLQT.McpServer.Tools;
 public sealed class WriteFormatTools
 {
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService _repositories;
     private readonly EditTools _edit;
     private readonly FormattingTools _formatting;
 
@@ -27,6 +29,7 @@ public sealed class WriteFormatTools
         IExternalResourceService resources, SessionState session)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _edit = new EditTools(libraries, resources, session);
         _formatting = new FormattingTools(libraries, repositories, resources, session);
     }
@@ -38,13 +41,13 @@ public sealed class WriteFormatTools
                  "replaced only with replace=true, so a mistaken name cannot overwrite a class. Classes are written " +
                  "in order, so a later one can go in a package an earlier one created; if one fails, the ones " +
                  "before it stay written and none after it is tried. To change part of a class, use " +
-                 "mlqt_edit_class instead. What is written is formatted only in a repository that formats its " +
-                 "writes (formatsWrites in mlqt_load and mlqt_session); otherwise it is written as you wrote it, " +
-                 "so call mlqt_format when you have finished. preview=true returns each file without writing (each class is then " +
+                 "mlqt_edit_class instead. Every class written is formatted with its repository's layout, " +
+                 "whatever ApplyFormattingRules says; the answer's note says when that layout reorders nothing, or " +
+                 "when ApplyFormattingRules is off, so mlqt_edit_class will not format. preview=true returns each file without writing (each class is then " +
                  "previewed on its own). Instead of classes, importFrom (a .mo file or a folder of them, written by " +
                  "a script or a data generator) and importInto (a package stored as a folder) bring generated " +
                  "classes in without passing their text: each gets a file of its own in the package, the package's " +
-                 "within clause and a place in package.order, then everything is " +
+                 "within clause, the same formatting and a place in package.order, then everything is " +
                  "reloaded - a file the script wrote straight into the package's folder is adopted where it is. All " +
                  "or none: a file that cannot be imported refuses the import and says why.")]
     public async Task<object> WriteClass(
@@ -61,16 +64,41 @@ public sealed class WriteFormatTools
                 return new ToolError("Give classes or importFrom/importInto, not both.");
             if (string.IsNullOrWhiteSpace(importFrom) || string.IsNullOrWhiteSpace(importInto))
                 return new ToolError("Importing needs both importFrom (a .mo file or folder) and importInto (the package's full id).");
-            return await _edit.ImportClasses(importInto.Trim(), importFrom.Trim(), replace, preview);
+            // Formatted as the classes below are, so the tool writes every class the same way whichever
+            // way it arrived.
+            using (EditFormatting.Force())
+            {
+                var imported = await _edit.ImportClasses(importInto.Trim(), importFrom.Trim(), replace, preview);
+                return imported is WriteClassResult result
+                    ? result with { Note = RepositorySettings.AfterWrite(TargetsOf([importInto.Trim()])) }
+                    : imported;
+            }
         }
 
         if (classes is null || classes.Count == 0)
             return new ToolError("classes must hold at least one {parentId, source}, or give importFrom and importInto.");
 
         var written = new List<WrittenClassItem>();
+        // Every class written in a file of its own is formatted, whatever ApplyFormattingRules says: the
+        // agent has finished composing it. One written into a file it shares (a class nested in a
+        // package.mo) follows the repository's settings, since formatting renders the whole file.
+        var sharedFile = new List<string>();
         for (var i = 0; i < classes.Count; i++)
         {
             var item = classes[i];
+
+            // A within clause naming the parentId says what parentId says, so it is dropped rather than
+            // refused - agents copy a file's text whole. One naming another package is a contradiction.
+            if (!string.IsNullOrWhiteSpace(item.Source) && WithinClause.NameOf(item.Source) is { } within)
+            {
+                var parent = string.IsNullOrWhiteSpace(item.ParentId) ? string.Empty : item.ParentId.Trim();
+                if (!string.Equals(within, parent, StringComparison.Ordinal))
+                    return Failed(i, $"its source opens with 'within {within};' but its parentId is '{parent}'. " +
+                                     "parentId says where the class goes: leave the within clause out, or give the " +
+                                     "parentId it names.");
+                item = new ClassToWrite { ParentId = item.ParentId, Source = WithinClause.Strip(item.Source), Standalone = item.Standalone };
+            }
+
             var name = string.IsNullOrWhiteSpace(item.Source) ? null : ModelicaParserHelper.ExtractModels(item.Source).FirstOrDefault()?.Name;
             if (name is null)
                 return Failed(i, "its source holds no class that parses.");
@@ -78,17 +106,23 @@ public sealed class WriteFormatTools
 
             object result;
             string action;
-            if (_libraries.GetModelById(id) is not null)
+            var sharesItsFile = false;
+            using (EditFormatting.Force(id))
             {
-                if (!replace)
-                    return Failed(i, $"'{id}' already exists. Pass replace=true to replace it, or use mlqt_edit_class to change part of it.");
-                result = await _edit.UpdateClassSource(id, item.Source, preview);
-                action = "replaced";
-            }
-            else
-            {
-                result = await _edit.CreateClass(item.ParentId, item.Source, item.Standalone, preview);
-                action = "created";
+                if (_libraries.GetModelById(id) is not null)
+                {
+                    if (!replace)
+                        return Failed(i, $"'{id}' already exists. Pass replace=true to replace it, or use mlqt_edit_class to change part of it.");
+                    sharesItsFile = ModelFilePersistence.ResolveFileOwner(_libraries, id)?.FileOwner.Id is { } owner
+                                    && !string.Equals(owner, id, StringComparison.Ordinal);
+                    result = await _edit.UpdateClassSource(id, item.Source, preview);
+                    action = "replaced";
+                }
+                else
+                {
+                    result = await _edit.CreateClass(item.ParentId, item.Source, item.Standalone, preview);
+                    action = "created";
+                }
             }
 
             switch (result)
@@ -96,6 +130,7 @@ public sealed class WriteFormatTools
                 case ToolError error:
                     return Failed(i, error.Error);
                 case CreateClassResult created:
+                    sharesItsFile = created.Storage == "nested";
                     written.Add(new WrittenClassItem(created.NewClassId, action, created.FilePath, created.NewFileContent,
                         created.ListedInPackageOrder));
                     break;
@@ -103,14 +138,31 @@ public sealed class WriteFormatTools
                     written.Add(new WrittenClassItem(updated.ClassId, action, updated.FilePath ?? string.Empty, updated.NewFileContent));
                     break;
             }
+
+            // Asked of the parent for a class only previewed, which is not in the graph.
+            var governing = _libraries.GetModelById(id) is not null || string.IsNullOrWhiteSpace(item.ParentId) ? id : item.ParentId;
+            if (sharesItsFile && !RepositorySettings.FormatsWrites(RepositorySettings.ForClass(_libraries, _repositories, governing)))
+                sharedFile.Add(id);
         }
-        return new WriteClassResult(preview, written);
+        return new WriteClassResult(preview, written,
+            RepositorySettings.AfterWrite(TargetsOf(written.Select(w => w.ClassId)), sharedFile));
 
         ToolError Failed(int index, string why) => new(
             $"Class {index} was not written: {why}" +
             (written.Count == 0 ? " Nothing was written." :
                 $" Written before it: {string.Join(", ", written.Select(w => w.ClassId))}; nothing after it was tried."));
     }
+
+    // Asked of each class written, by its full id - not of its parent, which a top-level class replaced
+    // with no parentId does not have, so the answer said nothing about its formatting. A class only
+    // previewed is not in the graph, and is found by the library its id starts with.
+    private IEnumerable<(LoadedLibrary, Repository?)> TargetsOf(IEnumerable<string?> classIds) =>
+        classIds
+            .Select(id => string.IsNullOrWhiteSpace(id) ? null
+                : _libraries.GetOwningLibrary(id)
+                  ?? _libraries.Libraries.FirstOrDefault(l => l.Name == ModelicaName.RootLibraryOf(id)))
+            .OfType<LoadedLibrary>()
+            .Select(l => (l, l.RepositoryId is { } id ? _repositories.GetRepository(id) : null));
 
     [McpServerTool(Name = "mlqt_format", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Format Modelica code with MLQT's formatter. Give exactly one of: classId (the file holding " +
@@ -154,18 +206,22 @@ public sealed class WriteFormatTools
 
         var changed = new List<string>();
         var failures = new List<FormatFailureItem>();
+        // Every class of a library shares its repository, and so its layout: said once, not per file.
+        string? note = null;
         foreach (var id in oneClassPerFile)
         {
             switch (await _formatting.FormatClass(id, oneOfEachSection, importStatementsFirst, componentsBeforeClasses, declarationOrder, preview))
             {
-                case FormatClassResult { Changed: true, FilePath: { } path }:
-                    changed.Add(path);
+                case FormatClassResult formatted:
+                    note ??= formatted.Note;
+                    if (formatted is { Changed: true, FilePath: { } path })
+                        changed.Add(path);
                     break;
                 case ToolError failure:
                     failures.Add(new FormatFailureItem(id, failure.Error));
                     break;
             }
         }
-        return new LibraryFormatResult(lib.Name, preview, oneClassPerFile.Count, changed.Count, changed, failures);
+        return new LibraryFormatResult(lib.Name, preview, oneClassPerFile.Count, changed.Count, changed, failures, note);
     }
 }

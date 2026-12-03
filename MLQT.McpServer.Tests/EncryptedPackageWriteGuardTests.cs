@@ -24,8 +24,12 @@ public class EncryptedPackageWriteGuardTests : IDisposable
 
     public EncryptedPackageWriteGuardTests() => Directory.CreateDirectory(_dir);
 
+    // Nothing loaded: the guard's question about files changed since they were read has nothing to ask.
+    private readonly TestHost _host = new();
+
     public void Dispose()
     {
+        _host.Dispose();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -61,7 +65,7 @@ public class EncryptedPackageWriteGuardTests : IDisposable
     [Fact]
     public void AWriteToAnEncryptedPackage_IsRefusedAndSaysWhy()
     {
-        var error = FileWritability.RequireWritable(WritableEncryptedPackage(), "update this class");
+        var error = FileWritability.RequireWritable(_host.Libraries, WritableEncryptedPackage(), "update this class");
 
         var message = Assert.IsType<ToolError>(error).Error;
         // Not the permissions message: an agent told "needs admin rights" would go looking for a way
@@ -78,8 +82,8 @@ public class EncryptedPackageWriteGuardTests : IDisposable
         var source = WritableSourceFile();
         var encrypted = WritableEncryptedPackage();
 
-        Assert.NotNull(FileWritability.PreflightWritable([source, encrypted], "move this class"));
-        Assert.Null(FileWritability.PreflightWritable([source], "move this class"));
+        Assert.NotNull(FileWritability.PreflightWritable(_host.Libraries, [source, encrypted], "move this class"));
+        Assert.Null(FileWritability.PreflightWritable(_host.Libraries, [source], "move this class"));
     }
 
     [Fact]

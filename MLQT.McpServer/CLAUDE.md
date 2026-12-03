@@ -25,7 +25,8 @@ stdio; reuses the service layer with no UI at all.
   dependency flag, which is why `mlqt_check` is not on it. The tools' `ReadOnly` annotations do not
   answer this: they are about the user's files, and `mlqt_load` is `ReadOnly`
 - **Every write formats through `EditFormatting.Apply`** (`Helpers/`), with the repository's rules and
-  only where its settings have `ApplyFormattingRules` on - never a tool's own call to the renderer, or
+  only where its settings have `ApplyFormattingRules` on, or inside `EditFormatting.Force()`, which
+  `mlqt_write_class` holds so a whole class is always formatted - never a tool's own call to the renderer, or
   one path formats and its sibling does not. A tool that applies several operations wraps them in
   `EditFormatting.Defer()`, so the file is formatted once at the end and a later operation can name
   text an earlier one wrote as it was written. The settings are the repository's as last read: at

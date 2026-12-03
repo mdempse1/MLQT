@@ -54,7 +54,8 @@ public sealed class ClassFacadeTools
                  ".mo files, however small the library: a file may hold many classes and their annotations, and " +
                  "this answers with the class alone. Ask for every class a change runs through in one call. " +
                  "Answers the views asked for (default info and source). Views:'info' (kind, file, description, parent and children), 'source' (the code; " +
-                 "annotations hidden unless includeAnnotations=true - copy edit text with them shown), " +
+                 "annotations hidden unless includeAnnotations=true - copy edit text with them shown; lines holding only " +
+                 "annotations are then cut, so its line numbers are not a finding's modelLine - ask with them to find a line by number), " +
                  "'interface' (how to use it: parameters, connectors, extends, inherited members included), " +
                  "'elements' (every declaration, with defaults, modifications and comments), 'behavior' " +
                  "(equations and algorithms, and each base class's, nearest first), 'connections' (its connect equations), 'documentation' (its Info " +
@@ -78,7 +79,8 @@ public sealed class ClassFacadeTools
                      "false for the class's own alone.")]
         bool includeBaseDocumentation = true,
         [Description("For 'source': the line to start from, when an earlier answer cut a long source short; it applies " +
-                     "to every class named, so ask for that class alone. Default 1.")]
+                     "to every class named, so ask for that class alone. It counts lines of the text as returned, with the same " +
+                     "includeAnnotations. Default 1.")]
         int sourceFromLine = 1)
     {
         if (classIds is null || classIds.Count == 0)
@@ -168,8 +170,9 @@ public sealed class ClassFacadeTools
     /// </summary>
     internal const int MaxAnswerCharacters = 40_000;
 
-    /// <summary>The source view from <paramref name="fromLine"/> on, its numbering kept: the lines
-    /// before it are left out, not renumbered, so a line number still means the class's line.</summary>
+    /// <summary>The source view from <paramref name="fromLine"/> on: the lines before it are left out,
+    /// counted in the text as the view gives it - which, with annotations cut, is not the class's own
+    /// numbering, as the view's note says.</summary>
     private static object FromLine(object source, int fromLine)
     {
         if (fromLine <= 1 || source is not ClassSourceResult result)
@@ -306,12 +309,7 @@ public sealed class ClassFacadeTools
         }
     }
 
-    /// <summary>Runs the dependency and resource analysis when the session has not, as
-    /// <c>mlqt_dependencies</c> would; null when it has run, else its error.</summary>
-    private async Task<ToolError?> AnalyseFirstAsync()
-    {
-        if (_session.DependenciesAnalyzed)
-            return null;
-        return await _dependencies.AnalyzeDependencies() as ToolError;
-    }
+    /// <summary>Runs what the session lacks of the dependency and resource analysis; null once both have
+    /// run, else its error.</summary>
+    private Task<ToolError?> AnalyseFirstAsync() => _dependencies.EnsureAnalyzedAsync();
 }

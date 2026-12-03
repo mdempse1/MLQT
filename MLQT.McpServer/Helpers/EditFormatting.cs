@@ -51,6 +51,42 @@ internal static class EditFormatting
         public void Dispose() => Deferred.Value = outer;
     }
 
+    // Set for the length of an mlqt_write_class call, on its async flow only: a whole class written is
+    // a class the agent has finished composing, so it is formatted as mlqt_format would format it -
+    // whatever ApplyFormattingRules says, and with no layout options in no repository - rather than
+    // left for a format call the agent did not know it had to make.
+    //
+    // Only a file the class heads. Formatting renders the whole file, and where the repository does not
+    // format its writes nothing says the rest of it is formatted: a class replaced or added inside a
+    // package.mo re-laid out every other class in it, a diff nobody could review.
+    private static readonly AsyncLocal<ForceScope?> Forced = new();
+
+    /// <summary>What <see cref="Force"/> holds: on, and for which class's file - null for any.</summary>
+    private sealed record ForceScope(string? ClassId);
+
+    /// <summary>
+    /// Formats writes on the caller's async flow until the returned scope is disposed, as if the
+    /// repository had <see cref="StyleCheckingSettings.ApplyFormattingRules"/> on - but only a file
+    /// <paramref name="classId"/> heads, or any file with none named: what mlqt_write_class wraps each
+    /// class it writes in, and an import, whose every file is its class's own. A write to a file the
+    /// class shares with others is formatted only as the repository's settings say. Exclusions still hold.
+    /// </summary>
+    public static IDisposable Force(string? classId = null)
+    {
+        var outer = Forced.Value;
+        Forced.Value = new ForceScope(classId);
+        return new RestoreForced(outer);
+    }
+
+    private sealed class RestoreForced(ForceScope? outer) : IDisposable
+    {
+        public void Dispose() => Forced.Value = outer;
+    }
+
+    /// <summary>Whether a write of a file headed by <paramref name="rootClassId"/> is forced.</summary>
+    private static bool IsForced(string rootClassId) =>
+        Forced.Value is { } scope && (scope.ClassId is null || string.Equals(scope.ClassId, rootClassId, StringComparison.Ordinal));
+
     /// <summary>
     /// Formats the file holding <paramref name="classId"/> as it is on disk now, with its repository's
     /// rules, writing and reloading it if that changes anything: the one format a batch makes, after
@@ -70,7 +106,7 @@ internal static class EditFormatting
             || ModelicaFileEncoding.ForFileText(onDisk, formatted) == onDisk)
             return null;
 
-        if (FileWritability.RequireWritable(ctx.FilePath, "format the edited class") is { } readOnly)
+        if (FileWritability.RequireWritable(libraries: null, ctx.FilePath, "format the edited class") is { } readOnly)
             return readOnly;
         await ModelicaFileEncoding.WriteAllTextAsync(ctx.FilePath, formatted);
         var affected = await libraries.ReloadFileAsync(ctx.FilePath);
@@ -95,10 +131,14 @@ internal static class EditFormatting
         ILibraryDataService libraries, SessionState session, string governingClassId, string rootClassId,
         string? existingFileId, string fileContent, string? withinParent, IEnumerable<string>? incomingIds = null)
     {
-        if (Deferred.Value
-            || session.Repositories is not { } repositories
-            || RepositorySettings.ForClass(libraries, repositories, governingClassId) is not { } settings
-            || !RepositorySettings.FormatsWrites(settings))
+        if (Deferred.Value)
+            return fileContent;
+        var settings = session.Repositories is { } repositories
+            ? RepositorySettings.ForClass(libraries, repositories, governingClassId)
+            : null;
+        if (IsForced(rootClassId))
+            settings ??= new StyleCheckingSettings();   // no repository: no layout options, as mlqt_format
+        else if (settings is null || !RepositorySettings.FormatsWrites(settings))
             return fileContent;
 
         var graph = libraries.CombinedGraph;

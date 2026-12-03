@@ -194,7 +194,8 @@ public sealed class StyleTools
             effective, _customDictionary, _dictionaryManager, repository?.LocalPath);
         var findings = StyleCheckRunner.RunStateless(source, effective, context);
         // Text in no file is in no baseline.
-        return ToCheckResult(findings, modelsChecked: 1, baseline: null, view: null);
+        return ToCheckResult(findings, modelsChecked: 1, baseline: null, view: null,
+            rulesNote: NoRuleNote(effective, passed: settings is not null, repository));
     }
 
     internal object CheckClass(
@@ -236,8 +237,44 @@ public sealed class StyleTools
 
         var snapshot = CurrentBaseline();
         return ToCheckResult(findings, modelsChecked: 1, snapshot, view,
-            BaselineWarnings(snapshot, [([classId], effective)]), UnformattedLayoutNote);
+            BaselineWarnings(snapshot, [([classId], effective)]), UnformattedLayoutNote,
+            NoRuleNote(effective, passed: settings is not null, RepositoryOf(_libraries.GetOwningLibrary(classId))));
     }
+
+    /// <summary>
+    /// <see cref="RepositorySettings.NoRuleEnabled"/> for one set of settings, or null when a rule is on.
+    /// </summary>
+    private static string? NoRuleNote(StyleCheckingSettings effective, bool passed, Repository? repository) =>
+        effective.HasAnyStyleRuleEnabled ? null : NoRuleMessage(passed, repository);
+
+    private static string NoRuleMessage(bool passed, Repository? repository) =>
+        passed ? RepositorySettings.NoRuleEnabled("the settings passed", inRepository: true)
+        : repository is not null
+            ? RepositorySettings.NoRuleEnabled($"the .mlqt/settings.json of repository '{repository.Name}'", inRepository: true)
+            : RepositorySettings.NoRuleEnabled("the settings used, because the code is in no repository", inRepository: false);
+
+    /// <summary>
+    /// The same over a check of several libraries, each with its own repository's settings: the
+    /// libraries checked with no rule on, named with where their settings came from - all of them, or
+    /// the ones that were, beside libraries whose findings mean something.
+    /// </summary>
+    private string? NoRuleNote(IReadOnlyList<LoadedLibrary> checkedLibraries, IReadOnlyList<LoadedLibrary> withNoRule, bool passed)
+    {
+        if (withNoRule.Count == 0)
+            return null;
+        if (passed || checkedLibraries.Count == 1)
+            return NoRuleMessage(passed, RepositoryOf(withNoRule[0]));
+
+        var named = string.Join(", ", withNoRule.Select(l => RepositoryOf(l) is { } repository
+            ? $"'{l.Name}' (repository '{repository.Name}')"
+            : $"'{l.Name}' (in no repository)"));
+        var what = withNoRule.Count == checkedLibraries.Count ? "this check" : "the check of those libraries";
+        return RepositorySettings.NoRuleEnabled($"the settings of {named}",
+            inRepository: withNoRule.All(l => RepositoryOf(l) is not null), what);
+    }
+
+    private Repository? RepositoryOf(LoadedLibrary? library) =>
+        library?.RepositoryId is { } id ? _repositories.GetRepository(id) : null;
 
     internal async Task<object> CheckLibrary(
         string? libraryId = null,
@@ -278,6 +315,8 @@ public sealed class StyleTools
         // out the classes an ExcludedLibraries pattern puts out of scope.
         var checkable = 0;
         var modelsChecked = 0;
+        var checkedLibraries = new List<LoadedLibrary>();
+        var withNoRule = new List<LoadedLibrary>();
 
         // Style-check the trimmed representation (packages without their standalone children, which have
         // their own nodes) so the count matches the GUI and CLI — via the shared PackageCodeTrimmer so the
@@ -322,6 +361,9 @@ public sealed class StyleTools
                 // Each library is checked with its own repository settings unless an override was passed.
                 var effective = explicitSettings ?? RepoSettingsForLibrary(library);
                 scopes.Add((library.ModelIds, effective));
+                checkedLibraries.Add(library);
+                if (!effective.HasAnyStyleRuleEnabled)
+                    withNoRule.Add(library);
                 // Classes an ExcludedLibraries pattern takes out of scope are not checked, so they are
                 // not counted as checked either — the CLI subtracts them for the reason it gives at
                 // its own count: a mistyped library name then shows up as an unexpected number rather
@@ -367,7 +409,7 @@ public sealed class StyleTools
             _codeReview.AddLogMessages(reported);
 
             return ToCheckResult(reported, modelsChecked, snapshot, view, BaselineWarnings(snapshot, scopes),
-                UnformattedLayoutNote);
+                UnformattedLayoutNote, NoRuleNote(checkedLibraries, withNoRule, explicitSettings is not null));
         }
         finally
         {
@@ -397,7 +439,8 @@ public sealed class StyleTools
                 "(mlqt_check). Filter by severity, source ('Parser' or 'StyleChecking'), " +
                 "or a specific class id, and page with limit/offset. Each item carries two line numbers: " +
                 "'line' is the line in 'filePath' - use that pair to edit the file - and 'modelLine' is " +
-                "the line within the class's own source, for a caller working from mlqt_get_class's source view. " +
+                "the line within the class's own source, counted with its annotations - mlqt_get_class's source " +
+                "view numbers the same lines only with includeAnnotations=true. " +
                 "Where the repository has a committed baseline (.mlqt/baseline.json), each item's 'status' says " +
                 "whether it is New, TouchedDebt (accepted debt in a class the working copy changed) or " +
                 "AcceptedDebt; baseline 'new' lists only the New ones.")]
@@ -690,9 +733,11 @@ public sealed class StyleTools
 
     /// <param name="noteFor">Works out the result's note from the findings its view keeps, so a note
     /// never counts findings the view left out.</param>
+    /// <param name="rulesNote">That the settings checked with turned no rule on, said first.</param>
     private static CheckResult ToCheckResult(
         IReadOnlyList<LogMessage> findings, int modelsChecked, BaselineStatusSnapshot? baseline, string? view,
-        IReadOnlyList<string>? warnings = null, Func<IEnumerable<LogMessage>, string?>? noteFor = null)
+        IReadOnlyList<string>? warnings = null, Func<IEnumerable<LogMessage>, string?>? noteFor = null,
+        string? rulesNote = null)
     {
         var classified = findings.Select(f => (Finding: f, Status: baseline?.StatusOf(f))).ToList();
         // Filtered before the cap, so a library carrying thousands of accepted findings still returns
@@ -714,7 +759,8 @@ public sealed class StyleTools
                 classified.Count(c => c.Status is FindingStatus.AcceptedDebt),
                 classified.Count(c => c.Status is null),
                 classified.Count - kept.Count);
+        var note = string.Join(" ", new[] { rulesNote, noteFor?.Invoke(kept.Select(c => c.Finding)) }.OfType<string>());
         return new CheckResult(modelsChecked, kept.Count, shown, kept.Count > shown.Count, summary, warnings,
-            noteFor?.Invoke(kept.Select(c => c.Finding)));
+            note.Length == 0 ? null : note);
     }
 }

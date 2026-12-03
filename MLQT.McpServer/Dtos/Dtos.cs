@@ -34,9 +34,10 @@ public sealed record LibrarySummary(
 /// <summary>A dependency a library declares via its <c>uses</c> annotation, e.g. Modelica 4.0.0.</summary>
 public sealed record LibraryDependency(string Name, string? Version);
 
-/// <param name="FormatsWrites">Whether a class written in this repository is formatted with its rules
-/// as it is written - its settings' ApplyFormattingRules. When false, what you write is left as you
-/// wrote it: call mlqt_format on it, or its library, when you have finished writing.</param>
+/// <param name="FormatsWrites">Whether an edit in this repository - mlqt_edit_class, or a move with
+/// mlqt_refactor_class - is written formatted with its rules: its settings' ApplyFormattingRules. When
+/// false, an edit is left as you wrote it: call mlqt_format on the class, or its library, when you have
+/// finished. mlqt_write_class formats every class it writes either way.</param>
 public sealed record RepositorySummary(
     string Id,
     string Name,
@@ -82,14 +83,29 @@ public sealed record ReloadResult(
     IReadOnlyList<ReplacedLibraryItem>? Replaced = null);
 
 /// <summary>Result of mlqt_create_library: the new top-level library's name, on-disk path and whether it was
-/// loaded into the session (with its id).</summary>
+/// loaded into the session (with its id), and the repository whose style settings it takes.</summary>
+/// <param name="RepositoryPath">The repository the library is created in: the folder it was created in, which
+/// holds the <c>.mlqt/settings.json</c> its checks and formatting use.</param>
+/// <param name="RepositoryId">The repository's id, once it is registered in the session; null when the library
+/// was not loaded, or only previewed.</param>
+/// <param name="SettingsPath">The repository's <c>.mlqt/settings.json</c>.</param>
+/// <param name="SettingsCreated">True when there was no settings file and one holding the default settings
+/// was written (or, with preview, would be).</param>
+/// <param name="FormatsWrites">As <see cref="RepositorySummary.FormatsWrites"/>, for the settings the library
+/// takes.</param>
 public sealed record CreateLibraryResult(
     string Name,
     string Path,
     string? LibraryId,
     bool Loaded,
     bool PreviewOnly,
-    string? PackageContent);
+    string? PackageContent,
+    string? RepositoryPath = null,
+    string? RepositoryId = null,
+    string? SettingsPath = null,
+    bool SettingsCreated = false,
+    bool FormatsWrites = false,
+    string? Note = null);
 
 public sealed record ClassInfo(
     string Id,
@@ -119,7 +135,10 @@ public sealed record ClassSourceResult(
     string Id,
     string ClassType,
     bool AnnotationsIncluded,
-    string Source);
+    string Source,
+    // Set when the annotation strip cut lines, so the text's numbering is not the class's; null when
+    // none was cut and the numbers match.
+    string? Note = null);
 
 public sealed record ClassListItem(
     string Id,

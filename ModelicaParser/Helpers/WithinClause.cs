@@ -122,6 +122,43 @@ public static class WithinClause
     public static bool Has(string source) => StartsWithClause(source, out _);
 
     /// <summary>
+    /// The package <paramref name="source"/>'s leading within clause names - "" for <c>within;</c>,
+    /// white space and comments inside the clause dropped - or null when it opens with no clause.
+    /// </summary>
+    public static string? NameOf(string source)
+    {
+        if (!StartsWithClause(source, out var keywordEnd))
+            return null;
+        var semicolon = source.IndexOf(';', keywordEnd);
+        if (semicolon < 0)
+            return null;
+
+        var name = new System.Text.StringBuilder();
+        for (var i = keywordEnd; i < semicolon;)
+        {
+            var next = SkipIgnorable(source, i, out _);
+            if (next >= semicolon)
+                break;
+            if (next > i)
+            {
+                i = next;
+                continue;
+            }
+            if (source[i] == '\'')
+            {
+                // A quoted identifier is taken whole: its white space is part of the name.
+                var close = source.IndexOf('\'', i + 1);
+                var end = close < 0 || close > semicolon ? semicolon : close + 1;
+                name.Append(source, i, end - i);
+                i = end;
+                continue;
+            }
+            name.Append(source[i++]);
+        }
+        return name.ToString();
+    }
+
+    /// <summary>
     /// True when <paramref name="source"/> opens with a within clause, ignoring anything the parser
     /// ignores before it: whitespace <b>and comments</b>. <paramref name="keywordEnd"/> is the index
     /// just past the <c>within</c> keyword.

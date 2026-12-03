@@ -154,10 +154,11 @@ public sealed class SourceElision
     /// own number.
     ///
     /// <para><b>Why both exist.</b> A viewer shows the elided text next to a line map it can invert,
-    /// so dropping the lines costs nothing. A caller handing the text to someone with no map — the
-    /// MCP <c>mlqt_get_class_source</c> tool handing a class to an agent that will go on to read findings
-    /// reported against that class's own line numbers — has to keep the numbering, and a blank line
-    /// is the cheapest thing that does (B218).</para>
+    /// so dropping the lines costs nothing. A caller handing the text to someone with no map, who will
+    /// go on to read findings reported against the class's own line numbers, may keep the numbering
+    /// this way instead (B218). The MCP <c>mlqt_get_class</c> source view did, and stopped: a blank line
+    /// per annotation cost more than having the agent ask again, with annotations, when it needs a line by
+    /// number.</para>
     ///
     /// <para>A range with a replacement keeps it on the range's first line and blanks the rest.</para>
     /// </summary>

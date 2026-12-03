@@ -86,14 +86,21 @@ public sealed class ClassQueryTools
             // the class rather than the class, and its line numbers agreed with nothing - not the
             // file, and not the `modelLine` this same server reports against a finding.
             //
-            // ElisionFinder takes the annotations out and leaves every other character as written.
-            // It reports the lines left empty rather than deleting them, and they are blanked here
-            // rather than dropped: an agent holds no line map, so preserving the numbering is what
-            // makes mlqt_get_class's source view and mlqt_list_findings describe the same text.
+            // ElisionFinder takes the annotations out and leaves every other character as written,
+            // reporting the lines that leaves empty. Those are dropped, not blanked: they were kept as
+            // blank lines once, to keep the class's numbering, and in a model with a Placement on every
+            // component that was a blank line per component, tokens spent on nothing. So the numbering
+            // is the class's only where no line was dropped, and where one was the answer says so and
+            // sends the agent back with includeAnnotations=true to find a line by number. It does not
+            // list the lines cut: a class with dozens of annotated components gave dozens of ranges,
+            // and mapping a modelLine through them is arithmetic an agent gets wrong.
             var (spliced, elision) = ElisionFinder.WithoutAnnotations(
                 ModelicaParserHelper.Parse(code), code, elidedTextMustParse: true);
-            var stripped = string.Join("\n", elision.Blank(spliced.Split('\n')));
-            return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped);
+            var stripped = string.Join("\n", elision.Apply(spliced.Split('\n')));
+            if (elision.IsEmpty)
+                return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped);
+            return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped,
+                Note: LinesCutNote(elision.Ranges.Sum(r => r.Length)));
         }
         catch
         {
@@ -101,6 +108,11 @@ public sealed class ClassQueryTools
             return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: true, code);
         }
     }
+
+    internal static string LinesCutNote(int cut) =>
+        $"{cut} line{(cut == 1 ? "" : "s")} holding only annotations {(cut == 1 ? "was" : "were")} cut, so line " +
+        "numbers in this text do not match a finding's modelLine or other line numbers the tools report. To find " +
+        "a line by number, ask again with includeAnnotations=true.";
 
     internal object ListClasses(
         string? libraryId = null,

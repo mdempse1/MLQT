@@ -58,6 +58,9 @@ public sealed class SessionTools
             return await Answer(known, again, [], path, loadLibraries, detailed);
         }
 
+        // Asked before the add, which writes the defaults into a new settings file. mlqt_load adds the
+        // repository on its first look at it, and carries that look's warnings into its answer.
+        var hadSettings = File.Exists(Path.Combine(path, ".mlqt", "settings.json"));
         var result = await _repositories.AddRepositoryAsync(
             path, checkoutPath: null, name: name, startMonitoring: false);
 
@@ -72,7 +75,10 @@ public sealed class SessionTools
         var discovered = result.DiscoveredLibraries
             .Select(d => new DiscoveredLibrarySummary(d.LibraryName, d.RelativePath, d.FullPath))
             .ToList();
-        return await Answer(result.Repository, discovered, result.Warnings, path, loadLibraries, detailed);
+        var warnings = result.Warnings.ToList();
+        if (!hadSettings && !result.Repository.IsReferenceOnly)
+            warnings.Add(RepositorySettings.DefaultsInUse(result.Repository.LocalPath));
+        return await Answer(result.Repository, discovered, warnings, path, loadLibraries, detailed);
     }
 
     private static bool SameFolder(string a, string b) =>
@@ -113,13 +119,17 @@ public sealed class SessionTools
     [Description("Create a brand-new, empty top-level Modelica library on disk — the first step of a new " +
                 "project. Writes a directory named after the library, containing a package.mo (a top-level " +
                 "'package Name ... end Name;') and an empty package.order, then loads it so you can add " +
-                "classes with mlqt_write_class. The library is in no repository, so it has no formatting rules " +
-                "and classes are written as composed: run mlqt_format on the library once they are written. " +
+                "classes with mlqt_write_class. The directory is the library's repository: its " +
+                ".mlqt/settings.json style settings apply from the start, whether or not that repository is " +
+                "loaded, and a directory with none gets one holding the default settings (change them with " +
+                "mlqt_style_settings). Only the new library is loaded, not the repository's others. " +
                 "Provide the library name (a Modelica identifier) and the " +
                 "directory to create it in (the library folder is created inside it, and missing parent " +
                 "folders are created). Optionally a description and a version. Fails if the target folder " +
-                "already exists, or if a library of that name is already loaded (unload it first with " +
-                "mlqt_session if the name really is needed). Set preview=true to see the package.mo without writing anything.")]
+                "already exists, if a library of that name is already loaded (unload it first with " +
+                "mlqt_session if the name really is needed), if the directory is itself a library, or if it " +
+                "lies inside a repository higher up (create the library in that repository's folder). " +
+                "Set preview=true to see the package.mo and the settings it would take without writing anything.")]
     public async Task<object> CreateLibrary(
         [Description("The library (top-level package) name — a valid Modelica identifier, e.g. 'MyLibrary'.")]
         string name,
@@ -151,16 +161,32 @@ public sealed class SessionTools
         if (Directory.Exists(libraryDir))
             return new ToolError($"A folder already exists at '{libraryDir}'. Choose a different name or location.");
 
+        var (home, homeError) = RepositoryFor(directory);
+        if (homeError is not null)
+            return homeError;
+
         var desc = string.IsNullOrEmpty(description) ? string.Empty : $" \"{description.Replace("\"", "\\\"")}\"";
         var annotation = string.IsNullOrEmpty(version) ? string.Empty : $"  annotation (version=\"{version}\");\n";
         var packageContent = $"within;\npackage {name}{desc}\n{annotation}end {name};\n";
 
+        var settingsPath = Path.Combine(home!.Root, ".mlqt", "settings.json");
+        var settingsCreated = !File.Exists(settingsPath);
         if (preview)
-            return new CreateLibraryResult(name, libraryDir, null, Loaded: false, PreviewOnly: true, packageContent);
+        {
+            var formats = RepositorySettings.FormatsWrites(home.Registered?.StyleSettings ?? ReadSettings(settingsPath));
+            return new CreateLibraryResult(name, libraryDir, null, Loaded: false, PreviewOnly: true, packageContent,
+                home.Root, home.Registered?.Id, settingsPath, settingsCreated, formats,
+                SettingsNote(home, settingsCreated, formats));
+        }
 
         try
         {
             Directory.CreateDirectory(libraryDir);
+            // A folder that was no repository becomes one now, with the default settings written out, so
+            // the library is checked and formatted by settings from its first class - and mlqt_style_settings
+            // can change them - rather than being a library in no repository until a reset and a reload.
+            if (settingsCreated)
+                RepositoryService.WriteDefaultSettingsFile(home.Root);
         }
         catch (Exception ex)
         {
@@ -171,10 +197,107 @@ public sealed class SessionTools
         await ModelicaFileEncoding.WriteAllTextAsync(Path.Combine(libraryDir, "package.order"), string.Empty);
 
         if (!loadIntoSession)
-            return new CreateLibraryResult(name, libraryDir, null, Loaded: false, PreviewOnly: false, null);
+        {
+            var formats = RepositorySettings.FormatsWrites(home.Registered?.StyleSettings ?? ReadSettings(settingsPath));
+            return new CreateLibraryResult(name, libraryDir, null, Loaded: false, PreviewOnly: false, null,
+                home.Root, home.Registered?.Id, settingsPath, settingsCreated, formats,
+                SettingsNote(home, settingsCreated, formats));
+        }
 
-        var library = await _libraries.AddLibraryFromDirectoryAsync(libraryDir);
-        return new CreateLibraryResult(name, libraryDir, library.Id, Loaded: true, PreviewOnly: false, null);
+        // Loaded as the repository's, and only this library of it: the others in the folder are left as
+        // they were, loaded or not.
+        var repository = home.Registered;
+        if (repository is not null)
+        {
+            repository.DiscoveredLibraries[name] = name;
+        }
+        else
+        {
+            var added = await _repositories.AddRepositoryAsync(home.Root, checkoutPath: null, name: null, startMonitoring: false);
+            if (!added.Success || added.Repository is null)
+                return new ToolError($"The library was written to '{libraryDir}', but '{home.Root}' could not be loaded " +
+                                     $"as a repository: {added.ErrorMessage ?? "no reason was given"}. Load it with mlqt_load.");
+            repository = added.Repository;
+        }
+
+        await _repositories.LoadLibrariesAsync(repository.Id, [name]);
+        var library = _libraries.Libraries.FirstOrDefault(l =>
+            l.RepositoryId == repository.Id && l.RelativePathInRepository == name);
+        if (library is null)
+            return new ToolError($"The library was written to '{libraryDir}', but could not be loaded from it. " +
+                                 $"Load '{home.Root}' with mlqt_load.");
+
+        var formatsWrites = RepositorySettings.FormatsWrites(repository.StyleSettings);
+        return new CreateLibraryResult(name, libraryDir, library.Id, Loaded: true, PreviewOnly: false, null,
+            home.Root, repository.Id, settingsPath, settingsCreated, formatsWrites,
+            SettingsNote(home, settingsCreated, formatsWrites));
+    }
+
+    /// <summary>
+    /// The repository a library created in <paramref name="directory"/> belongs to: always that folder,
+    /// since a repository's libraries are the folders directly inside it. Refused where that cannot
+    /// be - the folder is a library or lies inside one, or lies inside a repository higher up, whose settings a
+    /// library this deep would not get, there or when the repository is next loaded.
+    /// </summary>
+    private (RepositoryHome? Home, ToolError? Error) RepositoryFor(string directory)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        if (File.Exists(Path.Combine(root, "package.mo")) || File.Exists(Path.Combine(root, "package.moe")))
+            return (null, new ToolError(
+                $"'{directory}' is itself a library folder (it holds a package.mo). A new top-level library goes " +
+                "beside another library, not inside it: pass the folder that holds it as directory."));
+
+        // Deeper inside one too: a library's subfolders are its packages.
+        for (var parent = Path.GetDirectoryName(root); parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            if (File.Exists(Path.Combine(parent, "package.mo")) || File.Exists(Path.Combine(parent, "package.moe")))
+                return (null, new ToolError(
+                    $"'{directory}' is inside the library folder '{parent}' (it holds a package.mo), whose subfolders " +
+                    "are its packages. A new top-level library goes beside another library, not inside it: pass the " +
+                    "folder that holds that library as directory."));
+        }
+
+        for (var parent = Path.GetDirectoryName(root); parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            if (Directory.Exists(Path.Combine(parent, ".mlqt")))
+                return (null, new ToolError(
+                    $"'{directory}' is inside the repository at '{parent}' (it has a .mlqt folder). A repository's " +
+                    "libraries are the folders directly inside it, so a library created deeper would not be part " +
+                    $"of it and would not get its style settings. Create the library in '{parent}' itself."));
+        }
+
+        return (new RepositoryHome(root, _repositories.Repositories.FirstOrDefault(r => SameFolder(r.LocalPath, root))), null);
+    }
+
+    /// <summary>The folder a new library is created in, and the repository registered there, if one is.</summary>
+    private sealed record RepositoryHome(string Root, Repository? Registered);
+
+    /// <summary>The settings in a <c>.mlqt/settings.json</c>; the defaults where there is none, or it cannot be read.</summary>
+    private static StyleCheckingSettings ReadSettings(string settingsPath)
+    {
+        try
+        {
+            return File.Exists(settingsPath)
+                ? StyleCheckingSettings.FromJson(File.ReadAllText(settingsPath)) ?? new StyleCheckingSettings()
+                : new StyleCheckingSettings();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return new StyleCheckingSettings();
+        }
+    }
+
+    private static string SettingsNote(RepositoryHome home, bool created, bool formatsWrites)
+    {
+        if (created)
+            return RepositorySettings.DefaultsInUse(home.Root);
+        var where = $"The library is part of the repository at '{home.Root}' and uses its .mlqt/settings.json.";
+        var formatting = formatsWrites
+            ? " Classes written into it, and edits to them, are formatted with those rules."
+            : " mlqt_write_class formats each class it writes with those rules, but they have ApplyFormattingRules " +
+              "off, so mlqt_edit_class writes its changes as composed: turn it on, or change any other setting, " +
+              "with mlqt_style_settings.";
+        return where + formatting;
     }
 
     internal IReadOnlyList<LibrarySummary> ListLibraries(
@@ -201,6 +324,9 @@ public sealed class SessionTools
             return error;
 
         _libraries.RemoveLibrary(match!.Id);
+        // Kept by path, so it would otherwise outlive the library: the same folder loaded later by
+        // another route would come back with this one's origin.
+        _session.ForgetOrigin(match);
         return new UnloadLibraryResult(true, match.Id, match.Name);
     }
 
@@ -256,7 +382,7 @@ public sealed class SessionTools
             var (repo, _) = EntityResolver.ResolveRepository(_repositories, target);
             if (repo is not null)
             {
-                await _repositories.RefreshRepositoryAsync(repo.Id);
+                await ReloadRepositoryAsync(repo.Id);
                 var settings = ReloadSettings([repo.Id]);
                 ResetAnalysis();
                 var libs = _libraries.Libraries.Where(l => l.RepositoryId == repo.Id).Select(l => l.Name).ToList();
@@ -289,7 +415,7 @@ public sealed class SessionTools
         var repositoryIds = _repositories.Repositories.Select(r => r.Id).ToList();
         foreach (var repoId in repositoryIds)
         {
-            await _repositories.RefreshRepositoryAsync(repoId);
+            await ReloadRepositoryAsync(repoId);
             reloaded.AddRange(_libraries.Libraries.Where(l => l.RepositoryId == repoId).Select(l => l.Name));
         }
         var settingsNote = ReloadSettings(repositoryIds);
@@ -352,12 +478,38 @@ public sealed class SessionTools
     private static bool IsSupplied(LoadedLibrary library) =>
         library.ReadOnlySource == ReadOnlySourceKind.Supplied;
 
+    /// <summary>
+    /// Reloads the libraries this session has loaded from <paramref name="repositoryId"/>, and only those.
+    /// <see cref="IRepositoryService.RefreshRepositoryAsync"/> loads every library it finds in the
+    /// repository's folder, as the desktop app wants; but mlqt_create_library registers a folder that may
+    /// hold other libraries and loads only the new one, and a reload then loaded all its neighbours too.
+    /// The refresh is used whenever every library found there is loaded, so files added or removed are
+    /// still re-discovered.
+    /// </summary>
+    private async Task ReloadRepositoryAsync(string repositoryId)
+    {
+        if (_repositories.GetRepository(repositoryId) is not { } repository)
+            return;
+        var loaded = _libraries.Libraries.Where(l => l.RepositoryId == repositoryId).ToList();
+        var paths = loaded.Select(l => l.RelativePathInRepository).OfType<string>().ToList();
+        if (loaded.Count == 0 || paths.Count != loaded.Count
+            || repository.DiscoveredLibraries.Keys.All(p => paths.Contains(p, StringComparer.Ordinal)))
+        {
+            await _repositories.RefreshRepositoryAsync(repositoryId);
+            return;
+        }
+
+        foreach (var library in loaded)
+            _libraries.RemoveLibrary(library.Id);
+        await _repositories.LoadLibrariesAsync(repositoryId, paths);
+    }
+
     private async Task ReloadLibraryAsync(LoadedLibrary library)
     {
         // Repository-backed libraries are refreshed through the repository (re-discovers add/removed files).
         if (library.RepositoryId is { } repoId && _repositories.GetRepository(repoId) is not null)
         {
-            await _repositories.RefreshRepositoryAsync(repoId);
+            await ReloadRepositoryAsync(repoId);
             return;
         }
 
@@ -376,8 +528,9 @@ public sealed class SessionTools
     }
 
     private const string AnalysisResetNote =
-        "Opt-in analysis was reset by the reload — run mlqt_dependencies again before using dependency, " +
-        "impact or external-resource tools.";
+        "The dependency and external-resource analysis was reset by the reload; the next call that needs it " +
+        "(mlqt_dependencies, mlqt_check's resources, mlqt_get_class's resources view, a rename, move or " +
+        "delete) runs it again first.";
 
     private LibrarySummary ToSummary(LoadedLibrary l) => ToSummary(l, detailed: true);
 
@@ -387,8 +540,8 @@ public sealed class SessionTools
         l.ModelIds.Count, l.TopLevelModelIds.Count, l.RepositoryId, l.Revision,
         detailed ? DeclaredDependencies(l) : DeclaredDependencies(l).Where(d => _libraries.Libraries.All(x => x.Name != d.Name)).ToList(),
         l.Version, l.ReadOnlySource is { } readOnlySource ? WireNames.Of(readOnlySource) : null,
-        _session.LoadedAt(l.Id).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
-        _session.OriginOf(l.Id));
+        _session.LoadedAt(l).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        _session.OriginOf(l));
 
     // The library's declared dependencies (its top-level package's `uses(...)` annotation), so the caller
     // knows what else to load — most importantly the Modelica Standard Library, at the right version.

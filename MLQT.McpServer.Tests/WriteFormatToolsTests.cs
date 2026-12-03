@@ -63,6 +63,36 @@ public class WriteFormatToolsTests
         Assert.Equal(["One", "Two"], File.ReadAllLines(order));
     }
 
+    // Agents copy a file's text whole, within clause and all, and were refused for it.
+    [Fact]
+    public async Task WriteClass_AWithinClauseNamingTheParent_IsDropped_OnCreateAndReplace()
+    {
+        using var host = new TestHost();
+        var tools = Load(host);
+
+        var created = ToolAssert.Ok<WriteClassResult>(await tools.WriteClass([Class("P", "within P;\nmodel B \"b\"\nend B;")]));
+        var replaced = ToolAssert.Ok<WriteClassResult>(await tools.WriteClass(
+            [Class("P", "within P;\nmodel A \"a again\"\n  Real x;\nend A;")], replace: true));
+
+        Assert.Equal("created", Assert.Single(created.Written).Action);
+        Assert.Equal("replaced", Assert.Single(replaced.Written).Action);
+        var file = File.ReadAllText(Assert.Single(replaced.Written).FilePath);
+        Assert.Equal(1, file.Split("within").Length - 1);
+        Assert.Contains("\"a again\"", host.Libraries.GetModelById("P.A")!.Definition.ModelicaCode);
+        Assert.NotNull(host.Libraries.GetModelById("P.B"));
+    }
+
+    [Fact]
+    public async Task WriteClass_AWithinClauseNamingAnotherPackage_IsRefused_InTheParametersOwnName()
+    {
+        using var host = new TestHost();
+        var error = ToolAssert.Error(await Load(host).WriteClass([Class("P", "within Other;\nmodel B \"b\"\nend B;")]));
+
+        Assert.Contains("'within Other;'", error.Error);
+        Assert.Contains("parentId is 'P'", error.Error);
+        Assert.Null(host.Libraries.GetModelById("P.B"));
+    }
+
     [Fact]
     public async Task WriteClass_NamesNoPackageOrder_WhereThereIsNone()
     {

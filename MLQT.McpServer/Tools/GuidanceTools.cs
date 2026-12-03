@@ -206,8 +206,13 @@ public sealed class GuidanceTools
               package.order) and loads it. A name already loaded is refused, as a simulator would refuse it:
               pick another, or unload the loaded library first -> add classes, and packages of classes, with mlqt_write_class:
               several in one call, in order, so a later one can go in a package an earlier one created.
-              A library made this way is in no repository, so it has no formatting rules and every class is
-              written as you composed it: call mlqt_format(library) once, when the classes are written.
+              The directory is the library's repository: its .mlqt/settings.json applies from the first
+              class, loaded or not, and a directory with none gets the default settings written there
+              (only the new library is loaded). mlqt_write_class formats each class it writes, but the
+              defaults turn no layout option on, so it reorders nothing, and leave ApplyFormattingRules
+              off, so mlqt_edit_class does not format: turn them on with mlqt_style_settings before
+              writing, or call mlqt_format(library) once the classes are written. A directory inside another
+              repository's folder, or inside a library, is refused: create it in the repository's folder.
               Storage defaults to one class per file: a class becomes its own .mo file and a sub-package its
               own directory package (folder + package.mo). Classes that cannot be standalone (a
               replaceable/redeclare/inner/outer prefix) are nested.
@@ -215,7 +220,7 @@ public sealed class GuidanceTools
             Bring in classes a script generated (a data generator writing .mo files):
               mlqt_write_class(importFrom: the full path of the file or folder, importInto: the package) - each
               class gets a file of its own in the package, its within clause, a line in package.order and the
-              repository's formatting (where it formats its writes: formatsWrites), and is loaded; files the
+              repository's layout, as every class mlqt_write_class writes does, and is loaded; files the
               script wrote straight into the package's folder are adopted there, and one already as it would
               be written is left alone. Do not write package.order yourself or reload by hand. Re-run it after
               the script regenerates its output; replace=true replaces classes imported from elsewhere earlier.
@@ -261,7 +266,9 @@ public sealed class GuidanceTools
             the tool it replaces did, and a view you did not ask for is left out:
             - 'info': kind, file, description, parent and children.
             - 'source': the class's code. Annotations are hidden unless includeAnnotations=true — show them
-              before copying text for an edit's replace, so it matches the file.
+              before copying text for an edit's replace, so it matches the file. Hidden, the lines that held
+              only an annotation are cut and a note says so: the numbers then do not match a finding's
+              modelLine, so to find a line by number ask with includeAnnotations=true.
             - 'interface': the PUBLIC interface — settable parameters (name/type/default/description),
               connectors (with causality input/output and flow/stream), extends base classes, and for a
               function its input/output signature. The best first read to learn how to USE a class.
@@ -371,7 +378,8 @@ public sealed class GuidanceTools
               See the 'diagrams' topic for the conventions to place by.
 
             After an external change (a manual edit or VCS pull), mlqt_session with action 'reload'
-            re-reads from disk. Then validate: mlqt_check with style, spelling and references.
+            re-reads from disk. Until then an edit or format of a changed file is refused, naming it: the
+            edit was composed from the text MLQT read, and writing it would undo the change. Then validate: mlqt_check with style, spelling and references.
             Type/unit/equation-balance and simulation are out of scope here — reload the file in a
             simulator and check it there (see the 'simulators' topic).
             """,
@@ -555,12 +563,16 @@ public sealed class GuidanceTools
 
         ["formatting"] = """
             Formatting. MLQT only formats COMPLETE class definitions, never loose fragments:
-            - Whether a write is formatted depends on the repository, and usually it is NOT. Only where
+            - mlqt_write_class always writes a class formatted, with its repository's layout options
+              (none in no repository, and none under the default settings: then it lays out each line
+              and reorders nothing). Its note says when the layout options are all off, and when
+              ApplyFormattingRules is off.
+            - Whether an edit is formatted depends on the repository, and usually it is NOT. Only where
               the repository formats its writes - formatsWrites: true in mlqt_load and mlqt_session, its
-              settings' ApplyFormattingRules, off unless the repository turns it on - do mlqt_edit_class,
-              mlqt_write_class and a move write the changed file formatted with its rules (a preview
-              shows it so). Everywhere else - formatsWrites false, a library from no repository (one
-              mlqt_create_library made, or one loaded on its own) - what you write is left as you wrote
+              settings' ApplyFormattingRules, off unless the repository turns it on - do mlqt_edit_class
+              and a move write the changed file formatted with its rules (a preview shows it so).
+              Everywhere else - formatsWrites false, a library from no repository (one loaded on its
+              own) - what you edit is left as you wrote
               it, and mlqt_check still reports the layout rules against it: call mlqt_format on the class
               or its library once you have finished writing. mlqt_check and mlqt_list_findings say so in
               their note when they report layout findings on such a class. Where writes are formatted, call mlqt_format only

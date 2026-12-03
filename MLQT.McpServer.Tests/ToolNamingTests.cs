@@ -169,16 +169,27 @@ public class ToolNamingTests
     [Fact]
     public void NoMessageSpellsAParameterInSnakeCase()
     {
-        var snake = (from type in typeof(ClassQueryTools).Assembly.GetTypes()
-                     where type.GetCustomAttribute<McpServerToolTypeAttribute>() is not null
-                     from method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
-                     where method.GetCustomAttribute<McpServerToolAttribute>() is not null
-                     from parameter in method.GetParameters()
-                     where parameter.Name is { } name && name.Any(char.IsUpper)
-                     select Regex.Replace(parameter.Name!, "(?<=[a-z0-9])([A-Z])", "_$1").ToLowerInvariant())
+        // The parameters, and the fields of the objects a parameter takes - mlqt_write_class's classes
+        // each have a parentId, and its refusal of a within clause said "parent_id" (2026-12-03).
+        var server = typeof(ClassQueryTools).Assembly;
+        var parameters = (from type in server.GetTypes()
+                          where type.GetCustomAttribute<McpServerToolTypeAttribute>() is not null
+                          from method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+                          where method.GetCustomAttribute<McpServerToolAttribute>() is not null
+                          from parameter in method.GetParameters()
+                          select parameter).ToList();
+        var fields = from parameter in parameters
+                     let type = ElementType(parameter.ParameterType)
+                     where type.Assembly == server
+                     from property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                     select property.Name;
+        var snake = parameters.Select(p => p.Name!).Concat(fields)
+                    .Where(name => name.Skip(1).Any(char.IsUpper))
+                    .Select(name => Regex.Replace(name, "(?<=[a-z0-9])([A-Z])", "_$1").ToLowerInvariant())
                     .Distinct()
                     .ToList();
         Assert.Contains("class_id", snake);   // the guard is looking for the spelling that went wrong
+        Assert.Contains("parent_id", snake);  // and at the fields of a parameter's objects
 
         var root = ToolCountTests.RepositoryRoot();
         var separator = Path.DirectorySeparatorChar;
@@ -192,5 +203,11 @@ public class ToolNamingTests
                     .ToList();
 
         Assert.True(found.Count == 0, "Parameters spelt in snake_case:\n" + string.Join("\n", found));
+
+        // A list's or a nullable's element: what the agent writes the fields of.
+        static Type ElementType(Type type) =>
+            Nullable.GetUnderlyingType(type)
+            ?? (type.IsArray ? type.GetElementType()! : null)
+            ?? (type.IsGenericType && type.GetGenericArguments() is [var only] ? only : type);
     }
 }

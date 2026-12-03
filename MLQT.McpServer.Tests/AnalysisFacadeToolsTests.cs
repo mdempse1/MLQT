@@ -189,6 +189,24 @@ public class AnalysisFacadeToolsTests
     }
 
     [Fact]
+    public async Task Resources_AfterAStyleCheckThatAnalysedOnlyTheDependencies_StillAnswer()
+    {
+        // A style rule needing the dependency edges has the style check build them, and mark them built,
+        // without the resource analysis: the resources check then took the session for analysed and
+        // refused with "run mlqt_dependencies first" - a round trip the agent should not need.
+        using var host = new TestHost();
+        var tools = Load(host);
+        var unused = new StyleSettingsInput { CheckUnusedClass = true };
+
+        var together = Assert.IsType<CheckFacadeResult>(await tools.Check(checks: ["style", "resources"], settings: unused));
+        var after = Assert.IsType<CheckFacadeResult>(await tools.Check(checks: ["resources"]));
+
+        Assert.IsType<ResourceWarningsResult>(together.Resources);
+        Assert.IsType<ResourceWarningsResult>(after.Resources);
+        Assert.True(host.Session.ResourcesAnalyzed);
+    }
+
+    [Fact]
     public async Task ACheckThatDoesNotApplyToTheTarget_SaysSoInItsPlace()
     {
         using var host = new TestHost();

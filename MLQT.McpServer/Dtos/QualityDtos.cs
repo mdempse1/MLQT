@@ -294,7 +294,8 @@ public sealed record BaselineSummary(
 /// <summary>
 /// One finding, with both line numbers it has. <see cref="Line"/> is the line in
 /// <see cref="FilePath"/> — the pair to use when editing the file. <see cref="ModelLine"/> is the
-/// same finding's line within the class's own source, for a caller that fetched the class by id.
+/// same finding's line within the class's own source, annotations included - the numbering
+/// mlqt_get_class's source view has only with includeAnnotations=true.
 ///
 /// <para>They are separate fields because they are different numbers: a class nested a thousand
 /// lines down a <c>package.mo</c> has findings whose two lines are a thousand apart. The names match
@@ -325,15 +326,19 @@ public sealed record FindingsResult(
     IReadOnlyList<string>? BaselineWarnings = null,
     string? Note = null);
 
+/// <param name="Note">That no layout option was on, so the format reordered nothing; null otherwise.</param>
 public sealed record FormatCodeResult(
-    string Source);
+    string Source,
+    string? Note = null);
 
+/// <param name="Note">As <see cref="FormatCodeResult.Note"/>.</param>
 public sealed record FormatClassResult(
     string Id,
     bool PreviewOnly,
     bool Changed,
     string? FilePath,
-    string Source);
+    string Source,
+    string? Note = null);
 
 public sealed record SpellSuggestionsResult(
     string Word,
