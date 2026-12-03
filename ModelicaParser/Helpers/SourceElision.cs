@@ -157,7 +157,8 @@ public sealed class SourceElision
     /// so dropping the lines costs nothing. A caller handing the text to someone with no map, who will
     /// go on to read findings reported against the class's own line numbers, may keep the numbering
     /// this way instead (B218). The MCP <c>mlqt_get_class</c> source view did, and stopped: a blank line
-    /// per annotation was more tokens than handing the agent the list of lines left out.</para>
+    /// per annotation cost more than having the agent ask again, with annotations, when it needs a line by
+    /// number.</para>
     ///
     /// <para>A range with a replacement keeps it on the range's first line and blanks the rest.</para>
     /// </summary>

@@ -135,9 +135,8 @@ public sealed record ClassSourceResult(
     string ClassType,
     bool AnnotationsIncluded,
     string Source,
-    // The class's lines the annotation strip left out, as "4-6, 9", and what that does to the line
-    // numbers; null when no line was cut, so the text's numbering is the class's.
-    string? RemovedLines = null,
+    // Set when the annotation strip cut lines, so the text's numbering is not the class's; null when
+    // none was cut and the numbers match.
     string? Note = null);
 
 public sealed record ClassListItem(

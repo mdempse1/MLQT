@@ -11,8 +11,8 @@ namespace MLQT.McpServer.Tests;
 /// it emits — so the text was a reformat of the class rather than the class, and its line numbers
 /// described neither the file nor the <c>modelLine</c> the same server reports against a finding.
 /// These are the properties that replaced it: the kept lines are verbatim, the lines that held only
-/// annotations are cut and named in removedLines, so the class's numbering can be recovered, and what
-/// comes back parses.</para>
+/// annotations are cut with a note saying the numbering no longer matches, and what comes back
+/// parses.</para>
 /// </summary>
 public class ClassSourceElisionTests
 {
@@ -69,7 +69,7 @@ public class ClassSourceElisionTests
         ModelicaParserHelper.NormalizeLineEndings(source).Split('\n');
 
     [Fact]
-    public void EveryLineThatSurvivesIsTheClassesOwnText_AndRemovedLinesSaysWhereItWas()
+    public void EveryLineThatSurvivesIsTheClassesOwnText_AndTheNoteCountsTheLinesCut()
     {
         using var host = Load(Annotated, "M\nF\n");
         var query = new ClassQueryTools(host.Libraries);
@@ -78,17 +78,13 @@ public class ClassSourceElisionTests
 
         var before = Lines(verbatim);
         var after = Lines(result.Source);
-        var removed = FindingLineTests.RemovedLines(result.RemovedLines!).ToHashSet();
 
         // The lines that held only annotations are gone rather than left blank - a blank line per
-        // Placement was most of what a diagram-heavy model cost to read - and removedLines names
-        // exactly those, so the class's own numbering can be recovered from it.
+        // Placement was most of what a diagram-heavy model cost to read - and the note says how many,
+        // and that the numbers no longer match.
         Assert.DoesNotContain(after, l => l.Trim().Length == 0);
-        Assert.Equal(before.Length - removed.Count, after.Length);
-        var survivors = Enumerable.Range(1, before.Length).Where(n => !removed.Contains(n)).ToList();
-        for (var i = 0; i < after.Length; i++)
-            Assert.True(IsSubsequence(after[i], before[survivors[i] - 1]),
-                $"line {i + 1} of the stripped text is not class line {survivors[i]} with characters taken out");
+        Assert.True(after.Length < before.Length, "the fixture must cut a line for this to mean anything");
+        Assert.Equal(ClassQueryTools.LinesCutNote(before.Length - after.Length), result.Note);
 
         // And nothing was added or moved: the stripped text is the original with characters taken
         // out, in order. The renderer failed this on the first line it emitted, because re-indenting
@@ -109,7 +105,6 @@ public class ClassSourceElisionTests
             new ClassQueryTools(host.Libraries).GetClassSource("P.M", includeAnnotations: false));
 
         Assert.DoesNotContain("Dialog", result.Source);
-        Assert.Null(result.RemovedLines);
         Assert.Null(result.Note);
     }
 

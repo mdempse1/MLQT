@@ -91,15 +91,16 @@ public sealed class ClassQueryTools
             // blank lines once, to keep the class's numbering, and in a model with a Placement on every
             // component that was a blank line per component, tokens spent on nothing. So the numbering
             // is the class's only where no line was dropped, and where one was the answer says so and
-            // lists the class's lines it left out, which is the map an agent needs to read a finding's
-            // modelLine against this text.
+            // sends the agent back with includeAnnotations=true to find a line by number. It does not
+            // list the lines cut: a class with dozens of annotated components gave dozens of ranges,
+            // and mapping a modelLine through them is arithmetic an agent gets wrong.
             var (spliced, elision) = ElisionFinder.WithoutAnnotations(
                 ModelicaParserHelper.Parse(code), code, elidedTextMustParse: true);
             var stripped = string.Join("\n", elision.Apply(spliced.Split('\n')));
             if (elision.IsEmpty)
                 return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped);
             return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped,
-                RemovedLines: RangesOf(elision), Note: LinesRemovedNote(elision));
+                Note: LinesCutNote(elision.Ranges.Sum(r => r.Length)));
         }
         catch
         {
@@ -108,20 +109,10 @@ public sealed class ClassQueryTools
         }
     }
 
-    /// <summary>The class's lines an elision leaves out, as "4-6, 9": its own numbering, which is the
-    /// one a finding's modelLine and every other line number the tools report use.</summary>
-    internal static string RangesOf(SourceElision elision) =>
-        string.Join(", ", elision.Ranges.Select(r => r.Length == 1 ? $"{r.FirstLine}" : $"{r.FirstLine}-{r.LastLine}"));
-
-    private static string LinesRemovedNote(SourceElision elision)
-    {
-        var removed = elision.Ranges.Sum(r => r.Length);
-        return $"The lines holding only annotations were cut ({removed} of them, listed in removedLines), so a line " +
-               "of this text is not at the class's own line number: a finding's modelLine, and every other line " +
-               "number the tools report, counts the class with its annotations. The class's line N is here at N less " +
-               "the removed lines before it; or ask with includeAnnotations=true for text whose numbers match. " +
-               "sourceFromLine counts the lines of this text.";
-    }
+    internal static string LinesCutNote(int cut) =>
+        $"{cut} line{(cut == 1 ? "" : "s")} holding only annotations {(cut == 1 ? "was" : "were")} cut, so line " +
+        "numbers in this text do not match a finding's modelLine or other line numbers the tools report. To find " +
+        "a line by number, ask again with includeAnnotations=true.";
 
     internal object ListClasses(
         string? libraryId = null,

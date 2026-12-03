@@ -55,7 +55,7 @@ public sealed class ClassFacadeTools
                  "this answers with the class alone. Ask for every class a change runs through in one call. " +
                  "Answers the views asked for (default info and source). Views:'info' (kind, file, description, parent and children), 'source' (the code; " +
                  "annotations hidden unless includeAnnotations=true - copy edit text with them shown; lines holding only " +
-                 "annotations are then cut, and removedLines lists them, so its line numbers are not a finding's modelLine), " +
+                 "annotations are then cut, so its line numbers are not a finding's modelLine - ask with them to find a line by number), " +
                  "'interface' (how to use it: parameters, connectors, extends, inherited members included), " +
                  "'elements' (every declaration, with defaults, modifications and comments), 'behavior' " +
                  "(equations and algorithms, and each base class's, nearest first), 'connections' (its connect equations), 'documentation' (its Info " +
@@ -171,7 +171,7 @@ public sealed class ClassFacadeTools
 
     /// <summary>The source view from <paramref name="fromLine"/> on: the lines before it are left out,
     /// counted in the text as the view gives it - which, with annotations cut, is not the class's own
-    /// numbering, and the view's removedLines says how the two differ.</summary>
+    /// numbering, as the view's note says.</summary>
     private static object FromLine(object source, int fromLine)
     {
         if (fromLine <= 1 || source is not ClassSourceResult result)

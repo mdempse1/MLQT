@@ -120,9 +120,10 @@ under `line`, because it answers a question about a class rather than about a fi
    re-rendered without them: each line comes back as the file wrote it, minus any annotation on it,
    and the lines that held nothing but an annotation are cut, not left blank (a blank line for every
    `Placement` was most of what a diagram-heavy model cost to read). When any line is cut, the answer
-   carries `removedLines` (the class's line numbers left out, as `"4-6, 9"`) and a `note` saying so:
-   the class's line N is at N less the removed lines before it. `sourceFromLine` counts the lines of
-   the text as returned.
+   carries a `note` saying how many, that the numbers no longer match `modelLine`, and to ask again
+   with `includeAnnotations: true` to find a line by number. It does not list the lines cut: a class
+   with dozens of annotated components would give dozens of ranges, and mapping a number through
+   them is arithmetic an agent gets wrong. `sourceFromLine` counts the lines of the text as returned.
 
 6. **In a library with accepted debt, ask for what is new.** Where a repository has a committed
    baseline (`.mlqt/baseline.json`, written by [`mlqt baseline`](cli.md)), each finding from
