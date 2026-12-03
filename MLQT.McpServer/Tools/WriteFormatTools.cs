@@ -47,7 +47,7 @@ public sealed class WriteFormatTools
                  "previewed on its own). Instead of classes, importFrom (a .mo file or a folder of them, written by " +
                  "a script or a data generator) and importInto (a package stored as a folder) bring generated " +
                  "classes in without passing their text: each gets a file of its own in the package, the package's " +
-                 "within clause and a place in package.order, then everything is " +
+                 "within clause, the same formatting and a place in package.order, then everything is " +
                  "reloaded - a file the script wrote straight into the package's folder is adopted where it is. All " +
                  "or none: a file that cannot be imported refuses the import and says why.")]
     public async Task<object> WriteClass(
@@ -64,7 +64,15 @@ public sealed class WriteFormatTools
                 return new ToolError("Give classes or importFrom/importInto, not both.");
             if (string.IsNullOrWhiteSpace(importFrom) || string.IsNullOrWhiteSpace(importInto))
                 return new ToolError("Importing needs both importFrom (a .mo file or folder) and importInto (the package's full id).");
-            return await _edit.ImportClasses(importInto.Trim(), importFrom.Trim(), replace, preview);
+            // Formatted as the classes below are, so the tool writes every class the same way whichever
+            // way it arrived.
+            using (EditFormatting.Force())
+            {
+                var imported = await _edit.ImportClasses(importInto.Trim(), importFrom.Trim(), replace, preview);
+                return imported is WriteClassResult result
+                    ? result with { Note = RepositorySettings.AfterWrite(TargetsOf([importInto.Trim()])) }
+                    : imported;
+            }
         }
 
         if (classes is null || classes.Count == 0)
@@ -72,7 +80,7 @@ public sealed class WriteFormatTools
 
         var written = new List<WrittenClassItem>();
         // Every class written is formatted, whatever ApplyFormattingRules says: the agent has finished
-        // composing it. The import above is not: its files are a script's output, adopted as they are.
+        // composing it, or a script has.
         using var formatted = EditFormatting.Force();
         for (var i = 0; i < classes.Count; i++)
         {
@@ -110,18 +118,21 @@ public sealed class WriteFormatTools
                     break;
             }
         }
-        // Asked of the parent each class was written into: a previewed class is not in the graph.
-        var targets = classes
-            .Select(c => string.IsNullOrWhiteSpace(c.ParentId) ? null : _libraries.GetOwningLibrary(c.ParentId))
-            .OfType<LoadedLibrary>()
-            .Select(l => (l, l.RepositoryId is { } id ? _repositories.GetRepository(id) : null));
-        return new WriteClassResult(preview, written, RepositorySettings.AfterWrite(targets));
+        return new WriteClassResult(preview, written,
+            RepositorySettings.AfterWrite(TargetsOf(classes.Select(c => c.ParentId))));
 
         ToolError Failed(int index, string why) => new(
             $"Class {index} was not written: {why}" +
             (written.Count == 0 ? " Nothing was written." :
                 $" Written before it: {string.Join(", ", written.Select(w => w.ClassId))}; nothing after it was tried."));
     }
+
+    // Asked of the package each class was written into: a previewed class is not in the graph.
+    private IEnumerable<(LoadedLibrary, Repository?)> TargetsOf(IEnumerable<string?> parentIds) =>
+        parentIds
+            .Select(p => string.IsNullOrWhiteSpace(p) ? null : _libraries.GetOwningLibrary(p))
+            .OfType<LoadedLibrary>()
+            .Select(l => (l, l.RepositoryId is { } id ? _repositories.GetRepository(id) : null));
 
     [McpServerTool(Name = "mlqt_format", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Format Modelica code with MLQT's formatter. Give exactly one of: classId (the file holding " +

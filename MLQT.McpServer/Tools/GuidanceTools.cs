@@ -220,7 +220,7 @@ public sealed class GuidanceTools
             Bring in classes a script generated (a data generator writing .mo files):
               mlqt_write_class(importFrom: the full path of the file or folder, importInto: the package) - each
               class gets a file of its own in the package, its within clause, a line in package.order and the
-              repository's formatting (where it formats its writes: formatsWrites), and is loaded; files the
+              repository's layout, as every class mlqt_write_class writes does, and is loaded; files the
               script wrote straight into the package's folder are adopted there, and one already as it would
               be written is left alone. Do not write package.order yourself or reload by hand. Re-run it after
               the script regenerates its output; replace=true replaces classes imported from elsewhere earlier.

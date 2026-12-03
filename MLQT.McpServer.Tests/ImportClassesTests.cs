@@ -11,7 +11,7 @@ namespace MLQT.McpServer.Tests;
 /// </summary>
 public class ImportClassesTests
 {
-    private static (WriteFormatTools Tools, string PackageDir) Load(TestHost host)
+    private static (WriteFormatTools Tools, string PackageDir) Load(TestHost host, bool applyFormattingRules = true)
     {
         var root = host.WriteLibraryDir(new Dictionary<string, string>
         {
@@ -23,7 +23,7 @@ public class ImportClassesTests
         File.AppendAllText(Path.Combine(root, "P", "package.order"), "Sub\n");
         var repository = host.Repositories.AddRepositoryAsync(root, startMonitoring: false).GetAwaiter().GetResult().Repository!;
         host.Repositories.LoadLibrariesAsync(repository.Id).GetAwaiter().GetResult();
-        repository.StyleSettings!.ApplyFormattingRules = true;
+        repository.StyleSettings!.ApplyFormattingRules = applyFormattingRules;
         return (new WriteFormatTools(host.Libraries, host.Repositories, host.Resources, host.Session), Path.Combine(root, "P"));
     }
 
@@ -53,6 +53,24 @@ public class ImportClassesTests
         Assert.Contains("\n  parameter Real y=2;", data2);              // the repository's formatting: indented
         Assert.NotNull(host.Libraries.GetModelById("P.Data1"));
         Assert.NotNull(host.Libraries.GetModelById("P.Data2"));
+    }
+
+    [Fact]
+    public async Task AnImport_IsFormatted_WithApplyFormattingRulesOff_AsWrittenClassesAre_AndSaysSo()
+    {
+        // The tool formats every class it writes, whichever way the class arrived.
+        using var host = new TestHost();
+        var (tools, packageDir) = Load(host, applyFormattingRules: false);
+        var output = Generated(host, new Dictionary<string, string>
+        {
+            ["Data1.mo"] = "model Data1 \"d1\"\nparameter Real x=1;\nend Data1;\n",
+        });
+
+        var res = ToolAssert.Ok<WriteClassResult>(await tools.WriteClass(importFrom: output, importInto: "P"));
+
+        Assert.Contains("\n  parameter Real x=1;", File.ReadAllText(Path.Combine(packageDir, "Data1.mo")));
+        Assert.Contains("ApplyFormattingRules is off", res.Note);
+        Assert.Contains("No layout option", res.Note);
     }
 
     [Fact]
