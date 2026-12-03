@@ -86,20 +86,41 @@ public sealed class ClassQueryTools
             // the class rather than the class, and its line numbers agreed with nothing - not the
             // file, and not the `modelLine` this same server reports against a finding.
             //
-            // ElisionFinder takes the annotations out and leaves every other character as written.
-            // It reports the lines left empty rather than deleting them, and they are blanked here
-            // rather than dropped: an agent holds no line map, so preserving the numbering is what
-            // makes mlqt_get_class's source view and mlqt_list_findings describe the same text.
+            // ElisionFinder takes the annotations out and leaves every other character as written,
+            // reporting the lines that leaves empty. Those are dropped, not blanked: they were kept as
+            // blank lines once, to keep the class's numbering, and in a model with a Placement on every
+            // component that was a blank line per component, tokens spent on nothing. So the numbering
+            // is the class's only where no line was dropped, and where one was the answer says so and
+            // lists the class's lines it left out, which is the map an agent needs to read a finding's
+            // modelLine against this text.
             var (spliced, elision) = ElisionFinder.WithoutAnnotations(
                 ModelicaParserHelper.Parse(code), code, elidedTextMustParse: true);
-            var stripped = string.Join("\n", elision.Blank(spliced.Split('\n')));
-            return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped);
+            var stripped = string.Join("\n", elision.Apply(spliced.Split('\n')));
+            if (elision.IsEmpty)
+                return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped);
+            return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: false, stripped,
+                RemovedLines: RangesOf(elision), Note: LinesRemovedNote(elision));
         }
         catch
         {
             // Fall back to verbatim source if the parse fails for any reason.
             return new ClassSourceResult(node.Id, node.ClassType, AnnotationsIncluded: true, code);
         }
+    }
+
+    /// <summary>The class's lines an elision leaves out, as "4-6, 9": its own numbering, which is the
+    /// one a finding's modelLine and every other line number the tools report use.</summary>
+    internal static string RangesOf(SourceElision elision) =>
+        string.Join(", ", elision.Ranges.Select(r => r.Length == 1 ? $"{r.FirstLine}" : $"{r.FirstLine}-{r.LastLine}"));
+
+    private static string LinesRemovedNote(SourceElision elision)
+    {
+        var removed = elision.Ranges.Sum(r => r.Length);
+        return $"The lines holding only annotations were cut ({removed} of them, listed in removedLines), so a line " +
+               "of this text is not at the class's own line number: a finding's modelLine, and every other line " +
+               "number the tools report, counts the class with its annotations. The class's line N is here at N less " +
+               "the removed lines before it; or ask with includeAnnotations=true for text whose numbers match. " +
+               "sourceFromLine counts the lines of this text.";
     }
 
     internal object ListClasses(

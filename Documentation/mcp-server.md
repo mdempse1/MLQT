@@ -115,11 +115,14 @@ apart. Use `line` with `filePath` when editing the file; use `modelLine` when wo
 meaning different things. (`mlqt_check` returns the class-relative number only,
 under `line`, because it answers a question about a class rather than about a file.)
 
-   `modelLine` indexes `mlqt_get_class`'s source view **whether or not the annotations were asked for**. With
+   `modelLine` indexes `mlqt_get_class`'s source view directly when `includeAnnotations: true`. With
    `includeAnnotations: false` (the default) the annotations are cut out of the text rather than the class being
    re-rendered without them: each line comes back as the file wrote it, minus any annotation on it,
-   and an annotation written on its own lines leaves them blank rather than closing the gap. So the
-   two tools describe the same text, which is what re-rendering could not do.
+   and the lines that held nothing but an annotation are cut, not left blank (a blank line for every
+   `Placement` was most of what a diagram-heavy model cost to read). When any line is cut, the answer
+   carries `removedLines` (the class's line numbers left out, as `"4-6, 9"`) and a `note` saying so:
+   the class's line N is at N less the removed lines before it. `sourceFromLine` counts the lines of
+   the text as returned.
 
 6. **In a library with accepted debt, ask for what is new.** Where a repository has a committed
    baseline (`.mlqt/baseline.json`, written by [`mlqt baseline`](cli.md)), each finding from

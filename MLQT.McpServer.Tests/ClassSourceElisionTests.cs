@@ -10,8 +10,9 @@ namespace MLQT.McpServer.Tests;
 /// <para>It used to re-render the class through <c>ModelicaRenderer</c>, which rebuilds every line
 /// it emits — so the text was a reformat of the class rather than the class, and its line numbers
 /// described neither the file nor the <c>modelLine</c> the same server reports against a finding.
-/// These are the three properties that replaced it: the kept lines are verbatim, they are still at
-/// their own numbers, and what comes back parses.</para>
+/// These are the properties that replaced it: the kept lines are verbatim, the lines that held only
+/// annotations are cut and named in removedLines, so the class's numbering can be recovered, and what
+/// comes back parses.</para>
 /// </summary>
 public class ClassSourceElisionTests
 {
@@ -68,24 +69,48 @@ public class ClassSourceElisionTests
         ModelicaParserHelper.NormalizeLineEndings(source).Split('\n');
 
     [Fact]
-    public void EveryLineThatSurvivesIsTheClassesOwnTextAtItsOwnNumber()
+    public void EveryLineThatSurvivesIsTheClassesOwnText_AndRemovedLinesSaysWhereItWas()
     {
         using var host = Load(Annotated, "M\nF\n");
-        var (verbatim, stripped) = Both(host, "P.M");
+        var query = new ClassQueryTools(host.Libraries);
+        var verbatim = ToolAssert.Ok<ClassSourceResult>(query.GetClassSource("P.M", includeAnnotations: true)).Source;
+        var result = ToolAssert.Ok<ClassSourceResult>(query.GetClassSource("P.M", includeAnnotations: false));
 
         var before = Lines(verbatim);
-        var after = Lines(stripped);
+        var after = Lines(result.Source);
+        var removed = FindingLineTests.RemovedLines(result.RemovedLines!).ToHashSet();
 
-        // Same count, so line n of one is line n of the other - which is what makes a finding's
-        // modelLine index this text.
-        Assert.Equal(before.Length, after.Length);
+        // The lines that held only annotations are gone rather than left blank - a blank line per
+        // Placement was most of what a diagram-heavy model cost to read - and removedLines names
+        // exactly those, so the class's own numbering can be recovered from it.
+        Assert.DoesNotContain(after, l => l.Trim().Length == 0);
+        Assert.Equal(before.Length - removed.Count, after.Length);
+        var survivors = Enumerable.Range(1, before.Length).Where(n => !removed.Contains(n)).ToList();
+        for (var i = 0; i < after.Length; i++)
+            Assert.True(IsSubsequence(after[i], before[survivors[i] - 1]),
+                $"line {i + 1} of the stripped text is not class line {survivors[i]} with characters taken out");
 
         // And nothing was added or moved: the stripped text is the original with characters taken
         // out, in order. The renderer failed this on the first line it emitted, because re-indenting
         // and re-spacing are what rendering is.
         Assert.True(
-            IsSubsequence(stripped, ModelicaParserHelper.NormalizeLineEndings(verbatim)),
+            IsSubsequence(result.Source, ModelicaParserHelper.NormalizeLineEndings(verbatim)),
             "the stripped source is not a deletion of the original");
+    }
+
+    [Fact]
+    public void AnAnnotationSplicedOffALine_CutsNoLine_AndSaysNothing()
+    {
+        // An annotation sharing its one line with code is spliced out of it and no line goes, so the
+        // numbering is the class's and there is nothing to warn about.
+        using var host = Load(
+            "within;\npackage P \"p\"\n  model M \"m\"\n    Real x annotation (Dialog(group=\"g\"));\n  end M;\nend P;\n", "M\n");
+        var result = ToolAssert.Ok<ClassSourceResult>(
+            new ClassQueryTools(host.Libraries).GetClassSource("P.M", includeAnnotations: false));
+
+        Assert.DoesNotContain("Dialog", result.Source);
+        Assert.Null(result.RemovedLines);
+        Assert.Null(result.Note);
     }
 
     /// <summary>Whether <paramref name="part"/> is <paramref name="whole"/> with characters removed.</summary>

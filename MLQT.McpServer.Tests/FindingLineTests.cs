@@ -88,7 +88,9 @@ public class FindingLineTests
     {
         // The third relationship, and the one B218 broke: an agent reads a class through
         // mlqt_get_class's source view and then reads findings against it. mlqt_get_class's source view used to re-render
-        // the class when it stripped annotations, so modelLine indexed a text nobody had.
+        // the class when it stripped annotations, so modelLine indexed a text nobody had. With annotations
+        // shown it indexes the text directly; with them cut it indexes it through removedLines, which is
+        // what the answer's note tells the agent to do.
         using var host = Library(PackageWithAnAnnotationAboveTheFinding, "M\n");
         Style(host).CheckLibrary(settings: new StyleSettingsInput { ParameterHasDescription = true })
             .GetAwaiter().GetResult();
@@ -97,14 +99,27 @@ public class FindingLineTests
         var finding = Assert.Single(findings.Items, i => i.ModelId == "P.M" && i.Category != "parse");
 
         var query = new ClassQueryTools(host.Libraries);
-        foreach (var annotations in new[] { true, false })
-        {
-            var source = ToolAssert.Ok<ClassSourceResult>(
-                query.GetClassSource("P.M", includeAnnotations: annotations)).Source;
-            var line = ModelicaParserHelper.NormalizeLineEndings(source).Split('\n')[finding.ModelLine - 1];
-            Assert.Contains("undescribed", line);
-        }
+        var shown = ToolAssert.Ok<ClassSourceResult>(query.GetClassSource("P.M", includeAnnotations: true));
+        Assert.Null(shown.RemovedLines);
+        Assert.Contains("undescribed", Lines(shown.Source)[finding.ModelLine - 1]);
+
+        var cut = ToolAssert.Ok<ClassSourceResult>(query.GetClassSource("P.M", includeAnnotations: false));
+        Assert.NotNull(cut.RemovedLines);
+        Assert.Contains("modelLine", cut.Note);
+        var removedBefore = RemovedLines(cut.RemovedLines!).Count(l => l < finding.ModelLine);
+        Assert.True(removedBefore > 0, "the fixture must cut a line above the finding for this to mean anything");
+        Assert.Contains("undescribed", Lines(cut.Source)[finding.ModelLine - removedBefore - 1]);
     }
+
+    private static string[] Lines(string source) => ModelicaParserHelper.NormalizeLineEndings(source).Split('\n');
+
+    /// <summary>Every line a removedLines value such as "4-6, 9" names.</summary>
+    internal static IEnumerable<int> RemovedLines(string ranges) =>
+        ranges.Split(", ").SelectMany(r =>
+        {
+            var ends = r.Split('-').Select(int.Parse).ToArray();
+            return Enumerable.Range(ends[0], ends[^1] - ends[0] + 1);
+        });
 
     [Fact]
     public void AParseErrorIsCountedTheSameWayAsAStyleFinding()

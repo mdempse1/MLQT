@@ -266,7 +266,10 @@ public sealed class GuidanceTools
             the tool it replaces did, and a view you did not ask for is left out:
             - 'info': kind, file, description, parent and children.
             - 'source': the class's code. Annotations are hidden unless includeAnnotations=true — show them
-              before copying text for an edit's replace, so it matches the file.
+              before copying text for an edit's replace, so it matches the file. Hidden, the lines that held
+              only an annotation are cut and listed in removedLines (the class's own numbers, e.g. "4-6, 9"),
+              so a finding's modelLine N is at N less the removed lines before it; with
+              includeAnnotations=true the numbers match directly.
             - 'interface': the PUBLIC interface — settable parameters (name/type/default/description),
               connectors (with causality input/output and flow/stream), extends base classes, and for a
               function its input/output signature. The best first read to learn how to USE a class.
