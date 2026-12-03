@@ -39,6 +39,28 @@ public sealed class DependencyTools
         _session = session;
     }
 
+    /// <summary>
+    /// Runs whatever of the dependency and resource analysis the session lacks, so a tool that needs
+    /// it can answer in the same call; null once both have run, else the reason they could not.
+    /// </summary>
+    /// <remarks>
+    /// Both flags, not one: a style check whose rules need the dependency edges builds them and marks
+    /// them built without the resource analysis, and a caller that asked only whether the dependencies
+    /// were analysed then went on to refuse with "run mlqt_dependencies first". The one answer for every
+    /// facade, as there were two copies of the wrong one.
+    /// </remarks>
+    internal async Task<ToolError?> EnsureAnalyzedAsync()
+    {
+        if (!_session.DependenciesAnalyzed)
+            return await AnalyzeDependencies() as ToolError;
+        if (!_session.ResourcesAnalyzed)
+        {
+            await _resources.AnalyzeResourcesAsync(_libraries.CombinedGraph);
+            _session.ResourcesAnalyzed = true;
+        }
+        return null;
+    }
+
     internal async Task<object> AnalyzeDependencies()
     {
         if (_libraries.Libraries.Count == 0)

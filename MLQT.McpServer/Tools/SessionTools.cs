@@ -500,8 +500,9 @@ public sealed class SessionTools
     }
 
     private const string AnalysisResetNote =
-        "Opt-in analysis was reset by the reload — run mlqt_dependencies again before using dependency, " +
-        "impact or external-resource tools.";
+        "The dependency and external-resource analysis was reset by the reload; the next call that needs it " +
+        "(mlqt_dependencies, mlqt_check's resources, mlqt_get_class's resources view, a rename, move or " +
+        "delete) runs it again first.";
 
     private LibrarySummary ToSummary(LoadedLibrary l) => ToSummary(l, detailed: true);
 

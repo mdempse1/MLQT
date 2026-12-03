@@ -305,12 +305,7 @@ public sealed class ClassFacadeTools
         }
     }
 
-    /// <summary>Runs the dependency and resource analysis when the session has not, as
-    /// <c>mlqt_dependencies</c> would; null when it has run, else its error.</summary>
-    private async Task<ToolError?> AnalyseFirstAsync()
-    {
-        if (_session.DependenciesAnalyzed)
-            return null;
-        return await _dependencies.AnalyzeDependencies() as ToolError;
-    }
+    /// <summary>Runs what the session lacks of the dependency and resource analysis; null once both have
+    /// run, else its error.</summary>
+    private Task<ToolError?> AnalyseFirstAsync() => _dependencies.EnsureAnalyzedAsync();
 }
