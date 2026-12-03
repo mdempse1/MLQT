@@ -79,14 +79,16 @@ public class SharedServerStateTests
     // ---- Another copy of a library ---------------------------------------------------------------
 
     [Fact]
-    public async Task ALibraryCreated_ThenItsWorkingCopyLoaded_IsLoadedOnce_AsTheRepositorys()
+    public async Task ALibraryLoadedByPath_ThenItsWorkingCopyLoaded_IsLoadedOnce_AsTheRepositorys()
     {
         // The same files, by two routes: the working copy loaded a second copy over the same class ids,
-        // and unloading either one left the other listing classes that were gone.
+        // and unloading either one left the other listing classes that were gone. mlqt_create_library
+        // was the first route until it loaded a new library as its folder's repository's.
         using var host = new TestHost();   // its clean-up survives Git's read-only object files
         await using var server = await InProcessServer.StartAsync();
         var root = host.NewTempDir();
-        await server.CallAsync("mlqt_create_library", new() { ["name"] = "Lib", ["directory"] = root });
+        await server.CallAsync("mlqt_create_library", new() { ["name"] = "Lib", ["directory"] = root, ["loadIntoSession"] = false });
+        await server.CallAsync("mlqt_load", new() { ["paths"] = new[] { Path.Combine(root, "Lib") }, ["withDependencies"] = false });
         LibGit2Sharp.Repository.Init(root);
         using (var git = new LibGit2Sharp.Repository(root))
         {

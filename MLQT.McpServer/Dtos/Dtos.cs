@@ -82,14 +82,29 @@ public sealed record ReloadResult(
     IReadOnlyList<ReplacedLibraryItem>? Replaced = null);
 
 /// <summary>Result of mlqt_create_library: the new top-level library's name, on-disk path and whether it was
-/// loaded into the session (with its id).</summary>
+/// loaded into the session (with its id), and the repository whose style settings it takes.</summary>
+/// <param name="RepositoryPath">The repository the library is created in: the folder it was created in, which
+/// holds the <c>.mlqt/settings.json</c> its checks and formatting use.</param>
+/// <param name="RepositoryId">The repository's id, once it is registered in the session; null when the library
+/// was not loaded, or only previewed.</param>
+/// <param name="SettingsPath">The repository's <c>.mlqt/settings.json</c>.</param>
+/// <param name="SettingsCreated">True when there was no settings file and one holding the default settings
+/// was written (or, with preview, would be).</param>
+/// <param name="FormatsWrites">As <see cref="RepositorySummary.FormatsWrites"/>, for the settings the library
+/// takes.</param>
 public sealed record CreateLibraryResult(
     string Name,
     string Path,
     string? LibraryId,
     bool Loaded,
     bool PreviewOnly,
-    string? PackageContent);
+    string? PackageContent,
+    string? RepositoryPath = null,
+    string? RepositoryId = null,
+    string? SettingsPath = null,
+    bool SettingsCreated = false,
+    bool FormatsWrites = false,
+    string? Note = null);
 
 public sealed record ClassInfo(
     string Id,

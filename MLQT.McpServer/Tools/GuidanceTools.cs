@@ -206,8 +206,12 @@ public sealed class GuidanceTools
               package.order) and loads it. A name already loaded is refused, as a simulator would refuse it:
               pick another, or unload the loaded library first -> add classes, and packages of classes, with mlqt_write_class:
               several in one call, in order, so a later one can go in a package an earlier one created.
-              A library made this way is in no repository, so it has no formatting rules and every class is
-              written as you composed it: call mlqt_format(library) once, when the classes are written.
+              The directory is the library's repository: its .mlqt/settings.json applies from the first
+              class, loaded or not, and a directory with none gets the default settings written there
+              (only the new library is loaded). The defaults leave ApplyFormattingRules off, so classes
+              are written as you composed them: turn it on with mlqt_style_settings before writing, or
+              call mlqt_format(library) once the classes are written. A directory inside another
+              repository's folder, or inside a library, is refused: create it in the repository's folder.
               Storage defaults to one class per file: a class becomes its own .mo file and a sub-package its
               own directory package (folder + package.mo). Classes that cannot be standalone (a
               replaceable/redeclare/inner/outer prefix) are nested.
@@ -557,7 +561,7 @@ public sealed class GuidanceTools
               settings' ApplyFormattingRules, off unless the repository turns it on - do mlqt_edit_class,
               mlqt_write_class and a move write the changed file formatted with its rules (a preview
               shows it so). Everywhere else - formatsWrites false, a library from no repository (one
-              mlqt_create_library made, or one loaded on its own) - what you write is left as you wrote
+              loaded on its own) - what you write is left as you wrote
               it, and mlqt_check still reports the layout rules against it: call mlqt_format on the class
               or its library once you have finished writing. mlqt_check and mlqt_list_findings say so in
               their note when they report layout findings on such a class. Where writes are formatted, call mlqt_format only

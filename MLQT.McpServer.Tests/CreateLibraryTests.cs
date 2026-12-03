@@ -101,6 +101,125 @@ public class CreateLibraryTests
         ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("dup", host.NewTempDir()));
     }
 
+    // ---- The repository a new library belongs to ---------------------------------------------------
+
+    private static string SettingsFile(string root) => Path.Combine(root, ".mlqt", "settings.json");
+
+    [Fact]
+    public async Task Create_InAFolderWithNoSettings_MakesItARepository_WithTheDefaults()
+    {
+        // A library in no repository had no settings at all, so an agent had to reset and reload it as a
+        // repository before mlqt_style_settings or the formatter would act on it.
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        var res = ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("Fresh", dir));
+
+        Assert.True(File.Exists(SettingsFile(dir)));
+        Assert.True(res.SettingsCreated);
+        Assert.Equal(SettingsFile(dir), res.SettingsPath);
+        var repository = Assert.Single(host.Repositories.Repositories);
+        Assert.Equal(repository.Id, res.RepositoryId);
+        Assert.Equal(repository.Id, host.Libraries.Libraries.Single(l => l.Id == res.LibraryId).RepositoryId);
+        Assert.NotNull(repository.StyleSettings);
+        Assert.False(res.FormatsWrites);
+        Assert.Contains("mlqt_style_settings", res.Note);
+
+        // The file is the defaults, and loading the repository takes it as it is.
+        Assert.Equal(new ModelicaGraph.StyleCheckingSettings().ToJson(),
+            ModelicaGraph.StyleCheckingSettings.FromJson(File.ReadAllText(SettingsFile(dir)))!.ToJson());
+    }
+
+    [Fact]
+    public async Task Create_InARepositoryNotLoaded_TakesItsSettings_AndLoadsOnlyTheNewLibrary()
+    {
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, ".mlqt"));
+        var json = new ModelicaGraph.StyleCheckingSettings { ApplyFormattingRules = true, CommitRequiresIssueNumber = true }.ToJson() + "\n";
+        File.WriteAllText(SettingsFile(dir), json);
+        Directory.CreateDirectory(Path.Combine(dir, "Other"));
+        File.WriteAllText(Path.Combine(dir, "Other", "package.mo"), "package Other\nend Other;\n");
+
+        var res = ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("Second", dir));
+
+        Assert.False(res.SettingsCreated);
+        Assert.True(res.FormatsWrites);
+        var repository = Assert.Single(host.Repositories.Repositories);
+        Assert.True(repository.StyleSettings!.CommitRequiresIssueNumber);
+        Assert.Equal("Second", Assert.Single(host.Libraries.Libraries).Name);
+        Assert.Equal(json, File.ReadAllText(SettingsFile(dir)));   // read, not rewritten
+    }
+
+    [Fact]
+    public async Task Create_InARepositoryLoaded_JoinsIt()
+    {
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "Other"));
+        File.WriteAllText(Path.Combine(dir, "Other", "package.mo"), "package Other\nend Other;\n");
+        var load = await Session(host).LoadRepository(dir);
+        Assert.True(load.Success);
+
+        var res = ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("Joined", dir));
+
+        var repository = Assert.Single(host.Repositories.Repositories);
+        Assert.Equal(load.RepositoryId, res.RepositoryId);
+        Assert.Equal("Joined", repository.DiscoveredLibraries["Joined"]);
+        Assert.Equal(2, host.Libraries.Libraries.Count(l => l.RepositoryId == repository.Id));
+    }
+
+    [Fact]
+    public async Task Create_DeeperThanARepositorysLibraries_Refused_NothingWritten()
+    {
+        using var host = new TestHost();
+        var repo = host.NewTempDir();
+        Directory.CreateDirectory(Path.Combine(repo, ".mlqt"));
+        var nested = Path.Combine(repo, "libs");
+
+        var error = Assert.IsType<ToolError>(await Session(host).CreateLibrary("Deep", nested));
+
+        Assert.Contains(repo, error.Error);
+        Assert.False(Directory.Exists(nested));
+        Assert.Empty(host.Libraries.Libraries);
+    }
+
+    [Fact]
+    public async Task Create_InsideALibrary_Refused()
+    {
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        File.WriteAllText(Path.Combine(dir, "package.mo"), "package Host\nend Host;\n");
+
+        Assert.IsType<ToolError>(await Session(host).CreateLibrary("Inner", dir));
+        Assert.False(Directory.Exists(Path.Combine(dir, ".mlqt")));
+    }
+
+    [Fact]
+    public async Task Create_Preview_SaysASettingsFileWouldBeWritten_AndWritesNone()
+    {
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        var res = ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("Prev", dir, preview: true));
+
+        Assert.True(res.SettingsCreated);
+        Assert.Equal(dir, res.RepositoryPath);
+        Assert.False(Directory.Exists(Path.Combine(dir, ".mlqt")));
+        Assert.Empty(host.Repositories.Repositories);
+    }
+
+    [Fact]
+    public async Task Create_NotLoaded_StillWritesTheSettings_AndRegistersNothing()
+    {
+        using var host = new TestHost();
+        var dir = host.NewTempDir();
+        var res = ToolAssert.Ok<CreateLibraryResult>(await Session(host).CreateLibrary("Later", dir, loadIntoSession: false));
+
+        Assert.False(res.Loaded);
+        Assert.True(File.Exists(SettingsFile(dir)));
+        Assert.Empty(host.Repositories.Repositories);
+        Assert.Empty(host.Libraries.Libraries);
+    }
+
     [Fact]
     public async Task Create_InvalidName_Rejected()
     {
