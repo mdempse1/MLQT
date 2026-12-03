@@ -63,6 +63,50 @@ public static class RepositorySettings
             : "Pass settings for this call, or create or load the library in a repository (a folder with a " +
               ".mlqt/settings.json) and turn rules on there with mlqt_style_settings.");
 
+    /// <summary>Whether <paramref name="settings"/> turn on any of the four layout options mlqt_format and the
+    /// write path reorder by.</summary>
+    internal static bool HasLayout(StyleCheckingSettings settings) =>
+        settings.ToFormattingOptions() is { } layout
+        && (layout.OneOfEachSection || layout.ImportsFirst || layout.ComponentsBeforeClasses || layout.DeclarationOrder);
+
+    /// <summary>
+    /// What mlqt_write_class says about the repositories it wrote into, which it formats whatever
+    /// ApplyFormattingRules says: those with no layout option on (nothing was reordered), those with
+    /// ApplyFormattingRules off (mlqt_edit_class and a move will write as composed), and libraries in no
+    /// repository. Null when every repository written into has both.
+    /// </summary>
+    /// <param name="targets">Each library written into, with its repository; null for none.</param>
+    internal static string? AfterWrite(IEnumerable<(LoadedLibrary Library, Repository? Repository)> targets)
+    {
+        var distinct = targets.DistinctBy(t => t.Library.Id).ToList();
+        var inRepositories = distinct.Where(t => t.Repository?.StyleSettings is not null)
+            .Select(t => t.Repository!).DistinctBy(r => r.Id).ToList();
+        var noLayout = inRepositories.Where(r => !HasLayout(r.StyleSettings!)).ToList();
+        var noFormatting = inRepositories.Where(r => !FormatsWrites(r.StyleSettings)).ToList();
+        var noRepository = distinct.Where(t => t.Repository?.StyleSettings is null).Select(t => t.Library).ToList();
+
+        static string Named(IEnumerable<Repository> repositories) =>
+            string.Join(", ", repositories.Select(r => $"repository '{r.Name}'"));
+
+        var notes = new List<string>();
+        if (noLayout.Count > 0)
+            notes.Add("No layout option (oneOfEachSection, importStatementsFirst, componentsBeforeClasses, declarationOrder) " +
+                      $"is on in the settings of {Named(noLayout)}, so what was written was laid out line by line - " +
+                      "indentation, spacing, line breaks - and nothing in it was reordered.");
+        if (noFormatting.Count > 0)
+            notes.Add($"ApplyFormattingRules is off in the settings of {Named(noFormatting)}: mlqt_write_class formats " +
+                      "what it writes regardless, but mlqt_edit_class and a move with mlqt_refactor_class write their " +
+                      "changes as composed, so call mlqt_format after them.");
+        if (notes.Count > 0)
+            notes.Add("Turn on the options you want, and ApplyFormattingRules, with mlqt_style_settings.");
+        if (noRepository.Count > 0)
+            notes.Add($"{string.Join(", ", noRepository.Select(l => $"'{l.Name}'"))} is in no repository, so it has no " +
+                      "settings: what was written was laid out line by line with nothing reordered, and mlqt_edit_class " +
+                      "writes as composed. A library created with mlqt_create_library, or loaded from a folder holding " +
+                      ".mlqt/settings.json, has settings mlqt_style_settings can change.");
+        return notes.Count == 0 ? null : string.Join(" ", notes);
+    }
+
     /// <summary>Why a class's writes are not formatted, as a phrase, or null when they are.</summary>
     internal static string? WhyWritesAreNotFormatted(StyleCheckingSettings? settings) =>
         settings is null ? "it is in no repository, so it has no formatting rules"

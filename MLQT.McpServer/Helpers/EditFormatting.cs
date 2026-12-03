@@ -51,6 +51,29 @@ internal static class EditFormatting
         public void Dispose() => Deferred.Value = outer;
     }
 
+    // Set for the length of an mlqt_write_class call, on its async flow only: a whole class written is
+    // a class the agent has finished composing, so it is formatted as mlqt_format would format it -
+    // whatever ApplyFormattingRules says, and with no layout options in no repository - rather than
+    // left for a format call the agent did not know it had to make.
+    private static readonly AsyncLocal<bool> Forced = new();
+
+    /// <summary>
+    /// Formats every write on the caller's async flow until the returned scope is disposed, as if the
+    /// repository had <see cref="StyleCheckingSettings.ApplyFormattingRules"/> on: what mlqt_write_class
+    /// wraps its writes in. Exclusions still hold.
+    /// </summary>
+    public static IDisposable Force()
+    {
+        var outer = Forced.Value;
+        Forced.Value = true;
+        return new RestoreForced(outer);
+    }
+
+    private sealed class RestoreForced(bool outer) : IDisposable
+    {
+        public void Dispose() => Forced.Value = outer;
+    }
+
     /// <summary>
     /// Formats the file holding <paramref name="classId"/> as it is on disk now, with its repository's
     /// rules, writing and reloading it if that changes anything: the one format a batch makes, after
@@ -95,10 +118,14 @@ internal static class EditFormatting
         ILibraryDataService libraries, SessionState session, string governingClassId, string rootClassId,
         string? existingFileId, string fileContent, string? withinParent, IEnumerable<string>? incomingIds = null)
     {
-        if (Deferred.Value
-            || session.Repositories is not { } repositories
-            || RepositorySettings.ForClass(libraries, repositories, governingClassId) is not { } settings
-            || !RepositorySettings.FormatsWrites(settings))
+        if (Deferred.Value)
+            return fileContent;
+        var settings = session.Repositories is { } repositories
+            ? RepositorySettings.ForClass(libraries, repositories, governingClassId)
+            : null;
+        if (Forced.Value)
+            settings ??= new StyleCheckingSettings();   // no repository: no layout options, as mlqt_format
+        else if (settings is null || !RepositorySettings.FormatsWrites(settings))
             return fileContent;
 
         var graph = libraries.CombinedGraph;

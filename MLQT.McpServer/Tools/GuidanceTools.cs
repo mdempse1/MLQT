@@ -208,9 +208,10 @@ public sealed class GuidanceTools
               several in one call, in order, so a later one can go in a package an earlier one created.
               The directory is the library's repository: its .mlqt/settings.json applies from the first
               class, loaded or not, and a directory with none gets the default settings written there
-              (only the new library is loaded). The defaults leave ApplyFormattingRules off, so classes
-              are written as you composed them: turn it on with mlqt_style_settings before writing, or
-              call mlqt_format(library) once the classes are written. A directory inside another
+              (only the new library is loaded). mlqt_write_class formats each class it writes, but the
+              defaults turn no layout option on, so it reorders nothing, and leave ApplyFormattingRules
+              off, so mlqt_edit_class does not format: turn them on with mlqt_style_settings before
+              writing, or call mlqt_format(library) once the classes are written. A directory inside another
               repository's folder, or inside a library, is refused: create it in the repository's folder.
               Storage defaults to one class per file: a class becomes its own .mo file and a sub-package its
               own directory package (folder + package.mo). Classes that cannot be standalone (a
@@ -556,12 +557,16 @@ public sealed class GuidanceTools
 
         ["formatting"] = """
             Formatting. MLQT only formats COMPLETE class definitions, never loose fragments:
-            - Whether a write is formatted depends on the repository, and usually it is NOT. Only where
+            - mlqt_write_class always writes a class formatted, with its repository's layout options
+              (none in no repository, and none under the default settings: then it lays out each line
+              and reorders nothing). Its note says when the layout options are all off, and when
+              ApplyFormattingRules is off.
+            - Whether an edit is formatted depends on the repository, and usually it is NOT. Only where
               the repository formats its writes - formatsWrites: true in mlqt_load and mlqt_session, its
-              settings' ApplyFormattingRules, off unless the repository turns it on - do mlqt_edit_class,
-              mlqt_write_class and a move write the changed file formatted with its rules (a preview
-              shows it so). Everywhere else - formatsWrites false, a library from no repository (one
-              loaded on its own) - what you write is left as you wrote
+              settings' ApplyFormattingRules, off unless the repository turns it on - do mlqt_edit_class
+              and a move write the changed file formatted with its rules (a preview shows it so).
+              Everywhere else - formatsWrites false, a library from no repository (one loaded on its
+              own) - what you edit is left as you wrote
               it, and mlqt_check still reports the layout rules against it: call mlqt_format on the class
               or its library once you have finished writing. mlqt_check and mlqt_list_findings say so in
               their note when they report layout findings on such a class. Where writes are formatted, call mlqt_format only

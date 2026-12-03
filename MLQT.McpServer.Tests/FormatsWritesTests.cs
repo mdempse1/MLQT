@@ -169,6 +169,86 @@ public class FormatsWritesTests
         Assert.Contains("2 finding(s)", onlyNew.Note);
     }
 
+    // ---- mlqt_write_class formats whatever ApplyFormattingRules says -------------------------------
+
+    private static WriteFormatTools Write(TestHost host) => new(host.Libraries, host.Repositories, host.Resources, host.Session);
+
+    private static ClassToWrite JumbledClass(string name) => new()
+    {
+        ParentId = "P",
+        Source = $"model {name} \"n\"\n  extends Base;\n  import Modelica.Units.SI;\nend {name};",
+    };
+
+    [Fact]
+    public async Task AWholeClassWritten_IsFormatted_WithApplyFormattingRulesOff_AndTheNoteSaysEditsWillNotBe()
+    {
+        // A class the agent has finished composing is formatted with the repository's layout; only the
+        // changes mlqt_edit_class makes afterwards follow ApplyFormattingRules, so the agent is told.
+        var (host, root) = await Repository(applyFormattingRules: false);
+        using var _ = host;
+        await Session(host).LoadRepository(root);
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass([JumbledClass("N")]));
+
+        var text = File.ReadAllText(Path.Combine(root, "P", "N.mo"));
+        Assert.True(text.IndexOf("import", StringComparison.Ordinal) < text.IndexOf("extends", StringComparison.Ordinal));
+        Assert.Contains("ApplyFormattingRules is off", res.Note);
+        Assert.Contains("mlqt_edit_class", res.Note);
+        Assert.DoesNotContain("No layout option", res.Note);   // this repository has its layout on
+    }
+
+    [Fact]
+    public async Task AWholeClassWritten_WhereTheRepositoryFormatsItsWrites_HasNoNote()
+    {
+        var (host, root) = await Repository(applyFormattingRules: true);
+        using var _ = host;
+        await Session(host).LoadRepository(root);
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass([JumbledClass("N")]));
+
+        Assert.Null(res.Note);
+    }
+
+    [Fact]
+    public async Task AWholeClassWritten_UnderTheDefaults_IsLaidOut_AndTheNoteSaysNothingWasReordered()
+    {
+        using var host = new TestHost();
+        var root = host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["P/package.mo"] = "within;\npackage P \"p\"\nend P;\n",
+            ["P/Base.mo"] = "within P;\npartial model Base \"b\"\nend Base;\n",
+            ["P/package.order"] = "Base\n",
+        });
+        await Session(host).LoadRepository(root);   // no settings file: the defaults
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass(
+            [new() { ParentId = "P", Source = "model N \"n\"\nReal x;Real y;\nequation\nx=1;y=x;\nend N;" }]));
+
+        var text = File.ReadAllText(Path.Combine(root, "P", "N.mo"));
+        Assert.Contains("x = 1;", text);   // laid out, though ApplyFormattingRules is off
+        Assert.Contains("No layout option", res.Note);
+        Assert.Contains("ApplyFormattingRules is off", res.Note);
+        Assert.Contains("mlqt_style_settings", res.Note);
+    }
+
+    [Fact]
+    public async Task AWholeClassWritten_IntoALibraryFromNoRepository_IsLaidOut_AndTheNoteSaysSo()
+    {
+        using var host = new TestHost();
+        var root = host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["P/package.mo"] = "within;\npackage P \"p\"\nend P;\n",
+            ["P/package.order"] = "",
+        });
+        await host.Libraries.AddLibraryFromDirectoryAsync(Path.Combine(root, "P"));
+
+        var res = ToolAssert.Ok<WriteClassResult>(await Write(host).WriteClass(
+            [new() { ParentId = "P", Source = "model N \"n\"\nReal x;\nequation\nx=1;\nend N;" }]));
+
+        Assert.Contains("x = 1;", File.ReadAllText(Path.Combine(root, "P", "N.mo")));
+        Assert.Contains("is in no repository", res.Note);
+    }
+
     [Fact]
     public void TheGuidance_NoLongerSaysEditsFormatThemselves()
     {
