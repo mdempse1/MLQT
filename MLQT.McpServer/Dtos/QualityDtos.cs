@@ -325,15 +325,19 @@ public sealed record FindingsResult(
     IReadOnlyList<string>? BaselineWarnings = null,
     string? Note = null);
 
+/// <param name="Note">That no layout option was on, so the format reordered nothing; null otherwise.</param>
 public sealed record FormatCodeResult(
-    string Source);
+    string Source,
+    string? Note = null);
 
+/// <param name="Note">As <see cref="FormatCodeResult.Note"/>.</param>
 public sealed record FormatClassResult(
     string Id,
     bool PreviewOnly,
     bool Changed,
     string? FilePath,
-    string Source);
+    string Source,
+    string? Note = null);
 
 public sealed record SpellSuggestionsResult(
     string Word,

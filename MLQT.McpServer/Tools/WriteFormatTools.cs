@@ -154,18 +154,22 @@ public sealed class WriteFormatTools
 
         var changed = new List<string>();
         var failures = new List<FormatFailureItem>();
+        // Every class of a library shares its repository, and so its layout: said once, not per file.
+        string? note = null;
         foreach (var id in oneClassPerFile)
         {
             switch (await _formatting.FormatClass(id, oneOfEachSection, importStatementsFirst, componentsBeforeClasses, declarationOrder, preview))
             {
-                case FormatClassResult { Changed: true, FilePath: { } path }:
-                    changed.Add(path);
+                case FormatClassResult formatted:
+                    note ??= formatted.Note;
+                    if (formatted is { Changed: true, FilePath: { } path })
+                        changed.Add(path);
                     break;
                 case ToolError failure:
                     failures.Add(new FormatFailureItem(id, failure.Error));
                     break;
             }
         }
-        return new LibraryFormatResult(lib.Name, preview, oneClassPerFile.Count, changed.Count, changed, failures);
+        return new LibraryFormatResult(lib.Name, preview, oneClassPerFile.Count, changed.Count, changed, failures, note);
     }
 }

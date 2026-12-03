@@ -57,6 +57,32 @@ public sealed class FormattingTools
         };
     }
 
+    /// <summary>
+    /// What the answer says when <paramref name="layout"/> - the repository's, with the options passed in
+    /// their place - turns none of the four layout options on: that the format laid out each line and
+    /// reordered nothing. The defaults turn none on, and an agent that asked for the code to be
+    /// formatted took a file with imports still below its components for formatted to the repository's
+    /// rules. Null when any is on.
+    /// </summary>
+    internal string? LayoutOffNote(string? classId, FormattingOptions layout)
+    {
+        if (layout.OneOfEachSection || layout.ImportsFirst || layout.ComponentsBeforeClasses || layout.DeclarationOrder)
+            return null;
+
+        var library = classId is null ? null : _libraries.GetOwningLibrary(classId);
+        var repository = library?.RepositoryId is { } id ? _repositories.GetRepository(id) : null;
+        var why = classId is null ? "text given as source has no repository's settings"
+            : repository is null ? "the code is in no repository, so it has no layout settings"
+            : $"repository '{repository.Name}''s settings turn none on";
+        var how = repository is null
+            ? "Pass the options you want for this call."
+            : "Turn the ones you want on with mlqt_style_settings, which mlqt_check then judges the layout by, " +
+              "or pass them for this call.";
+        return "No layout option was on (oneOfEachSection, importStatementsFirst, componentsBeforeClasses, " +
+               $"declarationOrder): {why}, and none was passed. So this format laid out each line - indentation, " +
+               $"spacing, line breaks - and reordered nothing. {how}";
+    }
+
     internal object FormatCode(
         string source,
         bool? oneOfEachSection = null,
@@ -102,7 +128,7 @@ public sealed class FormattingTools
                     "component declaration, or expression cannot be formatted on its own — wrap it in a class, " +
                     "or pass classId to format a class already loaded from disk.");
 
-            return new FormatCodeResult(formatted);
+            return new FormatCodeResult(formatted, LayoutOffNote(null, layout));
         }
         catch (Exception ex)
         {
@@ -169,12 +195,13 @@ public sealed class FormattingTools
         var snapshot = owner.TakeSourceSnapshot();
         owner.Definition.ModelicaCode = original;
 
+        var layout = LayoutFor(classId, oneOfEachSection, importStatementsFirst, componentsBeforeClasses, declarationOrder);
+        var note = LayoutOffNote(classId, layout);
         string rendered;
         try
         {
             // The same lookup mlqt_check gives MLQT.Style.DeclarationOrder, keyed by the same class,
             // so the order written here is the order the rule asks for.
-            var layout = LayoutFor(classId, oneOfEachSection, importStatementsFirst, componentsBeforeClasses, declarationOrder);
             rendered = ModelicaPackageSaver.RenderFileOwnerModel(
                 owner,
                 layout,
@@ -197,7 +224,7 @@ public sealed class FormattingTools
             // would write the file: a preview that always said false told a library preview that no
             // file needed formatting, whatever the files held.
             owner.RestoreSource(snapshot);
-            return new FormatClassResult(classId, PreviewOnly: true, Changed: changed, ctx.FilePath, rendered);
+            return new FormatClassResult(classId, PreviewOnly: true, Changed: changed, ctx.FilePath, rendered, note);
         }
 
         if (changed)
@@ -218,7 +245,7 @@ public sealed class FormattingTools
             owner.RestoreSource(snapshot);
         }
 
-        return new FormatClassResult(classId, PreviewOnly: false, Changed: changed, ctx.FilePath, rendered);
+        return new FormatClassResult(classId, PreviewOnly: false, Changed: changed, ctx.FilePath, rendered, note);
     }
 
     internal const string DeclarationOrderDescription =

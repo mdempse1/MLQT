@@ -23,10 +23,12 @@ public sealed record FormatFailureItem(string ClassId, string Error);
 
 /// <summary>A whole library formatted by <c>mlqt_format</c>: how many files changed, which, and the ones that
 /// could not be formatted.</summary>
+/// <param name="Note">As <see cref="FormatCodeResult.Note"/>.</param>
 public sealed record LibraryFormatResult(
     string Library,
     bool PreviewOnly,
     int Files,
     int Changed,
     IReadOnlyList<string> ChangedFiles,
-    IReadOnlyList<FormatFailureItem> Failures);
+    IReadOnlyList<FormatFailureItem> Failures,
+    string? Note = null);
