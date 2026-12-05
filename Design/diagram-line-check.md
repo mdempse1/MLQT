@@ -226,7 +226,10 @@ All taken by the user on 2026-12-05:
   was mostly the test host's workstation GC on a GC-bound analysis: after the cache it takes 9.3 s
   there and 0.9 s with `DOTNET_gcServer=1`, and `mlqt check`, on server GC (B281), took 6.7 s before
   the trace and 1.9 s after.
-- **Increment 4.** `settings-reference.md` and `cli.md`. **Not done**: the screenshots of each kind.
+- **Increment 4.** `settings-reference.md` and `cli.md`, and `settings-reference-9`, generated like
+  the other pictures: the journeys' fixture library gained `Wiring`, a class with one badly drawn line
+  of each kind and nothing else wrong, and the picture is Code Review over it. The desktop app does not
+  draw diagrams, so the picture is the four findings, not the lines.
 
 **Three departures from §2**, all found while building it:
 

@@ -141,7 +141,7 @@ public sealed class LibraryFixture : IDisposable
             end Lib;
             """);
 
-        Write("package.order", "Interfaces\nComponents\nExamples\nExternals\nDocumented\nModified\nBadlyNamed\nUntidy\nCompressor\n");
+        Write("package.order", "Interfaces\nComponents\nExamples\nExternals\nDocumented\nModified\nBadlyNamed\nUntidy\nCompressor\nWiring\n");
 
         Write("Documented.mo", """
             within Lib;
@@ -218,6 +218,41 @@ public sealed class LibraryFixture : IDisposable
                 operating range, which is adequate for a steady-state balance and not for a transient
                 one.</p></html>"));
             end Compressor;
+            """);
+
+        // One badly drawn line of each kind the MLQT.Diagram rules report, and nothing else wrong, so
+        // settings-reference.md can show the four findings together. Its own class for the reason
+        // Compressor is: the classes the other pictures are built on stay what they are. Its part is
+        // nested, and draws its pins, so that no other class has to grow an icon for it.
+        Write("Wiring.mo", """
+            within Lib;
+            model Wiring "A diagram with one badly drawn line of each kind the diagram rules report"
+              model Part "A two-pin part to draw lines between"
+                Lib.Interfaces.Pin p "The left-hand pin"
+                  annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+                Lib.Interfaces.Pin n "The right-hand pin"
+                  annotation(Placement(transformation(extent={{90,-10},{110,10}})));
+              equation
+                p.i + n.i = 0;
+                annotation(Icon(graphics={Rectangle(extent={{-100,-50},{100,50}})}));
+              end Part;
+
+              Part a "In the way" annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+              Part b "Left" annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              Part c "Right" annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+              Part d "Upper left" annotation(Placement(transformation(extent={{-50,30},{-30,50}})));
+              Part e "Upper right" annotation(Placement(transformation(extent={{30,30},{50,50}})));
+              Part g "Top" annotation(Placement(transformation(extent={{-10,60},{10,80}})));
+              Part h "Lower left" annotation(Placement(transformation(extent={{-50,-50},{-30,-30}})));
+              Part k "Lower right" annotation(Placement(transformation(extent={{30,-50},{50,-30}})));
+            equation
+              connect(b.n, c.p) annotation(Line(points={{-30,0},{30,0}}));
+              connect(d.n, e.p) annotation(Line(points={{-30,40},{30,40}}));
+              connect(g.n, c.n) annotation(Line(points={{10,70},{20,70},{20,40},{25,40},{25,20},{55,20},{55,0},{50,0}}));
+              connect(h.n, k.p) annotation(Line(points={{-30,-40},{25,-40}}));
+              connect(a.n, k.p) annotation(Line(points={{10,0},{30,-40}}));
+              annotation(Documentation(info="<html><p>Drawn badly on purpose.</p></html>"));
+            end Wiring;
             """);
 
         WriteInterfaces();
