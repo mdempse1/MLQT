@@ -1,0 +1,191 @@
+# A check for badly drawn connection lines (B535)
+
+**Status: designed, not started.** The design for turning the MCP server's route-fault report into a
+check that the desktop app, `mlqt check` and `mlqt_check` all run: a connection line through a
+component, along another connection's line, off its connector, diagonal, or missing. Written
+2026-12-05, after the connection-routing work (`Design/connection-routing.md`, B534) built the
+report and showed on MSL what it finds. It builds on that branch, so it starts once that is merged.
+Retire this note when the check ships.
+
+## Why
+
+The route-fault report (`MLQT.McpServer/Helpers/RouteFaults.cs`) was written so an agent could
+measure a diagram rather than eyeball it, and then served as the oracle for the router. Read over
+MSL 4.1.0's hand-drawn diagrams until every report was real, it found faults a person drawing a
+library makes and does not see:
+
+| Kind | MSL 4.1.0 | What they are |
+|------|-----------|---------------|
+| endOffConnector | 149 | 132 are the transformers' lines to `core`, which stop at y=±5 on its edge while its plugs are at its corners; the rest are off by 2 to 4 units |
+| throughComponent | 26 | Lines across their own icon to a connector at its middle, across a sensor sitting on a shaft, one doubled back |
+| onAnotherLine | 13 | 7 between a class's own lines; 6 where the DC machines' electrical lines are drawn along the thermal lines `PartialBasicDCMachine` draws |
+| diagonal | 5 | Real |
+| noLine | 4 | Connects between placed components with no `Line`, which other tools draw nothing for |
+
+That is 197 faults in 101 of the 1,006 classes with connects. A library's own authors get no word
+of any of them today: only an agent using the MCP server's layout view does.
+
+## What every analysis shares, and why this is one
+
+A whole-class question answered from the graph is an `IGraphAnalyzer` in `ModelicaGraph/Analysis/`,
+registered once in `GraphAnalysisRunner.BuiltIn`. That one registration puts its findings into the
+desktop app's Code Review, `mlqt check` (SARIF included) and `mlqt_check`, with the same severities,
+fingerprints, `__MLQT` suppression and baselines as everything else, and the settings dialog and the
+Code Review filter are derived from `RuleCatalog`. No surface does work of its own
+(`Design/phase-2-analyses.md`, *What every analysis shares*). The analyzer here is a thin wrapper:
+for each checked class with connects, run the report and turn each fault into a `Finding`.
+
+Two phase-2 rules carry over unchanged. **Three-state reporting**: only a definite "this line is
+wrong" is a finding, never "MLQT cannot see the component" (§3). **Every new rule is off by
+default.**
+
+## Design
+
+### 1. The code moves down, and is split in two
+
+The report and what it stands on live in `MLQT.McpServer`, which neither the CLI nor the desktop app
+references. They have to move, and what they need is mostly below them already:
+
+- **Already lower**: `ClassElementResolver`, `RedeclaredClass` and `TypeResolver` (ModelicaGraph);
+  `ConnectClauses`, `ClassBodyLocator`, `ModelicaName`, `CoordinateMap`, `DiagramSvgRenderer` and its
+  `DiagramComponent` (ModelicaParser). The geometry works on that `DiagramComponent`, not the MCP
+  server's DTO of the same name.
+- **To move**: the half of `DiagramGeometry.Router` that *locates* - placements with the inherited
+  ones and their maps, building a component as the image draws it, a port's point and facing, a
+  connector's box, what an icon draws (`DrawnBox`), which components are connectors, nets, the
+  bases' written lines - with the parts of `DiagramImage` it calls (`ComponentOn`, `Members`,
+  `FromAnnotation`), and `RouteFaults` itself. Their only use of `ILibraryDataService` is
+  `CombinedGraph` (22 uses) and `GetModelById` (8), so they take the `DirectedGraph` instead.
+- **To stay**: the half that *routes* - `GridSearch`, `Nudger`, `Router.Route` and `RouteTogether`,
+  and `ConnectionLineAnnotator` - which writes lines, and only the MCP server writes them. It is built
+  on the moved half.
+
+So one type answers "where is this connector and what is in the way" for the router, the layout view
+and the check alike, and they cannot disagree - the rule the connection-routing review enforced
+(`MLQT.McpServer/CLAUDE.md`). The move is done first and alone, with no behaviour change: every
+routing test and the MSL corpus give the same counts before and after.
+
+Where it goes is decision 5: ModelicaGraph tracks its public API, and the MCP server, a separate
+assembly, has to call it.
+
+### 2. The rules
+
+One rule per kind (decision 1), each with its own severity and suppression, so a library that draws
+its transformers' lines to `core`'s edge can turn off one kind and keep the rest:
+
+| Rule id (decision 2) | Reports | Element and discriminator |
+|----------------------|---------|---------------------------|
+| `MLQT.Diagram.LineThroughComponent` | A segment crosses a component's box; names it | the connect; the component |
+| `MLQT.Diagram.LineAlongAnotherLine` | A segment lies along an unjoined connection's line, own or inherited | the connect; the other connect |
+| `MLQT.Diagram.LineEndOffConnector` | An end is not on its connector (decision 3) | the connect; the port |
+| `MLQT.Diagram.DiagonalLine` | A segment is neither horizontal nor vertical | the connect |
+| `MLQT.Diagram.ConnectWithoutLine` | Both ends placed, no `Line` (decision 4) | the connect |
+
+A finding is on the class, at the connect equation's line. Its `ElementPath` is the connect with its
+ports written without white space, `connect(a.p,b.n)`, so a fingerprint survives reformatting; the
+`Discriminator` keeps two faults of one kind on one line apart. A base's line through a component the
+class declares is reported on the class under the base's connect, at the component's declaration,
+because the component is what the class can move. The message says where, in diagram coordinates, as
+the report's `Detail` does now.
+
+### 3. What it cannot tell
+
+The report already leaves alone what it cannot read: a connect inside a `for`, `if` or `when`, points
+written as an expression, a smoothed line's control points, and a base's lines. A check run on every
+repository has to go further, because a component it cannot see is common there and rare in MSL:
+
+- **A component whose type is not loaded or does not resolve.** It is drawn as a dashed box with no
+  connectors, so every port on it is guessed and its box is its Placement. No finding about a line
+  ending on it, and no through-component finding across it: an icon may draw a third of its box, as a
+  machine's terminal box does, and "not loaded" says nothing about the line. A change from the report
+  today, which judges such a component by its Placement box.
+- **An encrypted component** whose icon MLQT recovers from the vendor's help, or not at all. Where
+  its connectors' places are not known (`ConnectorBox` is null, the port is guessed): no end-off
+  finding for it, and no through-component finding for the segment at that end, which the report
+  already excuses. Where its icon is not known either, it is treated as not loaded.
+- **A port reached through a replaceable component**, whose connector is whatever the redeclaration
+  makes it: no end-off finding, as `MLQT.Connection.Incompatible` leaves it alone.
+
+How many MSL faults involve a guessed port has not been measured, and is the first thing increment 2
+counts, with the MSL corpus run again with one library left unloaded, to show the "cannot tell"
+branches keep it silent.
+
+### 4. Cost
+
+Measured on MSL 4.1.0 (2026-12-05, `RouteFaultCorpusTests.TheFaultsInHandDrawnDiagrams_...`): the
+report over the 1,006 classes with connects takes 50.9 s, median 42 ms a class, the slowest 433 ms
+(`Modelica.Fluid.Examples.IncompressibleFluidNetwork`, 23 connects). That is too slow to be on for a
+whole library by default, and is why the rule ships off, but it scales with the classes checked, not
+the libraries loaded - the invariant `Design/roadmap.md` holds every check to.
+
+Where the time goes is not yet measured. The likely place is building each component as the image
+draws it - its icon down the extends chain, its connectors, its parameter values - once per class
+that uses it: the router caches a component within a class (B392) but not across classes, and MSL's
+examples place the same few hundred types over and over. Increment 1 traces it with `dotnet-trace`
+(the `test-tooling` skill) before anything is changed, and caches across classes only if that is
+where the time is. The figure to beat is a full `mlqt check` of MSL with the rules off, measured
+beside it.
+
+### 5. The surfaces
+
+Nothing of their own, by the registration. What each needs is documentation and the settings that
+come from the catalogue:
+
+- **`RuleCatalog`** entries with titles and descriptions; the settings dialog and Code Review's rule
+  filter follow (`EveryRuleId_IsRegistered`, `RuleSettingsLayout.UnreachableRules()`).
+- **`Documentation/`**: `settings-reference.md` and `code-review.md`, with a picture of each kind
+  from the generated screenshots (the `user-documentation` skill), and `cli.md` if it lists rules.
+- **The MCP server**: `mlqt_check` reports the rules like any other. The layout view's `routeFaults`
+  stays, now a view of the same report; its guidance says the check exists for a whole library.
+- **Mending.** The desktop app and the CLI only report. An agent mends with `route_connections` and
+  `set_connection_points`; a person mends in their modelling tool. A desktop "route again" action
+  would need the router in the app, and is out of scope here.
+
+## Increments
+
+1. **Move and split** the locating half and the report into ModelicaGraph (§1), with no behaviour
+   change: the MCP suite, `InheritedDiagramRoutingTests` and the four MSL corpus tests give today's
+   counts. Trace the report over MSL and record where the time goes; cache across classes if that is
+   where it is. Size M.
+2. **Three-state** (§3): a component not loaded, encrypted, or behind a replaceable is "cannot tell".
+   Count MSL's faults that involved a guessed port, and run the corpus with a library unloaded to show
+   it adds no finding. Size S.
+3. **The analyzer and the rules** (§2): `DiagramLineAnalyzer` in `GraphAnalysisRunner.BuiltIn`, the
+   catalogue entries off by default, fingerprints, suppression at the connect and at a component's
+   declaration, and the parity test that the desktop app, the CLI and the MCP server report the same
+   findings on one fixture. Size S.
+4. **Documentation** and the screenshots (§5). Size S.
+
+## Testing
+
+- **The report's tests move with it** (`RouteFaultsTests`, `InheritedDiagramRoutingTests`'s report
+  cases) and stay green unchanged - the proof that the move changed nothing.
+- **The analyzer**: each kind found once on a fixture, each "cannot tell" case silent, a nested
+  connect silent, an `__MLQT(suppress=...)` honoured at the class and at a component, and a
+  fingerprint unchanged by reformatting the connect.
+- **Parity**: one fixture checked by the desktop app's service, `mlqt check` and `mlqt_check` gives
+  the same findings with the same line numbers (the shared check pipeline's rule).
+- **MSL**: `RouteFaultCorpusTests` stays the opt-in corpus; it gains the count of findings the check
+  reports, which must equal the report's less the "cannot tell" ones.
+
+## Decisions for the user
+
+1. **One rule per kind, or one rule.** Per kind lets a library turn off what it draws on purpose
+   (MSL's 132 transformer lines) and keep the rest. Recommended: per kind.
+2. **The rule ids' category.** `MLQT.Diagram.*`, new, since these are about the drawing, not the
+   equations; or `MLQT.Connection.*`, beside `Incompatible`, `Duplicate` and `DeepReference`.
+   Recommended: `MLQT.Diagram.*`.
+3. **An end off its connector**: report it at the report's tolerance (one unit outside the connector's
+   box), at a wider one, or not at all. 132 of MSL's 149 are one deliberate habit.
+4. **A connect with no `Line`**: a finding, or not. Other tools draw nothing for it; MSL has 4.
+5. **Where the moved code goes**: public types in ModelicaGraph, each listed in its
+   `PublicAPI.Unshipped.txt` and so a surface the projects that build ModelicaGraph from source can
+   use; or internal, with `InternalsVisibleTo` for the MCP server. Recommended: internal, since nothing
+   outside MLQT has asked for it, and making it public later is the easy direction.
+
+## Not in scope
+
+- **A desktop action that routes a line again.** The router stays in the MCP server (§5).
+- **Judging a base class's lines in a class that extends it.** They are the base's findings, reported
+  when the base is checked; only what the extending class can mend is its own (§2).
+- **The icon layer.** Only diagram lines are judged.

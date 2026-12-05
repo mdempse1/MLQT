@@ -260,6 +260,16 @@ overlap, wrote routes unrounded, and closed gaps in the tools' answers, which to
 the design note when it ships. Automatic placement of
 components is a separate design, after this one.
 
+### Alongside: a check for badly drawn connection lines (B535) — designed, not started
+
+The route-fault report built for B534 finds 197 faults in MSL 4.1.0's hand-drawn diagrams - lines
+through components, along other lines, off their connectors - and a library's authors hear of none of
+them, because only the MCP server's layout view runs it. **Design: `Design/diagram-line-check.md`**:
+move the half of the router that locates connectors, and the report, down into ModelicaGraph, and
+register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
+by default, with a component MLQT cannot see as "cannot tell". Five decisions are the user's, listed
+in it. Starts once B534 is merged.
+
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 
 Other internal tools are to look like MLQT, so its look is a Razor class library they reference from
@@ -389,7 +399,7 @@ deleted. **The ids are cited throughout the code, tests, scripts and workflows**
 their meaning: `git log --diff-filter=D -- Design/backlog.md` finds the commit that deleted it, and
 its parent has the full record, including each item's closing note.
 
-**An id is never reused.** A new item that needs one continues from **B535**. It goes under *Known
+**An id is never reused.** A new item that needs one continues from **B536**. It goes under *Known
 open issues* if it is a defect, and among the candidates if it is work. `MLQT.Cli.Tests/MarkdownTableTests.cs`
 reads the next id from the sentence above. It checks that every item id in this file's tables is
 unique and below that number. When you add an item, move the number up with it. A closed item's row

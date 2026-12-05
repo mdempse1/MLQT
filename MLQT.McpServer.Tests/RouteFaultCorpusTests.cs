@@ -37,6 +37,7 @@ public class RouteFaultCorpusTests
         var byKind = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var classesWithFaults = new HashSet<string>(StringComparer.Ordinal);
         var failures = new List<string>();
+        var times = new List<(string Id, double Ms, int Connects)>();
 
         foreach (var node in host.Libraries.CombinedGraph.ModelNodes
                      .Where(n => !n.IsExternalStub && n.Definition.ModelicaCode?.Contains("connect", StringComparison.Ordinal) == true)
@@ -53,7 +54,11 @@ public class RouteFaultCorpusTests
             connects += own;
             try
             {
-                foreach (var fault in RouteFaults.Find(host.Libraries, node.Id, code))
+                // Timed, because a check built on the report runs it for every class checked.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var found = RouteFaults.Find(host.Libraries, node.Id, code);
+                times.Add((node.Id, clock.Elapsed.TotalMilliseconds, own));
+                foreach (var fault in found)
                 {
                     classesWithFaults.Add(node.Id);
                     if (!byKind.TryGetValue(fault.Kind, out var list))
@@ -74,6 +79,10 @@ public class RouteFaultCorpusTests
         foreach (var (kind, list) in byKind.OrderByDescending(k => k.Value.Count))
             report.Add($"{kind}: {list.Count}");
         report.Add($"exceptions: {failures.Count}");
+        var sorted = times.Select(t => t.Ms).Order().ToList();
+        report.Add($"judged in {times.Sum(t => t.Ms) / 1000:0.0} s; median {(sorted.Count > 0 ? sorted[sorted.Count / 2] : 0):0.0} ms a class");
+        report.Add("slowest:");
+        report.AddRange(times.OrderByDescending(t => t.Ms).Take(5).Select(t => $"  {t.Id}: {t.Ms:0} ms for {t.Connects} connects"));
         foreach (var (kind, list) in byKind.OrderByDescending(k => k.Value.Count))
         {
             report.Add(string.Empty);
