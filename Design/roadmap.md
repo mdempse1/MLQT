@@ -267,9 +267,9 @@ through components, along other lines, off their connectors - and a library's au
 them, because only the MCP server's layout view runs it. **Design: `Design/diagram-line-check.md`**:
 move the half of the router that locates connectors, and the report, down into ModelicaGraph, and
 register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
-by default, with a component MLQT cannot see as "cannot tell". Four of its five decisions are taken
-(one rule per kind, `MLQT.Diagram.*`, no finding for a connect with no `Line`, the moved code public
-in ModelicaGraph); whether to report a line's end off its connector is open. Starts once B534 is
+by default, with a component MLQT cannot see as "cannot tell". Its five decisions are taken (one
+rule per kind, `MLQT.Diagram.*`, a line's end more than one unit off its connector reported, no
+finding for a connect with no `Line`, the moved code public in ModelicaGraph). Starts once B534 is
 merged.
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done

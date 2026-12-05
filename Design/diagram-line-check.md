@@ -82,7 +82,7 @@ category, `MLQT.Diagram` (decision 2), since they are about the drawing, not the
 |---------|---------|---------------------------|
 | `MLQT.Diagram.LineThroughComponent` | A segment crosses a component's box; names it | the connect; the component |
 | `MLQT.Diagram.LineAlongAnotherLine` | A segment lies along an unjoined connection's line, own or inherited | the connect; the other connect |
-| `MLQT.Diagram.LineEndOffConnector` | An end is not on its connector (decision 3) | the connect; the port |
+| `MLQT.Diagram.LineEndOffConnector` | An end is more than one unit outside its connector's box (decision 3) | the connect; the port |
 | `MLQT.Diagram.DiagonalLine` | A segment is neither horizontal nor vertical | the connect |
 
 **A connect with no `Line` is not a finding** (decision 4): Modelica allows it, and a connection
@@ -178,14 +178,15 @@ come from the catalogue:
 
 ## Decisions
 
-Taken by the user on 2026-12-05:
+All taken by the user on 2026-12-05:
 
 1. **One rule per kind**, so a library can turn off what it draws on purpose and keep the rest.
 2. **A new category, `MLQT.Diagram`.**
-3. **An end off its connector**: open. Whether to report it at the report's tolerance (an end more
-   than one unit outside the box its connector is drawn in), at a wider one, or not at all. 132 of
-   MSL's 149 are one deliberate habit, the transformers' lines stopping on `core`'s edge four units
-   from its plugs, which a wider tolerance would not separate from the rest.
+3. **An end off its connector is reported at the report's tolerance**: more than one unit outside the
+   box its connector is drawn in. All 149 of MSL's are reported, the 132 where the transformers'
+   lines stop on `core`'s edge four units from its plugs included: a wider tolerance would not
+   separate that habit from the slips, and a library that draws so turns this one rule off or
+   suppresses it in those classes.
 4. **A connect with no `Line` is not a finding**: Modelica allows it.
 5. **The moved code is public in ModelicaGraph**, tracked in its `PublicAPI.Unshipped.txt` (§1).
 
