@@ -100,6 +100,41 @@ public class DiagramImageTests
     }
 
     [Fact]
+    public void AFanOutWithNoLinesWritten_IsRoutedAlongOneTrunk_AndTheBranchIsDotted()
+    {
+        // One source feeding two sinks, above and below, with no Line annotations: the image routes
+        // them, the shorter first, the second along the first's trunk, and marks where they part.
+        // The dot is the image's alone - nothing is written into the class.
+        using var host = new TestHost();
+        var dir = host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["package.mo"] = Package.Replace("""
+                  model Bare "nothing placed"
+                """, """
+                  model FanOut "one source, two sinks"
+                    Source src annotation (Placement(transformation(extent={{-60,-10},{-40,10}})));
+                    Sink up annotation (Placement(transformation(extent={{40,20},{60,40}})));
+                    Sink down annotation (Placement(transformation(extent={{40,-60},{60,-40}})));
+                  equation
+                    connect(src.p, up.p);
+                    connect(src.p, down.p);
+                  end FanOut;
+
+                  model Bare "nothing placed"
+                """),
+            ["package.order"] = "Pin\nSource\nSink\nWired\nFanOut\nBare\n",
+        });
+        host.Libraries.AddLibraryFromDirectoryAsync(dir).GetAwaiter().GetResult();
+        var source = host.Libraries.GetModelById("Lib.FanOut")!.Definition.ModelicaCode;
+
+        var svg = Svg(host, "Lib.FanOut");
+
+        Assert.Equal(2, svg.Split("<polyline").Length - 1);
+        Assert.Contains("<circle", svg);
+        Assert.Equal(source, host.Libraries.GetModelById("Lib.FanOut")!.Definition.ModelicaCode);
+    }
+
+    [Fact]
     public void AComponentWhoseTypeIsNotLoadedIsDrawnRatherThanOmitted()
     {
         // "MLQT could not resolve this type" and "there is no component here" must not look the same

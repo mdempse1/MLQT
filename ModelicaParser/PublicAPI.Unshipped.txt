@@ -13,3 +13,5 @@ virtual ModelicaParser.StyleRules.SpellCheckVisitorBase.OnShortClassScopeReady(m
 override ModelicaParser.StyleRules.MixConnectionsAndEquations.VisitComponent_declaration(modelicaParser.Component_declarationContext! context) -> object?
 override ModelicaParser.StyleRules.MixConnectionsAndEquations.VisitIf_equation(modelicaParser.If_equationContext! context) -> object?
 static ModelicaParser.Helpers.WithinClause.NameOf(string! source) -> string?
+ModelicaParser.Icons.DiagramConnection.Net.get -> string?
+ModelicaParser.Icons.DiagramConnection.Net.init -> void

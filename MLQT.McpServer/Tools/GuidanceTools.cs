@@ -463,7 +463,9 @@ public sealed class GuidanceTools
             Check the lines with mlqt_get_class's layout view: its routeFaults lists each line that runs
             through a component (naming it), lies on another connection's line, ends off its connector,
             has a diagonal, or is missing - with coordinates. Fix those; an empty list means every line is
-            sound. Lines of one connector's fan-out may share a trunk and are not reported.
+            sound. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
+            shortest connection first and the others follow its trunk. The image marks with a dot each
+            point where a fan-out's lines part; the dot is the picture's only, nothing is written for it.
 
             Copy the library. The strongest thing you can do is open an existing model from the same library
             with mlqt_get_diagram_image and match its spacing, its sizes and the direction its signals run.

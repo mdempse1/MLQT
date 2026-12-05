@@ -59,6 +59,19 @@ public class GridSearchTests
     }
 
     [Fact]
+    public void AFanOutsSecondLine_RunsAlongTheFirstsTrunk_AndLeavesItWhereItMust()
+    {
+        // a feeds d, already drawn down x = -10, and now c, half way down: every bend x from -39 to 19
+        // is as short as any other, and only the trunk's near-free cost decides where c's line turns.
+        var blocks = new[] { Block("a", -60, 0), Block("c", 20, -30), Block("d", 20, -60) };
+        var first = new Wire("n", [new Pt(-39, 0), new Pt(-10, 0), new Pt(-10, -60), new Pt(19, -60)]);
+
+        var route = GridSearch.Route(Out("a", -60, 0), In("c", 20, -30), "n", blocks, [first], 2)!;
+
+        Assert.Equal([new Pt(-39, 0), new Pt(-10, 0), new Pt(-10, -30), new Pt(19, -30)], route);
+    }
+
+    [Fact]
     public void AnotherNetsLine_IsCrossed_WhereThereIsNoWayRound_ButNeverBentOn()
     {
         // A wall of another net's line from far below to far above: the route has to cross it.

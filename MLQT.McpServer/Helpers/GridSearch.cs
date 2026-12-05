@@ -47,6 +47,9 @@ internal static class GridSearch
     internal const double NearCost = 0.25;
     internal const double AboveCost = 0.5;
 
+    /// <summary>A step along a line of the line's own net: a shared trunk, a tenth of a step.</summary>
+    internal const double TrunkCost = 0.1;
+
     /// <summary>The most grid points a search runs over before the step is doubled.</summary>
     internal const int CellCap = 40_000;
 
@@ -72,6 +75,7 @@ internal static class GridSearch
         a = a with { Point = new Pt(Math.Round(a.Point.X, 6), Math.Round(a.Point.Y, 6)) };
         b = b with { Point = new Pt(Math.Round(b.Point.X, 6), Math.Round(b.Point.Y, 6)) };
         var others = wires.Where(w => w.Net != net && w.Points.Count >= 2).ToList();
+        var own = wires.Where(w => w.Net == net && w.Points.Count >= 2).ToList();
 
         // Bounds: the usual coordinate system, everything drawn, a margin to go round the outside.
         var (x1, y1, x2, y2) = (-100.0, -100.0, 100.0, 100.0);
@@ -81,7 +85,7 @@ internal static class GridSearch
             Take(o.Box[0], o.Box[1]);
             Take(o.Box[2], o.Box[3]);
         }
-        foreach (var p in others.SelectMany(w => w.Points).Append(a.Point).Append(b.Point))
+        foreach (var p in others.Concat(own).SelectMany(w => w.Points).Append(a.Point).Append(b.Point))
             Take(p.X, p.Y);
 
         var step = grid;
@@ -89,10 +93,11 @@ internal static class GridSearch
         while (Count(x1 - margin, x2 + margin, step) * Count(y1 - margin, y2 + margin, step) > CellCap)
             step *= 2;
         // The components' edges are lines of the grid too, so no step can jump a box thinner than it.
+        var drawn = others.Concat(own).SelectMany(w => w.Points).ToList();
         var xs = Axis(x1 - margin, x2 + margin, step,
-            [a.Point.X, b.Point.X, .. others.SelectMany(w => w.Points).Select(p => p.X), .. obstacles.SelectMany(o => new[] { o.Box[0], o.Box[2] })]);
+            [a.Point.X, b.Point.X, .. drawn.Select(p => p.X), .. obstacles.SelectMany(o => new[] { o.Box[0], o.Box[2] })]);
         var ys = Axis(y1 - margin, y2 + margin, step,
-            [a.Point.Y, b.Point.Y, .. others.SelectMany(w => w.Points).Select(p => p.Y), .. obstacles.SelectMany(o => new[] { o.Box[1], o.Box[3] })]);
+            [a.Point.Y, b.Point.Y, .. drawn.Select(p => p.Y), .. obstacles.SelectMany(o => new[] { o.Box[1], o.Box[3] })]);
         int nx = xs.Length, ny = ys.Length;
         int Node(int ix, int iy) => iy * nx + ix;
 
@@ -122,28 +127,18 @@ internal static class GridSearch
         {
             foreach (var p in w.Points)
                 corner[Node(Index(xs, p.X), Index(ys, p.Y))] = true;
-            for (var i = 0; i + 1 < w.Points.Count; i++)
-            {
-                var (p, q) = (w.Points[i], w.Points[i + 1]);
-                if (Math.Abs(p.Y - q.Y) < Epsilon)
-                {
-                    var (iy, lo, hi) = (Index(ys, p.Y), Index(xs, Math.Min(p.X, q.X)), Index(xs, Math.Max(p.X, q.X)));
-                    for (var ix = lo; ix < hi; ix++)
-                        alongX[Node(ix, iy)] = true;
-                    for (var ix = lo + 1; ix < hi; ix++)
-                        crossing[Node(ix, iy)] = true;
-                }
-                else if (Math.Abs(p.X - q.X) < Epsilon)
-                {
-                    var (ix, lo, hi) = (Index(xs, p.X), Index(ys, Math.Min(p.Y, q.Y)), Index(ys, Math.Max(p.Y, q.Y)));
-                    for (var iy = lo; iy < hi; iy++)
-                        alongY[Node(ix, iy)] = true;
-                    for (var iy = lo + 1; iy < hi; iy++)
-                        crossing[Node(ix, iy)] = true;
-                }
-            }
+            MarkAlong(w, alongX, alongY, crossing);
         }
         corner[goal] = crossing[goal] = false;
+
+        // The line's own net's lines: a step along one is a trunk shared, nearly free (§4), so the
+        // connections of a fan-out run together until they part.
+        var trunkX = new bool[nx * ny];
+        var trunkY = new bool[nx * ny];
+        foreach (var w in own)
+            MarkAlong(w, trunkX, trunkY, null);
+        // With a trunk to share, a step can cost less than one, and the estimate must not say more.
+        var estimateScale = own.Count > 0 ? TrunkCost : 1;
 
         // A feedback line - from an output facing right to an end on its left - keeps below the forward path.
         var feedbackTop = double.PositiveInfinity;
@@ -160,7 +155,7 @@ internal static class GridSearch
         var parent = new int[states];
         var queue = new PriorityQueue<int, (double F, long Order)>();
         long order = 0;
-        double Estimate(int n) => (Math.Abs(xs[n % nx] - b.Point.X) + Math.Abs(ys[n / nx] - b.Point.Y)) / grid;
+        double Estimate(int n) => estimateScale * (Math.Abs(xs[n % nx] - b.Point.X) + Math.Abs(ys[n / nx] - b.Point.Y)) / grid;
 
         foreach (var d in startHeading >= 0 ? [startHeading] : new[] { 0, 1, 2, 3 })
         {
@@ -202,10 +197,10 @@ internal static class GridSearch
                     continue;
 
                 var length = nd % 2 == 0 ? Math.Abs(xs[jx] - xs[ix]) : Math.Abs(ys[jy] - ys[iy]);
-                var c = cost[state] + length / grid;
+                var trunk = nd % 2 == 0 ? trunkX[low] : trunkY[low];
+                var c = cost[state] + (trunk ? TrunkCost : 1 + penalty[m]) * length / grid;
                 if (nd != d)
                     c += BendCost + (OnGrid(xs[ix], grid) && OnGrid(ys[iy], grid) ? 0 : OffGridBendCost);
-                c += penalty[m] * length / grid;
                 if (crossing[m])
                     c += CrossCost;
                 if (nd % 2 == 0 && ys[iy] > feedbackTop + Epsilon)
@@ -232,6 +227,31 @@ internal static class GridSearch
         path.Add(a.Point);
         path.Reverse();
         return path;
+
+        // Marks the steps along a line's segments, and the points strictly inside them.
+        void MarkAlong(Wire w, bool[] stepsX, bool[] stepsY, bool[]? inside)
+        {
+            for (var i = 0; i + 1 < w.Points.Count; i++)
+            {
+                var (p, q) = (w.Points[i], w.Points[i + 1]);
+                if (Math.Abs(p.Y - q.Y) < Epsilon)
+                {
+                    var (iy, lo, hi) = (Index(ys, p.Y), Index(xs, Math.Min(p.X, q.X)), Index(xs, Math.Max(p.X, q.X)));
+                    for (var ix = lo; ix < hi; ix++)
+                        stepsX[Node(ix, iy)] = true;
+                    for (var ix = lo + 1; inside is not null && ix < hi; ix++)
+                        inside[Node(ix, iy)] = true;
+                }
+                else if (Math.Abs(p.X - q.X) < Epsilon)
+                {
+                    var (ix, lo, hi) = (Index(xs, p.X), Index(ys, Math.Min(p.Y, q.Y)), Index(ys, Math.Max(p.Y, q.Y)));
+                    for (var iy = lo; iy < hi; iy++)
+                        stepsY[Node(ix, iy)] = true;
+                    for (var iy = lo + 1; inside is not null && iy < hi; iy++)
+                        inside[Node(ix, iy)] = true;
+                }
+            }
+        }
 
         // Marks what one component does to the points round it, and the steps through it.
         void Mark(Obstacle o)

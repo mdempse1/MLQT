@@ -1,8 +1,8 @@
 # Connection routing — design note
 
-**Status: increments 1 and 2 done (B534)** - the route-fault report (`RouteFaults`, in the layout
-view), and the grid router (`GridSearch`) behind `add_connection` and the image. Nets as trunks, branch
-dots, the two new operations, rip-up and nudging are not started. This is the design for routing the connection lines the MCP server
+**Status: increments 1 to 3 done (B534)** - the route-fault report (`RouteFaults`, in the layout
+view), the grid router (`GridSearch`) behind `add_connection` and the image, and nets: fan-outs share
+a trunk, and the image dots a branch. The two new operations, rip-up and nudging are not started. This is the design for routing the connection lines the MCP server
 writes so that they avoid components and each other, which agents report as their main complaint about
 the diagram tools: the routes the server draws are not a usable starting point, so they re-draw them
 by hand. Written 2026-12-05, from a reading of the router and a probe model built through the MCP
@@ -101,7 +101,7 @@ A\* over (grid point, direction), so a bend is a step with a cost:
 | Inside an obstacle | not allowed | A line through a component is the worst fault |
 | Along another net's segment | not allowed | It reads as a connection that is not there |
 | Crossing another net's segment | a few steps | Crossings are sometimes needed, never free |
-| Along its own net's segment | none | Fan-outs share a trunk (§4) |
+| Along its own net's segment | a tenth of a step | Fan-outs share a trunk (§4) |
 | Next to an obstacle | a little | Lines keep off component edges where there is room |
 | Above the forward path, for a line running right to left | a little | Feedback goes below, as the `diagrams` guidance asks |
 
@@ -116,11 +116,15 @@ today, and the answer says which connections did.
 Connects that share a connector are one net (a union-find over the port names; `g[1].p` joins `g`'s
 `p`, as the router already reads an array element). Within a net, segments may lie on each other:
 routing the net's connections shortest first, each later one reuses the trunk the earlier ones laid at
-no cost, which is how a person draws a fan-out. Each connect still has its own `Line`, as Modelica
+almost no cost (a tenth of a step, `GridSearch.TrunkCost`, so the search still prefers the shorter of
+two trunks), which is how a person draws a fan-out. Each connect still has its own `Line`, as Modelica
 requires, overlapping its net's others along the trunk.
 
-The image draws a dot where three or more of a net's segments meet, so a branch is visible (decision
-4). Today it draws none. The dot is the image's alone: nothing is written into the file for it.
+The image draws a dot where a net's lines leave a point in three or more ways, so a branch is visible
+(decision 4): a line turning off a trunk, or three lines leaving one corner. Lines of one net laid
+along each other are one way, so a trunk is no branch until something leaves it. The dot is the
+image's alone: nothing is written into the file for it (`DiagramSvgRenderer.BranchPoints`, which judges
+only connections given a `DiagramConnection.Net`).
 
 ### 5. Order, and routing again where lines collide
 
@@ -145,7 +149,7 @@ apart. Centring a lone segment in a wide channel and spreading a crowded one
 | New operation `route_connections{portA?, portB?, name?}` | Routes again one connection, or every connection ending on one component, as named. Given nothing, it routes again only the class's lines that break a rule (decision 2): a line through a component or on another net's line, or one with no points. A line that breaks none is left as written, whoever drew it. Nested connects and Lines written with an expression stay as they are, as today. The answer lists every line it changed |
 | New operation `set_connection_points{portA, portB, points}` | Writes a line's points so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). Says if the ends are not on the connectors, or if a segment is diagonal |
 | The layout view | **Done (increment 1).** `routeFaults`: a line through a component (naming it), a line on another net's line (naming it), an end off its connector, a diagonal segment, and a connect between placed components with no Line. Built from the diagram the image draws, so the agent can measure a diagram rather than eyeball it |
-| `mlqt_get_diagram_image` | A connect with no Line is drawn with the new router over the whole diagram, so the picture is what `route_connections` would write. Branch dots (§4) |
+| `mlqt_get_diagram_image` | **Done (increments 2 and 3).** A connect with no Line is drawn with the new router over the whole diagram, shortest first, so the picture is what `route_connections` would write. Branch dots (§4) |
 
 `points` is a new field on the operation schema, so `ToolNamingTests` and the surface tests move with it,
 and the `diagrams` and `editing` guidance topics say when to use each operation. The connect-time
@@ -228,7 +232,15 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
      the nearest edge of an icon can point into what sits beside it), a lead leaving a box the connector
      is inside along either axis; then clear of components only, since a line along another is a lesser
      fault than one through a component. Only then today's route.
-3. **Nets**: trunks for fan-outs and the image's branch dots (§4). Size S to M.
+3. **Nets**: trunks for fan-outs and the image's branch dots (§4). **Done**: a wire of the line's own
+   net is no obstacle and costs `TrunkCost` a step to run along; `DiagramImage` routes a class's
+   unannotated connects shortest first; `DiagramSvgRenderer.BranchPoints` places the dots
+   (`DiagramBranchPointTests`, `GridSearchTests`, `DiagramImageTests`). On MSL the corpus is unchanged
+   but better: 0 fall back, 13 faults (12 through a component, 1 on another line) where there were 15,
+   46.9 s.
+
+   `add_connection` routes one connect, so it shares a trunk with lines already written but cannot
+   choose the order; the order is `route_connections`' (increment 4).
 4. **`route_connections` and `set_connection_points`**, with the guidance. Size S.
 5. **Routing again where lines collide** (§5). Size S.
 6. If the images still look crowded: centring and nudging (§6). Size S to M.

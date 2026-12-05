@@ -184,6 +184,10 @@ internal static class DiagramGeometry
             return (End(portA, a), End(portB, b), Nets().Of(portA), Obstacles(), wires, Grid());
         }
 
+        /// <summary>The net <paramref name="port"/> is on: connections joined through a shared connector,
+        /// the bases' connects counted, are one.</summary>
+        internal string NetOf(string port) => Nets().Of(port);
+
         /// <summary>The connections <see cref="Route"/> found no way through for, and routed ignoring what is in the way.</summary>
         internal List<(string PortA, string PortB)> FellBack { get; } = [];
 

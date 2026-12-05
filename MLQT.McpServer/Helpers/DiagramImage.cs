@@ -492,35 +492,50 @@ internal static class DiagramImage
         ILibraryDataService libraries, string classId, DiagramGeometry.Router router, string source,
         CoordinateMap map)
     {
-        var connections = new List<DiagramConnection>();
-
         var composition = ModelicaParserHelper.Parse(source)?.class_definition()?.FirstOrDefault()
             ?.class_specifier()?.long_class_specifier()?.composition();
+        var clauses = ConnectClauses.WithEquations(composition).ToList();
+        var drawn = new DiagramConnection?[clauses.Count];
 
         // Nested connects too: one inside a for, if or when carries its Line annotation like any other,
         // and a tool draws it. Unannotated, one in a loop names `a[i]`, which the router finds no
-        // component for, so it is not drawn rather than drawn at a guessed element.
-        foreach (var (equation, clause) in ConnectClauses.WithEquations(composition))
+        // component for, so it is not drawn rather than drawn at a guessed element. Each carries its
+        // net, so the picture marks where a net branches (B534).
+        var unannotated = new List<int>();
+        for (var i = 0; i < clauses.Count; i++)
         {
-            var annotated = FromAnnotation(source, equation);
-            if (annotated is not null)
+            var (equation, clause) = clauses[i];
+            if (FromAnnotation(source, equation) is not { } annotated)
             {
-                connections.Add(map.IsIdentity
-                    ? annotated
-                    : annotated with { Points = [.. annotated.Points.Select(p => map.Point(p))] });
+                unannotated.Add(i);
                 continue;
             }
-
-            var route = router.Route(clause.PortA, clause.PortB);
-            if (route is { Count: >= 2 })
-                connections.Add(new DiagramConnection(
-                    [.. route.Select(p => new[] { p.X, p.Y })],
-                    ConnectorColor.Resolve(libraries, classId, clause.PortA) is { } literal
-                        ? ParseColor(literal)
-                        : null));
+            drawn[i] = (map.IsIdentity
+                ? annotated
+                : annotated with { Points = [.. annotated.Points.Select(p => map.Point(p))] }) with { Net = router.NetOf(clause.PortA) };
         }
 
-        return connections;
+        // The rest routed shortest first, as a person lays out a fan-out: the near connection's line
+        // is the trunk the far ones share (Design/connection-routing.md §4). Ties keep the text's order.
+        foreach (var i in unannotated.OrderBy(i => Span(router, clauses[i].Clause)).ThenBy(i => i))
+        {
+            var clause = clauses[i].Clause;
+            if (router.Route(clause.PortA, clause.PortB) is not { Count: >= 2 } route)
+                continue;
+            drawn[i] = new DiagramConnection(
+                [.. route.Select(p => new[] { p.X, p.Y })],
+                ConnectorColor.Resolve(libraries, classId, clause.PortA) is { } literal
+                    ? ParseColor(literal)
+                    : null) { Net = router.NetOf(clause.PortA) };
+        }
+
+        return [.. drawn.OfType<DiagramConnection>()];
+
+        // How far apart a connection's ends are, along the axes; one with an end not placed, last.
+        static double Span(DiagramGeometry.Router router, ConnectClause clause)
+            => router.Port(clause.PortA) is { } a && router.Port(clause.PortB) is { } b
+                ? Math.Abs(a.Point.X - b.Point.X) + Math.Abs(a.Point.Y - b.Point.Y)
+                : double.MaxValue;
     }
 
     /// <summary>The <c>Line(points=…, color=…)</c> the connect already carries, or null - also when
