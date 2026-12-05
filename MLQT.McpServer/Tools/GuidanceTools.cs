@@ -362,7 +362,8 @@ public sealed class GuidanceTools
               set_component_modifier{name, modifier}; add_extends{baseType}; add_import{import};
               add_equation{equation}; add_statement{statement} (algorithm section);
               add_connection{portA, portB} resolves both ports' connector types and REFUSES incompatible ones
-              (RealOutput->RealInput is fine; a signal port to a physical Pin is not); remove_connection
+              (RealOutput->RealInput is fine; a signal port to a physical Pin is not), and ports of
+              different dimensions (a scalar to a vector: subscript it, u[1], or loop); remove_connection
               {portA, portB}, by the ports as listed, nested ones too; set_component_placement{name, x1, y1,
               x2, y2, rotation?}; set_class_description{description}; set_component_description{name,
               description}; set_class_documentation{info?, revisions?} (the HTML help); suppress_rule{ruleId,

@@ -196,6 +196,9 @@ public sealed class ComponentReferences
     // Internal, with the four below, for UndeclaredNameAnalyzer: a reference Resolve cannot place is
     // walked again, the same way, to say which segment failed and whether it could be known.
     internal IReadOnlyDictionary<string, ResolvedElement> OwnMembers => _own.Value.Members;
+
+    /// <summary>The id of the class whose references these are.</summary>
+    internal string ClassId => _class.Id;
     internal IReadOnlyList<string> OwnImports => _own.Value.Imports;
 
     // The class a reference's leading segments name, found as a type name is - and how.

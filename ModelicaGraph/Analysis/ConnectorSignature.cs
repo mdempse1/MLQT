@@ -50,19 +50,25 @@ public sealed class ConnectorSignature(DirectedGraph graph)
     /// class, or a class on the way to it, is replaceable. The one answer to "which connector is this
     /// port?" for <c>MLQT.Connection.Incompatible</c> and the MCP server's <c>add_connection</c>.
     /// </summary>
-    public static ModelNode? ConnectorOf(DirectedGraph graph, ResolvedReference? port)
-    {
-        if (port is not { Type: { } type })
-            return null;
+    public static ModelNode? ConnectorOf(DirectedGraph graph, ResolvedReference? port) =>
+        port is { Type: { } type } && !IsDecidedByRedeclaration(graph, port) ? type : null;
 
+    /// <summary>
+    /// Whether a redeclaration may decide what <paramref name="port"/> is: the port or a component on
+    /// the way is declared <c>replaceable</c>, its class is replaceable, or a class owning a member on
+    /// the way, or declared for a component on the way, is. What <see cref="ConnectorOf"/> leaves alone,
+    /// and what <see cref="ConnectorDimensions"/> leaves alone with it.
+    /// </summary>
+    internal static bool IsDecidedByRedeclaration(DirectedGraph graph, ResolvedReference port)
+    {
         if (port.Path.Any(step => step.Element.Prefixes.Contains("replaceable")))
-            return null;
+            return true;
 
         // Each step after the first is a member of the class the step before it is - a replaceable
         // class there is one a redeclaration may swap.
-        if (IsReplaceable(type)
+        if (port.Type is { } type && IsReplaceable(type)
             || port.Path.Skip(1).Any(step => graph.GetNode<ModelNode>(step.OwnerId) is { } owner && IsReplaceable(owner)))
-            return null;
+            return true;
 
         // The owner is the class that declares the member, which for an inherited port is a base: in
         // `replaceable model M = TwoPin; M m;`, m.p's owner is TwoPin and M never appeared above. So
@@ -72,10 +78,10 @@ public sealed class ConnectorSignature(DirectedGraph graph)
             var step = port.Path[i];
             if (TypeResolver.Resolve(graph, step.OwnerId, step.Element.Type, step.OwnerImports) is { } declared
                 && IsReplaceable(declared))
-                return null;
+                return true;
         }
 
-        return type;
+        return false;
     }
 
     private static bool IsReplaceable(ModelNode node) =>
