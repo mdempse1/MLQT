@@ -59,6 +59,15 @@ public class ConnectionIntegrityAnalyzerTests
             replaceable connector PortType = Pin;
             PortType p;
           end Box;
+          type Vector3 = Real[3];
+          connector Vector3Input = input Vector3;
+          connector Vector3Output = output Real[3];
+          type Pair = Vector3[2];
+          connector PairInput = input Pair;
+          model MIMO
+            parameter Integer nin = 1;
+            RealInput u[nin];
+          end MIMO;
         end Lib;
         """;
 
@@ -199,6 +208,191 @@ public class ConnectionIntegrityAnalyzerTests
         Assert.Empty(Check(Model("  Lib.TwoPin r;", "  connect(r.p, nowhere.p);")));
         Assert.Empty(Check(Model("  Lib.TwoPin r;\n  Lib.VendorPort v;", "  connect(r.p, v);")));
         Assert.Empty(Check(Model("  Lib.Choosable c;\n  Lib.Heater h;", "  connect(c.p, h.port);")));
+    }
+
+    [Fact]
+    public void AScalarJoinedToAVector_IsIncompatible()
+    {
+        var finding = Assert.Single(Check(Model(
+            "  Lib.Source s;\n  Lib.RealInput v[3];",
+            "  connect(s.y, v);")));
+
+        Assert.Equal(RuleIds.IncompatibleConnection, finding.RuleId);
+        Assert.Equal("s.y, v", finding.ElementPath);
+        Assert.Equal(
+            "connect(s.y, v) joins ports of different dimensions, which cannot be connected: " +
+            "s.y is a scalar and v is an array [3]",
+            finding.Message);
+    }
+
+    [Theory]
+    [InlineData("connect(s.y, v[2])")]             // an element of the vector
+    [InlineData("connect(v[1], s.y)")]
+    [InlineData("connect(v[end], s.y)")]
+    [InlineData("connect(v[k], s.y)")]             // a scalar Integer parameter indexes
+    [InlineData("connect(v[k + 1], s.y)")]
+    [InlineData("connect(v, w)")]                  // a vector of three to another
+    [InlineData("connect(v[1:2], w[2:3])")]        // a range of two to another
+    [InlineData("connect(v[{1, 3}], w[2:3])")]     // an array of indices keeps its dimension
+    [InlineData("connect(v[:], w)")]
+    public void PortsOfTheSameDimensions_AreCompatible(string connect)
+    {
+        Assert.Empty(Check(Model(
+            "  parameter Integer k = 1;\n  Lib.Source s;\n  Lib.RealInput v[3];\n  Lib.RealOutput w[3];",
+            "  " + connect + ";")));
+    }
+
+    [Theory]
+    [InlineData("connect(v, w[1:2])", "v is an array [3] and w[1:2] is an array [2]")]
+    [InlineData("connect(v[1:3], w[2:3])", "v[1:3] is an array [3] and w[2:3] is an array [2]")]
+    [InlineData("connect(v, s.y)", "v is an array [3] and s.y is a scalar")]
+    public void PortsOfDifferentDimensions_AreIncompatible(string connect, string why)
+    {
+        var finding = Assert.Single(Check(Model(
+            "  Lib.Source s;\n  Lib.RealInput v[3];\n  Lib.RealOutput w[3];",
+            "  " + connect + ";")));
+
+        Assert.EndsWith(why, finding.Message);
+    }
+
+    [Fact]
+    public void ATypeAliasGivesItsDimensions()
+    {
+        // `connector Vector3Input = input Vector3` and `type Vector3 = Real[3]`: the dimension is two
+        // classes away from the declaration, which reads `Lib.Vector3Input w;` with none written.
+        var finding = Assert.Single(Check(Model(
+            "  Lib.Source s;\n  Lib.Vector3Input w;",
+            "  connect(s.y, w);")));
+        Assert.EndsWith("s.y is a scalar and w is an array [3]", finding.Message);
+
+        Assert.Empty(Check(Model("  Lib.Source s;\n  Lib.Vector3Input w;", "  connect(s.y, w[2]);")));
+        Assert.Empty(Check(Model("  Lib.Vector3Output a;\n  Lib.Vector3Input b;", "  connect(a, b);")));
+        Assert.Empty(Check(Model("  Lib.RealOutput a[3];\n  Lib.Vector3Input b;", "  connect(a, b);")));
+    }
+
+    [Fact]
+    public void AnAliasOfAnArrayType_AddsItsOwnDimensionsFirst()
+    {
+        // `type Pair = Vector3[2]` is Real[2, 3], and a component of it declared [4] is [4, 2, 3].
+        var finding = Assert.Single(Check(Model(
+            "  Lib.PairInput p[4];\n  Lib.RealOutput y[4, 3, 2];",
+            "  connect(p, y);")));
+        Assert.EndsWith("p is an array [4, 2, 3] and y is an array [4, 3, 2]", finding.Message);
+
+        Assert.Empty(Check(Model("  Lib.PairInput p[4];\n  Lib.RealOutput y[4, 2, 3];", "  connect(p, y);")));
+        Assert.Empty(Check(Model("  Lib.PairInput p[4];\n  Lib.RealOutput y[3];", "  connect(p[1, 2], y);")));
+    }
+
+    [Fact]
+    public void ASizeSetByAParameter_IsTheValueTheInstanceGivesIt()
+    {
+        const string components = "  Lib.MIMO m(nin = 3);\n  Lib.MIMO one;\n  Lib.RealOutput y[3];\n  Lib.RealOutput z[2];";
+
+        Assert.Empty(Check(Model(components, "  connect(m.u, y);")));
+        Assert.EndsWith("m.u is an array [3] and z is an array [2]",
+            Assert.Single(Check(Model(components, "  connect(m.u, z);"))).Message);
+        // Unmodified, it is the default the class declares.
+        Assert.EndsWith("one.u is an array [1] and z is an array [2]",
+            Assert.Single(Check(Model(components, "  connect(one.u, z);"))).Message);
+    }
+
+    [Fact]
+    public void ASizeThatDoesNotEvaluate_IsNotJudged_ButTheNumberOfDimensionsStillIs()
+    {
+        const string components = "  parameter Integer n;\n  Lib.RealInput a[n];\n  Lib.RealOutput b[2];\n  Lib.Source s;";
+
+        Assert.Empty(Check(Model(components, "  connect(a, b);")));
+        Assert.EndsWith("a is an array [n] and s.y is a scalar",
+            Assert.Single(Check(Model(components, "  connect(a, s.y);"))).Message);
+    }
+
+    [Theory]
+    [InlineData("parameter Integer n = 2;", false)]          // whoever uses Test may set n
+    [InlineData("final parameter Integer n = 2;", true)]
+    [InlineData("constant Integer n = 2;", true)]
+    public void AParameterOfTheCheckedClass_DecidesASize_OnlyWhenNothingOutsideCanChangeIt(string declaration, bool reported)
+    {
+        // Buildings declares `ports[nPorts]` with nPorts = 0 for a tool's connector sizing and wires the
+        // ports two at a time inside: every instance sets nPorts, and the class is valid.
+        var findings = Check(Model($"  {declaration}\n  Lib.RealInput a[n];\n  Lib.RealOutput b[3];", "  connect(a, b);"));
+
+        if (reported)
+            Assert.EndsWith("a is an array [2] and b is an array [3]", Assert.Single(findings).Message);
+        else
+            Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void APortOnAConditionalComponent_IsNotJudged()
+    {
+        // Where the component is switched off the connect is dropped, whatever its dimensions.
+        Assert.Empty(Check(Model(
+            "  parameter Boolean use = false;\n  Lib.RealInput a[3] if use;\n  Lib.RealOutput b;",
+            "  connect(a, b);")));
+        Assert.Empty(Check(Model(
+            "  parameter Boolean use = false;\n  Lib.TwoPin r[3] if use;\n  Lib.TwoPin q;",
+            "  connect(r.p, q.n);")));
+    }
+
+    [Fact]
+    public void ALoopsIteratorIndexes()
+    {
+        const string components = "  Lib.RealInput a[3];\n  Lib.RealOutput b[3];";
+
+        Assert.Empty(Check(Model(components, "  for i in 1:3 loop\n    connect(a[i], b[i]);\n  end for;")));
+        Assert.EndsWith("a[i] is a scalar and b is an array [3]",
+            Assert.Single(Check(Model(components, "  for i in 1:3 loop\n    connect(a[i], b);\n  end for;"))).Message);
+    }
+
+    [Fact]
+    public void AnArrayOfComponents_GivesItsConnectorsItsDimensions()
+    {
+        const string components = "  Lib.TwoPin r[3];\n  Lib.TwoPin q;";
+
+        Assert.EndsWith("r.p is an array [3] and q.n is a scalar",
+            Assert.Single(Check(Model(components, "  connect(r.p, q.n);"))).Message);
+        Assert.Empty(Check(Model(components, "  connect(r[1].p, q.n);")));
+    }
+
+    [Fact]
+    public void IndexingAScalar_IsIncompatible()
+    {
+        var finding = Assert.Single(Check(Model("  Lib.Source s;\n  Lib.RealInput v;", "  connect(s.y[1], v);")));
+        Assert.EndsWith("s.y[1] gives y 1 subscript(s), but it has none: it is a scalar", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("connect(a[k], b)")]                // k is not declared
+    [InlineData("connect(a[size(a, 1)], b)")]       // a function call is not judged
+    [InlineData("connect(a[ks], b)")]               // an index that is itself an array
+    [InlineData("connect(u, b)")]                   // a type that does not resolve
+    public void WhatTheDimensionsCheckCannotPlace_IsNotJudged(string connect)
+    {
+        Assert.Empty(Check(Model(
+            "  parameter Integer ks[2] = {1, 2};\n  Lib.RealInput a[3];\n  Lib.RealOutput b;\n  Missing.Vector u;",
+            "  " + connect + ";")));
+    }
+
+    [Fact]
+    public void APortARedeclarationDecides_HasItsDimensionsLeftAlone()
+    {
+        Assert.Empty(Check(Model("  replaceable Lib.RealInput v[3];\n  Lib.Source s;", "  connect(s.y, v);")));
+    }
+
+    [Fact]
+    public void DimensionMismatch_IsWhatTheRuleSays()
+    {
+        var graph = new DirectedGraph();
+        var root = Path.Combine(Path.GetTempPath(), "ConnLib");
+        GraphBuilder.LoadModelicaFile(graph, Path.Combine(root, "Lib", "package.mo"), Connectors);
+        GraphBuilder.LoadModelicaFile(graph, Path.Combine(root, "Test.mo"),
+            Model("  Lib.Source s;\n  Lib.Vector3Input w;", "  connect(s.y, w[1]);"));
+        var model = graph.GetNode<DataTypes.ModelNode>("Test")!;
+
+        Assert.Equal(
+            "connect(s.y, w) joins ports of different dimensions, which cannot be connected: s.y is a scalar and w is an array [3]",
+            ConnectionIntegrityAnalyzer.DimensionMismatch(graph, model, "s.y", "w"));
+        Assert.Null(ConnectionIntegrityAnalyzer.DimensionMismatch(graph, model, "s.y", "w[1]"));
     }
 
     [Fact]

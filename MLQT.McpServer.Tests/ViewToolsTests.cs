@@ -113,6 +113,213 @@ public class ViewToolsTests
         Assert.Null(plain.TypeModification);
     }
 
+    // Arrays in every part of an interface: a vector port inherited from a base, a parameter sized by
+    // another, a matrix written on the type and the name at once, and a function's array arguments.
+    private const string ArrayPackage = """
+        within;
+        package A "a"
+          connector RealInput = input Real "a signal in";
+          partial block MIMO "many in"
+            parameter Integer nin = 1 "how many inputs";
+            RealInput u[nin] "the inputs";
+          end MIMO;
+          block Mixer "mixes"
+            extends MIMO(nin = 3);
+            parameter Real gains[nin] = ones(nin) "a gain each";
+            parameter Real k = 1 "a scalar";
+            output Real y "the sum";
+            Real[2] table[3] "a matrix";
+          equation
+            y = gains * u;
+          end Mixer;
+          function scale "scales"
+            input Real x[:] "the vector";
+            input Real factor "a scalar";
+            output Real result[size(x, 1)] "the scaled vector";
+          algorithm
+            result := factor * x;
+          end scale;
+        end A;
+        """;
+
+    // Everything a class takes from its bases that a user of it configures: replaceable classes,
+    // redeclared ones, redeclared components, and the chain of bases itself.
+    private const string TemplatePackage = """
+        within;
+        package T "t"
+          package Media "media"
+            package Partial "any medium"
+            end Partial;
+            package Water "water"
+              extends Partial;
+            end Water;
+          end Media;
+          package Laws "friction laws"
+            model Partial "any law"
+            end Partial;
+            model Linear "linear"
+              extends Partial;
+            end Linear;
+          end Laws;
+          connector Port "a port"
+            Real p;
+            flow Real m_flow;
+          end Port;
+          partial model TwoPort "two ports and a medium"
+            replaceable package Medium = Media.Partial "the medium";
+            Port a;
+            Port b;
+          end TwoPort;
+          model Pipe "a pipe"
+            extends TwoPort;
+            replaceable model Friction = Laws.Linear "the friction law";
+            parameter Real L = 1 "length";
+          end Pipe;
+          model WaterPipe "a pipe of water"
+            extends Pipe(redeclare package Medium = Media.Water);
+          end WaterPipe;
+          model OwnWater "a pipe that fixes its medium itself"
+            extends Pipe;
+            redeclare package Medium = Media.Water "water, fixed";
+          end OwnWater;
+          model Engine "any engine"
+          end Engine;
+          model Diesel "a diesel"
+            extends Engine;
+          end Diesel;
+          partial model Template "a vehicle template"
+            replaceable Engine engine "the engine";
+          end Template;
+          model Car "a car"
+            extends Template(redeclare Diesel engine);
+          end Car;
+          model Lost "on a base that is not loaded"
+            extends Pipe;
+            extends Missing.Base;
+          end Lost;
+        end T;
+        """;
+
+    [Fact]
+    public void Interface_ListsTheReplaceableClasses_InheritedOnesIncluded()
+    {
+        // A pipe's parameters are typed Medium.AbsolutePressure and its flow model FlowModel: without the
+        // replaceable classes themselves the interface named types it never explained, and the one
+        // thing a user of the class configures by redeclaration was missing from it.
+        using var host = new TestHost();
+        var view = ToolAssert.Ok<ClassInterfaceView>(LoadContent(host, TemplatePackage).GetClassInterface("T.Pipe"));
+
+        var medium = view.ReplaceableClasses!.Single(c => c.Name == "Medium");
+        Assert.Equal(
+            new ReplaceableClassView("Medium", "package", "Media.Partial", null, "the medium", "T.TwoPort"),
+            medium);
+        var friction = view.ReplaceableClasses!.Single(c => c.Name == "Friction");
+        Assert.Equal(("model", "Laws.Linear", null as string), (friction.ClassType, friction.Type, friction.InheritedFrom));
+
+        // Only the classes a user configures: Pipe's package has others, which are not its interface.
+        Assert.Equal(2, view.ReplaceableClasses!.Count);
+    }
+
+    [Fact]
+    public void Interface_SaysWhatARedeclarationOnTheWayMadeAReplaceableClass()
+    {
+        using var host = new TestHost();
+        var tools = LoadContent(host, TemplatePackage);
+
+        // In an extends clause: the inherited Medium is still listed, and says what it now is.
+        var byClause = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.WaterPipe"))
+            .ReplaceableClasses!.Single(c => c.Name == "Medium");
+        Assert.Equal("T.TwoPort", byClause.InheritedFrom);
+        Assert.Equal("T.Media.Water", byClause.RedeclaredTo);
+
+        // In the class's own body: the redeclaration is the member, and it cannot be replaced again.
+        var own = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.OwnWater"))
+            .ReplaceableClasses!.Single(c => c.Name == "Medium");
+        Assert.Null(own.InheritedFrom);
+        Assert.Equal("Media.Water", own.Type);
+        Assert.False(own.Replaceable);
+        Assert.Null(own.RedeclaredTo);
+
+        // Nothing redeclares Pipe's.
+        Assert.Null(ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.Pipe"))
+            .ReplaceableClasses!.Single(c => c.Name == "Medium").RedeclaredTo);
+    }
+
+    [Fact]
+    public void Interface_SaysWhatARedeclarationOnTheWayMadeAnInheritedComponent()
+    {
+        using var host = new TestHost();
+        var tools = LoadContent(host, TemplatePackage);
+
+        var engine = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.Car"))
+            .PublicComponents.Single(m => m.Name == "engine");
+        Assert.Equal("Engine", engine.Type);              // as the template declared it
+        Assert.Equal("T.Diesel", engine.RedeclaredTo);     // what it is in a Car
+        Assert.Equal("T.Template", engine.InheritedFrom);
+
+        Assert.Null(ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.Template"))
+            .PublicComponents.Single(m => m.Name == "engine").RedeclaredTo);
+    }
+
+    [Fact]
+    public void Interface_ListsEveryBase_NotOnlyTheClausesItWrites()
+    {
+        using var host = new TestHost();
+        var tools = LoadContent(host, TemplatePackage);
+
+        var waterPipe = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.WaterPipe"));
+        Assert.Equal(["Pipe"], waterPipe.Extends);                 // as written
+        Assert.Equal(["T.Pipe", "T.TwoPort"], waterPipe.Bases);     // all of them, nearest first
+        Assert.Null(waterPipe.UnloadedBases);
+
+        // A base that does not resolve is named, so the chain does not read as complete.
+        var lost = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.Lost"));
+        Assert.Equal(["T.Pipe", "T.TwoPort"], lost.Bases);
+        Assert.Equal(["Missing.Base, extended by T.Lost"], lost.UnloadedBases);
+
+        // A class with none has none.
+        Assert.Null(ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("T.TwoPort")).Bases);
+    }
+
+    [Fact]
+    public void Interface_IncludeInheritedFalse_LeavesOutInheritedReplaceableClasses_ButStillNamesTheBases()
+    {
+        using var host = new TestHost();
+        var view = ToolAssert.Ok<ClassInterfaceView>(
+            LoadContent(host, TemplatePackage).GetClassInterface("T.Pipe", includeInherited: false));
+
+        Assert.Equal(["Friction"], view.ReplaceableClasses!.Select(c => c.Name));
+        Assert.Empty(view.Connectors);
+        Assert.Equal(["T.TwoPort"], view.Bases);
+    }
+
+    [Fact]
+    public void Interface_ReportsDimensions()
+    {
+        // An agent told only "u: RealInput" connects it as a scalar, and one told "gains: Real" sets it
+        // to a number. The elements view has said `[nin]` since the dimensions were first read; the
+        // interface view, which is the one an agent reads to USE a class, dropped them.
+        using var host = new TestHost();
+        var tools = LoadContent(host, ArrayPackage);
+        var view = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("A.Mixer"));
+
+        var u = view.Connectors.Single(c => c.Name == "u");
+        Assert.Equal("[nin]", u.ArraySubscripts);      // as written, in the base that declared it
+        Assert.Equal("A.MIMO", u.InheritedFrom);
+        Assert.Null(view.Connectors.Single(c => c.Name == "y").ArraySubscripts);
+
+        Assert.Equal("[nin]", view.Parameters.Single(p => p.Name == "gains").ArraySubscripts);
+        Assert.Null(view.Parameters.Single(p => p.Name == "k").ArraySubscripts);
+        Assert.Null(view.Parameters.Single(p => p.Name == "nin").ArraySubscripts);
+
+        Assert.Equal("[3, 2]", view.PublicComponents.Single(m => m.Name == "table").ArraySubscripts);
+
+        var signature = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("A.scale")).FunctionSignature!;
+        Assert.Equal("[:]", signature.Inputs.Single(i => i.Name == "x").ArraySubscripts);
+        Assert.Null(signature.Inputs.Single(i => i.Name == "factor").ArraySubscripts);
+        Assert.Equal("[size(x, 1)]", Assert.Single(signature.Outputs).ArraySubscripts);
+    }
+
     // What a static unit check reads off an instance: its dimensions, what it redeclares, and the
     // base and unit a nested type alias names.
     private const string RedeclaringPackage = """

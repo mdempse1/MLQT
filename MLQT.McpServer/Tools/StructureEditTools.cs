@@ -342,6 +342,15 @@ public sealed class StructureEditTools
                     "otherwise be the same shape).");
         }
 
+        // Dimensions, as MLQT.Connection.Incompatible judges them: a scalar port joins a scalar, a
+        // vector of three a vector of three. Type aliases (`type Vector3 = Real[3]`) are followed, and
+        // a size is compared only where both sides evaluate.
+        if (ModelicaGraph.Analysis.ConnectionIntegrityAnalyzer.DimensionMismatch(_libraries.CombinedGraph, ctx.Node, a, b) is { } mismatch)
+            return new ToolError(
+                $"Incompatible dimensions: {mismatch}. connect() joins ports of the same dimensions: subscript " +
+                "the array to pick an element (u[1]) or a range of the right size (u[1:3]), or connect element by " +
+                "element in a for loop (mlqt_edit_class's add_equation, 'for i in 1:n loop connect(a[i], b[i]); end for').");
+
         var line = WithComment($"connect({a}, {b});", comment, ctx!.Layout.Indent);
         var newClassCode = InsertIntoSection(ctx.ClassCode, ctx.Layout.EquationAppendOffset, "equation", line, ctx.Layout.Indent, ctx.Layout.BodyEndOffset);
         // If both connected components are already positioned, draw this connection on the diagram

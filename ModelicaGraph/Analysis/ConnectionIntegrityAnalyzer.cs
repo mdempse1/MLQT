@@ -162,14 +162,21 @@ public sealed class ConnectionIntegrityAnalyzer : IGraphAnalyzer
         ComponentReferences references)
     {
         var reported = new HashSet<string>(StringComparer.Ordinal);
+        var dimensions = new ConnectorDimensions(graph, signatures.Ancestors);
 
         foreach (var connect in connects)
         {
-            if (ConnectorSignature.ConnectorOf(graph, references.Resolve(connect.PortA)) is not { } a
-                || ConnectorSignature.ConnectorOf(graph, references.Resolve(connect.PortB)) is not { } b
-                || signatures.Of(a) is not { } signatureA
-                || signatures.Of(b) is not { } signatureB
-                || string.Equals(signatureA, signatureB, StringComparison.Ordinal))
+            string message;
+            if (ConnectorSignature.ConnectorOf(graph, references.Resolve(connect.PortA)) is { } a
+                && ConnectorSignature.ConnectorOf(graph, references.Resolve(connect.PortB)) is { } b
+                && signatures.Of(a) is { } signatureA
+                && signatures.Of(b) is { } signatureB
+                && !string.Equals(signatureA, signatureB, StringComparison.Ordinal))
+                message = $"connect({connect.PortA}, {connect.PortB}) joins {a.Id} to {b.Id}, which cannot be connected: " +
+                          $"{What(signatureA)} against {What(signatureB)}";
+            else if (dimensions.Mismatch(references, connect.PortA, connect.PortB, connect.Within) is { } why)
+                message = DimensionsMessage(connect.PortA, connect.PortB, why);
+            else
                 continue;
 
             // Either way round is the same connection, as it is for a duplicate.
@@ -181,12 +188,26 @@ public sealed class ConnectionIntegrityAnalyzer : IGraphAnalyzer
                 RuleId = RuleIdsRef.IncompatibleConnection,
                 ModelId = model.Id,
                 ElementPath = PairOf(connect),
-                Message = $"connect({connect.PortA}, {connect.PortB}) joins {a.Id} to {b.Id}, which cannot be connected: " +
-                          $"{What(signatureA)} against {What(signatureB)}",
+                Message = message,
                 LineNumber = connect.Line,
             };
         }
     }
+
+    private static string DimensionsMessage(string portA, string portB, string why) =>
+        $"connect({portA}, {portB}) joins ports of different dimensions, which cannot be connected: {why}";
+
+    /// <summary>
+    /// Why <c>connect(portA, portB)</c>, written in <paramref name="model"/> outside any <c>for</c>
+    /// loop, would join ports of different dimensions - as <c>MLQT.Connection.Incompatible</c> words
+    /// it - or null when they agree or MLQT cannot tell (<see cref="ConnectorDimensions"/>). The one
+    /// definition, which the MCP server's <c>add_connection</c> asks before it writes the connect.
+    /// </summary>
+    public static string? DimensionMismatch(DirectedGraph graph, ModelNode model, string portA, string portB) =>
+        new ConnectorDimensions(graph).Mismatch(ClassElementResolver.ReferencesIn(graph, model), portA, portB, [])
+            is { } why
+            ? DimensionsMessage(portA, portB, why)
+            : null;
 
     private static IEnumerable<Finding> TooDeep(ModelNode model, List<Connect> connects, ComponentReferences references)
     {

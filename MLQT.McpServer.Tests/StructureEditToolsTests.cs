@@ -885,6 +885,55 @@ public class StructureEditToolsTests
         Assert.Null(res.Note);
     }
 
+    [Fact]
+    public async Task AddConnection_AVectorToAScalar_IsRefused_AndNothingIsWritten()
+    {
+        // table.y is RealOutput y[n] with n = 2; sink1.u is one RealInput. Their connector classes
+        // match, which is all the tool compared, so it wrote a connect no tool would translate.
+        using var host = new TestHost();
+        var tools = LoadConn(host);
+        var before = host.Libraries.GetModelById("C.TableSys")!.Definition.ModelicaCode;
+
+        var err = ToolAssert.Error(await tools.AddConnection("C.TableSys", "table.y", "sink1.u")).Error;
+
+        Assert.StartsWith(
+            "Incompatible dimensions: connect(table.y, sink1.u) joins ports of different dimensions, which cannot " +
+            "be connected: table.y is an array [2] and sink1.u is a scalar.", err);
+        Assert.Contains("for i in 1:n loop", err);
+        Assert.Equal(before, host.Libraries.GetModelById("C.TableSys")!.Definition.ModelicaCode);
+    }
+
+    [Fact]
+    public async Task AddConnection_ATypeAliasesDimensions_AreFollowed()
+    {
+        // `RealInput3 u` reads as a scalar where it is declared: the [3] is on the alias's type.
+        const string pkg = """
+            within;
+            package V "v"
+              connector RealOutput = output Real;
+              type Vector3 = Real[3];
+              connector RealInput3 = input Vector3;
+              block Source RealOutput y; end Source;
+              block Sources RealOutput y[3]; end Sources;
+              block Sink RealInput3 u; end Sink;
+              model Sys
+                Source one;
+                Sources three;
+                Sink sink;
+              end Sys;
+            end V;
+            """;
+        using var host = new TestHost();
+        var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = pkg });
+        await host.Libraries.AddLibraryFromDirectoryAsync(dir);
+        var tools = new StructureEditTools(host.Libraries, host.Resources, host.Session);
+
+        Assert.Contains("one.y is a scalar and sink.u is an array [3]",
+            ToolAssert.Error(await tools.AddConnection("V.Sys", "one.y", "sink.u")).Error);
+        ToolAssert.Ok<StructureEditResult>(await tools.AddConnection("V.Sys", "one.y", "sink.u[2]"));
+        ToolAssert.Ok<StructureEditResult>(await tools.AddConnection("V.Sys", "three.y", "sink.u"));
+    }
+
     [Theory]
     [InlineData("C.EngineSys", "engine.transmissionFlange.flange", "shaft.flange_a", "engine.transmissionFlange")]
     [InlineData("C.SubBusSys", "source1.y", "controlBus.engineBus.speed", null)]   // the class's own bus: allowed

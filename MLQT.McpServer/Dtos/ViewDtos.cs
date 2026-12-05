@@ -4,8 +4,11 @@ namespace MLQT.McpServer.Dtos;
 // it (or what it contains) without reading its full source. See ViewTools.
 
 /// <summary>The public interface of a class: how to use it without reading its implementation. Parameters,
-/// connectors, components and the function signature include members inherited via extends (each marked
-/// with the base class it came from) unless include_inherited is false.</summary>
+/// connectors, components, replaceable classes and the function signature include members inherited via
+/// extends (each marked with the base class it came from) unless include_inherited is false.
+/// Extends is the class's own extends clauses as written; Bases is every class it inherits from,
+/// transitively, as full ids nearest first, and UnloadedBases each base written that does not resolve
+/// ("Name, extended by Class"), so a chain cut short by a library not loaded does not read as complete.</summary>
 public sealed record ClassInterfaceView(
     string Id,
     string Name,
@@ -17,12 +20,35 @@ public sealed record ClassInterfaceView(
     IReadOnlyList<ConnectorView> Connectors,
     IReadOnlyList<MemberView> PublicComponents,
     FunctionSignatureView? FunctionSignature,
-    bool RecoveredFromDocumentation = false);
+    bool RecoveredFromDocumentation = false,
+    IReadOnlyList<ReplaceableClassView>? ReplaceableClasses = null,
+    IReadOnlyList<string>? Bases = null,
+    IReadOnlyList<string>? UnloadedBases = null);
+
+/// <summary>
+/// A replaceable class of a class - <c>replaceable package Medium = PartialMedium</c> - which a user of
+/// the class configures with a redeclaration, as a parameter is set with a modification. Type is the
+/// class it is declared as, as written; Replaceable is false for one a <c>redeclare</c> without
+/// <c>replaceable</c> fixed. RedeclaredTo is the class a redeclaration on the way down from this class
+/// makes it (an extends clause's <c>redeclare package Medium = Water</c>): its id, or the name as written
+/// when that class is not loaded; null when nothing redeclares it.
+/// </summary>
+public sealed record ReplaceableClassView(
+    string Name,
+    string? ClassType,
+    string? Type,
+    string? TypeModification,
+    string? Description,
+    string? InheritedFrom,
+    bool Replaceable = true,
+    string? RedeclaredTo = null);
 
 /// <summary>A settable parameter/constant (or a function argument). InheritedFrom is the base class id
 /// it comes from, or null if declared in the class itself. Default is the value it takes, and ModifiedIn
 /// the class whose modification set it (null when it is the declaration's own); TypeModification
 /// is any modification written on its type (e.g. "(min=0)"), which is a constraint, not a value.
+/// ArraySubscripts are its dimensions as written (<c>Real[2] x[3]</c> is <c>[3, 2]</c>), null for a
+/// scalar: without them a vector parameter or argument read as a scalar.
 ///
 /// <para>Unit is only ever set for a class recovered from documentation, where the vendor's table
 /// states it and there is no type to read it from. For a class read from source the unit lives in
@@ -36,9 +62,13 @@ public sealed record ParameterView(
     string? Description,
     string? InheritedFrom,
     string? Unit = null,
-    string? ModifiedIn = null);
+    string? ModifiedIn = null,
+    string? ArraySubscripts = null,
+    string? RedeclaredTo = null);
 
-/// <summary>A connector member (physical connector, or a causal signal port).</summary>
+/// <summary>A connector member (physical connector, or a causal signal port). ArraySubscripts are its
+/// dimensions as written, null for a scalar: <c>RealInput u[n]</c> is a vector of ports, connected
+/// element by element (<c>u[1]</c>) or whole to another <c>[n]</c>.</summary>
 public sealed record ConnectorView(
     string Name,
     string? Type,
@@ -48,15 +78,23 @@ public sealed record ConnectorView(
     string? Description,
     string? InheritedFrom,
     string? Unit = null,
-    string? Condition = null);
+    string? Condition = null,
+    string? ArraySubscripts = null,
+    string? RedeclaredTo = null);
 
-/// <summary>A public component that is neither a parameter nor a connector (e.g. a record field).</summary>
+/// <summary>A public component that is neither a parameter nor a connector (e.g. a record field).
+/// ArraySubscripts are its dimensions as written, null for a scalar. RedeclaredTo, here and on a
+/// parameter or connector, is the class a redeclaration makes an inherited component in this class
+/// (<c>extends Template(redeclare Diesel engine)</c>): its id, or the name as written when that class is
+/// not loaded; null when nothing redeclares it, and Type is then what it is.</summary>
 public sealed record MemberView(
     string Name,
     string? Type,
     string? Description,
     string? InheritedFrom,
-    string? Unit = null);
+    string? Unit = null,
+    string? ArraySubscripts = null,
+    string? RedeclaredTo = null);
 
 /// <summary>A function's inputs and outputs, in declaration order.</summary>
 public sealed record FunctionSignatureView(
@@ -158,11 +196,12 @@ public sealed record InterfaceSearchResult(int Total, int Count, IReadOnlyList<I
 /// RedeclaredTo is the class a redeclaration makes it in this class - an extends clause's
 /// <c>redeclare</c>, or a replaceable class redeclared - which is the class the diagram draws: its id,
 /// or the name as the redeclaration wrote it when that class is not loaded. Null when nothing
-/// redeclares it.
+/// redeclares it. ArraySubscripts are the component's dimensions as written, null for a scalar: an
+/// array of components is one box on a diagram, and its connections name an element (<c>r[1].p</c>).
 /// </summary>
 public sealed record DiagramComponent(
     string Name, string? Type, IReadOnlyList<int>? Extent, int? Rotation, string? InheritedFrom = null,
-    string? RedeclaredTo = null);
+    string? RedeclaredTo = null, string? ArraySubscripts = null);
 
 /// <summary>The diagram layout of a class: its components' placements plus its connections.</summary>
 public sealed record DiagramLayoutResult(

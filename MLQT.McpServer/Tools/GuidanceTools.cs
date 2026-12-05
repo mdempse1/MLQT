@@ -272,10 +272,17 @@ public sealed class GuidanceTools
             - 'interface': the PUBLIC interface — settable parameters (name/type/default/description),
               connectors (with causality input/output and flow/stream), extends base classes, and for a
               function its input/output signature. The best first read to learn how to USE a class.
+              An array carries arraySubscripts, its dimensions as written ('[nin]', '[:]', '[3, 2]');
+              a member without it is a scalar.
               Members INHERITED via extends are merged in and each marked with its base class in
               inheritedFrom (e.g. Integrator's u/y connectors come from Interfaces.SISO); pass
               includeInherited=false for own declarations only. Parameter defaults reflect extends-clause
               modifications, so the value shown is the effective one.
+              replaceableClasses lists the classes a user configures by redeclaration (replaceable
+              package Medium, replaceable model FlowModel), inherited ones included; redeclaredTo on one,
+              or on a component, names what a redeclaration on the way made it (a Car's engine is
+              Diesel though the template declares Engine). extends is the clauses as written; bases is
+              every base, nearest first, and unloadedBases names any not loaded, so the list may be short.
             - 'elements': every element (components, extends, imports, nested classes) with full detail;
               inherited members included by default and marked with inheritedFrom. Public only unless
               includeProtected=true.
@@ -360,7 +367,8 @@ public sealed class GuidanceTools
               set_component_modifier{name, modifier}; add_extends{baseType}; add_import{import};
               add_equation{equation}; add_statement{statement} (algorithm section);
               add_connection{portA, portB} resolves both ports' connector types and REFUSES incompatible ones
-              (RealOutput->RealInput is fine; a signal port to a physical Pin is not); remove_connection
+              (RealOutput->RealInput is fine; a signal port to a physical Pin is not), and ports of
+              different dimensions (a scalar to a vector: subscript it, u[1], or loop); remove_connection
               {portA, portB}, by the ports as listed, nested ones too; set_component_placement{name, x1, y1,
               x2, y2, rotation?}; set_class_description{description}; set_component_description{name,
               description}; set_class_documentation{info?, revisions?} (the HTML help); suppress_rule{ruleId,

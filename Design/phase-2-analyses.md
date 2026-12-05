@@ -165,6 +165,15 @@ is called, and refused a valid array connect, and it judged a replaceable port t
 alone. Its walk now only words the error when a port does not resolve, and a signal an expandable
 bus does not yet declare is accepted with a note, as the rule accepts it.
 
+**Dimensions** (added 2026-12-05, after `add_connection` wrote a scalar-to-vector connect).
+Incompatible also reports two ports of different dimensions, through `ConnectorDimensions`: each
+segment's declared dimensions then its type's (short-class aliases followed), less those its
+subscripts index away. The count is compared when both are known, a size only where both sides
+evaluate. A parameter of the checked class decides a size only when `final` or constant, and a port
+on a conditional component is not judged: Buildings gave a false finding for each before those two
+rules. Not done: the dimensions of a connector's members, which `ConnectorSignature` still compares
+by name only, and sizes written as expressions (`[n1 + n2]`).
+
 **Duplicates** are the unordered pair, spacing removed outside quoted names, under branches that
 apply at the same time: the same `for`/`if`/`when` headers and, for each, the same earlier conditions
 false (`ConnectScope.PreviousConditions`, `Applies`). The same pair in both branches of an `if`
