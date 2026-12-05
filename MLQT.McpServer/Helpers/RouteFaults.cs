@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using ModelicaGraph.Analysis;
 using ModelicaParser;
 using ModelicaParser.Helpers;
 using ModelicaParser.Visitors;
@@ -19,10 +20,11 @@ namespace MLQT.McpServer.Helpers;
 /// starting point they would accept. This states each fault as data, so an agent can measure a
 /// diagram rather than eyeball it, and it is the oracle the obstacle-avoiding router is tested by.</para>
 ///
-/// <para><b>The same diagram the image draws.</b> Components are their drawn boxes
-/// (<see cref="DiagramGeometry.Placement.Box"/>, turned about their origin), inherited ones included,
-/// and a connector is where <see cref="DiagramGeometry.Router"/> ends a line - the point the image
-/// draws it at (B314). A line is its literal <c>points</c>, read as the image reads them.</para>
+/// <para><b>The same diagram the image draws.</b> A component is what its icon draws
+/// (<see cref="DiagramGeometry.Router.DrawnBox"/>: its graphics, labels left out), or its Placement box
+/// where the icon draws nothing, inherited components included; a connector is where
+/// <see cref="DiagramGeometry.Router"/> ends a line - the point the image draws it at (B314). A line
+/// is its literal <c>points</c>, read as the image reads them, a point written twice in a row once.</para>
 ///
 /// <para><b>What it judges.</b> Only the class's own connects written directly in an equation section:
 /// a base's lines are the base's text, and one Line in a <c>for</c>, <c>if</c> or <c>when</c> is every
@@ -30,15 +32,26 @@ namespace MLQT.McpServer.Helpers;
 /// numbers cannot be read, and a smoothed one may have diagonal control points, so neither is called
 /// diagonal.</para>
 ///
-/// <para><b>A line may enter its own component</b> where its connector sits inside the component's
-/// box - a Feedback block's lower input does - so the segment that ends on a connector is allowed
-/// inside that connector's component while it heads the way the connector faces. Running the other
-/// way, into the component, is a fault like any other.</para>
+/// <para><b>What a line may run through</b>, each learnt from a false report over MSL's hand-drawn
+/// diagrams (the opt-in <c>RouteFaultCorpusTests</c>, 928 through-component reports down to 26):
+/// <list type="bullet">
+/// <item>A frame - a component whose box holds another's whole, as a state graph's parallel branch
+/// holds its steps.</item>
+/// <item>A component with a connector on the line's own net, the base's connects counted: the line
+/// passes through something it is joined to.</item>
+/// <item>Its own end's component when that is a connector - a bus, a plug, one of the class's own
+/// ports - which lines run into.</item>
+/// <item>Its own end's component, for the segment at that end, when the connector's place on it is only
+/// guessed, or when the segment leaves by the nearer edge (<see cref="LeavesByNearerEdge"/>), as a
+/// connector drawn inside its icon - a Feedback block's lower input - is left.</item>
+/// </list>
+/// What is still reported over MSL is real: a line drawn across its own icon to a connector at the
+/// middle, or across a sensor sitting on a shaft.</para>
 ///
 /// <para><b>Connections joined through a connector are one net</b> and may share segments - a fan-out
 /// is drawn as one trunk - so only lines of different nets lying on each other are reported. An
 /// element of an array connector joins the array's net, as the router draws every element at the
-/// array.</para>
+/// array, and a member of a connector component joins the component's.</para>
 /// </remarks>
 internal static class RouteFaults
 {
@@ -57,8 +70,8 @@ internal static class RouteFaults
     /// <summary>Both ends are placed and the connect has no Line.</summary>
     public const string NoLine = "noLine";
 
-    // How far an end may be from its connector: MLQT writes routes in whole units, and a connector
-    // is often at half of one.
+    // How far an end may be off its connector's box, and a segment off level or plumb before it is a
+    // diagonal: MLQT writes routes in whole units, and hand-drawn lines in MSL slip by tenths.
     private const double EndTolerance = 1.0;
 
     private const double Epsilon = 1e-6;
@@ -76,8 +89,50 @@ internal static class RouteFaults
             return [];
 
         var router = new DiagramGeometry.Router(libraries, classId, classCode);
-        var boxes = router.PlacementsOf().Select(p => (Name: p.Key, Box: p.Value.Box)).ToList();
-        var nets = new Nets(clauses.Select(c => (c.Clause.PortA, c.Clause.PortB)));
+        var placed = router.PlacementsOf();
+        // What each component draws, where its icon says; its Placement box where it draws nothing.
+        var boxes = placed.Select(p => (Name: p.Key, Box: router.DrawnBox(p.Key) ?? p.Value.Box)).ToList();
+        var frames = Frames(boxes);
+
+        var connectors = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool IsConnector(string component)
+            => connectors.TryGetValue(component, out var known) ? known : connectors[component] = router.IsConnector(component);
+
+        // A base's connects join nets as the class's own do, though they are the base's to draw: a
+        // polyphase source's port runs through the plug adaptor its base connected it to.
+        var joins = clauses.Select(c => (c.Clause.PortA, c.Clause.PortB)).ToList();
+        if (libraries.GetModelById(classId) is { } node)
+            foreach (var baseNode in ClassElementResolver.BaseClasses(libraries.CombinedGraph, node))
+                if (baseNode.Definition.ModelicaCode is { Length: > 0 } baseCode)
+                    joins.AddRange(ConnectClauses.WithEquations(ModelicaParserHelper.Parse(baseCode)?.class_definition()
+                            ?.FirstOrDefault()?.class_specifier()?.long_class_specifier()?.composition())
+                        .Select(c => (c.Clause.PortA, c.Clause.PortB)));
+
+        var nets = new Nets(joins, IsConnector);
+
+        // The nets each component has a connector on: a line passing through one of them passes
+        // through something it is joined to, which reads as what it is.
+        var netsOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var (portA, portB) in joins)
+            foreach (var port in new[] { portA, portB })
+            {
+                if (!netsOf.TryGetValue(Root(port), out var set))
+                    netsOf[Root(port)] = set = new HashSet<string>(StringComparer.Ordinal);
+                set.Add(nets.Of(port));
+            }
+
+        // Where an end of a line counts as on its connector: anywhere on the connector as drawn, and
+        // for a member of a connector component - a bus's signal, one of a plug's pins - or a
+        // connector whose place is only guessed, anywhere on the component. Null for a component not
+        // placed, whose line nobody can judge the end of.
+        double[]? Landing(string port)
+        {
+            var root = Root(port);
+            if (!placed.TryGetValue(root, out var placement))
+                return null;
+            var connector = router.ConnectorBox(port);
+            return connector is null || IsConnector(root) ? Union(connector, placement.Box) : connector;
+        }
 
         var faults = new List<RouteFault>();
         var lines = new List<Drawn>();
@@ -95,47 +150,65 @@ internal static class RouteFaults
                 continue;
             }
 
-            var points = annotated.Points.Select(p => new Pt(p[0], p[1])).ToList();
+            // A point written twice where it stands is common in hand-drawn lines, and would hide which
+            // segment is the one at an end.
+            var points = new List<Pt>();
+            foreach (var p in annotated.Points.Select(p => new Pt(p[0], p[1])))
+                if (points.Count == 0 || points[^1] != p)
+                    points.Add(p);
+            if (points.Count < 2)
+                continue;
             var smooth = LineText(classCode, equation)?.Contains("Bezier", StringComparison.Ordinal) == true;
+            var net = nets.Of(portA);
+            var (landA, landB) = (Landing(portA), Landing(portB));
 
             // Which end of the line is which port's: a Line need not run from the connect's first port
             // to its second.
-            var reversed = a is not null && b is not null
-                && !(Near(points[0], a.Value.Point) || Near(points[^1], b.Value.Point))
-                && (Near(points[0], b.Value.Point) || Near(points[^1], a.Value.Point));
+            var reversed = landA is not null && landB is not null
+                && !(On(points[0], landA) || On(points[^1], landB))
+                && (On(points[0], landB) || On(points[^1], landA));
             var (startPort, endPort) = reversed ? (portB, portA) : (portA, portB);
-            var (start, end) = reversed ? (b, a) : (a, b);
+            var (start, end) = reversed ? ((Land: landB, Port: b), (Land: landA, Port: a)) : ((Land: landA, Port: a), (Land: landB, Port: b));
 
-            if (start is { } s && !Near(points[0], s.Point))
+            if (start.Land is { } s && !On(points[0], s))
                 faults.Add(new RouteFault(portA, portB, EndOffConnector, startPort,
-                    $"the line starts at {P(points[0])}, but '{startPort}' is drawn at {P(s.Point)}"));
-            if (end is { } e && !Near(points[^1], e.Point))
+                    $"the line starts at {P(points[0])}, off '{startPort}', drawn at {Box(s)}"));
+            if (end.Land is { } e && !On(points[^1], e))
                 faults.Add(new RouteFault(portA, portB, EndOffConnector, endPort,
-                    $"the line ends at {P(points[^1])}, but '{endPort}' is drawn at {P(e.Point)}"));
+                    $"the line ends at {P(points[^1])}, off '{endPort}', drawn at {Box(e)}"));
 
+            // An end's own component is no obstacle at all when it is a connector - a bus, a plug, one of
+            // the class's own ports - which the lines to it run into; nor, for the segment at that end,
+            // when the connector's place on it is only guessed, so the line may meet it anywhere.
+            var (startRoot, endRoot) = (Root(startPort), Root(endPort));
+            var (startFree, endFree) = (IsConnector(startRoot), IsConnector(endRoot));
+            var (startGuessed, endGuessed) = (router.ConnectorBox(startPort) is null, router.ConnectorBox(endPort) is null);
             for (var i = 0; i + 1 < points.Count; i++)
             {
                 var (p, q) = (points[i], points[i + 1]);
-                if (p == q)
-                    continue;
-                if (!smooth && !Same(p.X, q.X) && !Same(p.Y, q.Y))
+                if (!smooth && Math.Abs(p.X - q.X) > EndTolerance && Math.Abs(p.Y - q.Y) > EndTolerance)
                     faults.Add(new RouteFault(portA, portB, Diagonal, null,
                         $"the segment {P(p)} to {P(q)} is neither horizontal nor vertical"));
 
                 foreach (var (name, box) in boxes)
                 {
-                    if (!Crosses(p, q, box))
+                    if (frames.Contains(name) || !Crosses(p, q, box))
                         continue;
-                    if (i == 0 && Exempt(name, startPort, start, p, q))
+                    var isEnd = name == startRoot || name == endRoot;
+                    if (!isEnd && netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
                         continue;
-                    if (i == points.Count - 2 && Exempt(name, endPort, end, q, p))
+                    if ((name == startRoot && startFree) || (name == endRoot && endFree))
+                        continue;
+                    if (i == 0 && name == startRoot && (startGuessed || LeavesByNearerEdge(p, q, box)))
+                        continue;
+                    if (i == points.Count - 2 && name == endRoot && (endGuessed || LeavesByNearerEdge(q, p, box)))
                         continue;
                     faults.Add(new RouteFault(portA, portB, ThroughComponent, name,
-                        $"the segment {P(p)} to {P(q)} runs through '{name}', drawn at {{{P(new Pt(box[0], box[1]))},{P(new Pt(box[2], box[3]))}}}"));
+                        $"the segment {P(p)} to {P(q)} runs through '{name}', drawn at {Box(box)}"));
                 }
             }
 
-            var drawn = new Drawn(portA, portB, nets.Of(portA), points);
+            var drawn = new Drawn(portA, portB, net, points);
             foreach (var other in lines.Where(l => l.Net != drawn.Net))
             {
                 if (Overlap(drawn.Points, other.Points) is { } run)
@@ -148,18 +221,59 @@ internal static class RouteFaults
         return faults;
     }
 
-    // The segment of a line that ends on a connector, inside that connector's own component, heading
-    // the way the connector faces - out of the component - or from a connector that faces nowhere.
-    private static bool Exempt(
-        string component, string port, (Pt Point, DiagramGeometry.Facing Facing)? connector, Pt atConnector, Pt away)
+    /// <summary>
+    /// Whether a line's end segment, from <paramref name="end"/> inside (or on) its own component's
+    /// box toward <paramref name="next"/>, leaves the box by the nearer of the two edges across its
+    /// way - out of the component, as a connector drawn inside it is left - rather than crossing it.
+    /// An end outside the box that runs into it, and a diagonal, do not.
+    /// </summary>
+    /// <remarks>
+    /// Decided by where the end is, not by which way its connector is guessed to face: a connector
+    /// inside its icon (an adaptor's, a bus's, a Feedback block's lower input) is given the facing of
+    /// the edge it is nearest, and over MSL that guess flagged hundreds of lines drawn straight out.
+    /// </remarks>
+    internal static bool LeavesByNearerEdge(Pt end, Pt next, double[] box)
     {
-        if (connector is not { } c || !string.Equals(Root(port), component, StringComparison.Ordinal))
+        if (end.X < box[0] - Epsilon || end.X > box[2] + Epsilon || end.Y < box[1] - Epsilon || end.Y > box[3] + Epsilon)
             return false;
-        if (c.Facing.IsNone)
-            return true;
-        var heading = (away.X - atConnector.X) * c.Facing.Dx + (away.Y - atConnector.Y) * c.Facing.Dy;
-        return heading > 0;
+        // Level or plumb within a unit, as hand-drawn lines are.
+        var (dx, dy) = (Math.Abs(next.X - end.X), Math.Abs(next.Y - end.Y));
+        // A connector at the middle, within a unit, may be left either way.
+        if (dy <= EndTolerance && dx > dy)
+            return next.X > end.X ? box[2] - end.X <= end.X - box[0] + EndTolerance : end.X - box[0] <= box[2] - end.X + EndTolerance;
+        if (dx <= EndTolerance && dy > dx)
+            return next.Y > end.Y ? box[3] - end.Y <= end.Y - box[1] + EndTolerance : end.Y - box[1] <= box[3] - end.Y + EndTolerance;
+        return false;
     }
+
+    /// <summary>
+    /// The components drawn round others - a box that holds another component's box whole, as a
+    /// state graph's parallel branch holds its steps. A line inside one is inside a frame, not
+    /// through a component.
+    /// </summary>
+    private static HashSet<string> Frames(IReadOnlyList<(string Name, double[] Box)> boxes)
+    {
+        var frames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, outer) in boxes)
+            if (boxes.Any(other => other.Name != name && Holds(outer, other.Box)))
+                frames.Add(name);
+        return frames;
+
+        static bool Holds(double[] outer, double[] inner)
+            => inner[2] - inner[0] > Epsilon && inner[3] - inner[1] > Epsilon
+               && outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
+               && (outer[2] - outer[0]) * (outer[3] - outer[1]) > (inner[2] - inner[0]) * (inner[3] - inner[1]);
+    }
+
+    private static double[] Union(double[]? a, double[] b)
+        => a is null ? b : [Math.Min(a[0], b[0]), Math.Min(a[1], b[1]), Math.Max(a[2], b[2]), Math.Max(a[3], b[3])];
+
+    // On a box, or within a unit of it: MLQT writes routes in whole units.
+    private static bool On(Pt p, double[] box)
+        => p.X >= box[0] - EndTolerance && p.X <= box[2] + EndTolerance
+           && p.Y >= box[1] - EndTolerance && p.Y <= box[3] + EndTolerance;
+
+    private static string Box(double[] box) => $"{{{P(new Pt(box[0], box[1]))},{P(new Pt(box[2], box[3]))}}}";
 
     /// <summary>Whether the segment p-q passes through the inside of box [x1,y1,x2,y2] for some length:
     /// along an edge or touching a corner is not through.</summary>
@@ -222,14 +336,19 @@ internal static class RouteFaults
 
     /// <summary>
     /// Which connections are joined: connects sharing a connector are one net, transitively. A port is
-    /// compared without white space and without subscripts, so <c>g[1].p</c> is on <c>g.p</c>'s net.
+    /// compared without white space and without subscripts, so <c>g[1].p</c> is on <c>g.p</c>'s net,
+    /// and a member of a component that is itself a connector - a bus's signal, a plug's pin, one port
+    /// of a thermal port - is on that component's net, because a library draws the lines to them
+    /// running together into it.
     /// </summary>
     internal sealed class Nets
     {
         private readonly Dictionary<string, string> _parent = new(StringComparer.Ordinal);
+        private readonly Func<string, bool>? _isConnector;
 
-        public Nets(IEnumerable<(string PortA, string PortB)> connects)
+        public Nets(IEnumerable<(string PortA, string PortB)> connects, Func<string, bool>? isConnector = null)
         {
+            _isConnector = isConnector;
             foreach (var (a, b) in connects)
             {
                 var (ra, rb) = (Find(Key(a)), Find(Key(b)));
@@ -248,8 +367,12 @@ internal static class RouteFaults
             return key;
         }
 
-        private static string Key(string port)
-            => Subscripts.Replace(string.Concat(port.Where(ch => !char.IsWhiteSpace(ch))), string.Empty);
+        private string Key(string port)
+        {
+            if (_isConnector is not null && ModelicaName.Segments(port).Count > 1 && _isConnector(Root(port)))
+                return Root(port);
+            return Subscripts.Replace(string.Concat(port.Where(ch => !char.IsWhiteSpace(ch))), string.Empty);
+        }
 
         private static readonly Regex Subscripts = new(@"\[[^\]]*\]", RegexOptions.Compiled);
     }
@@ -274,8 +397,6 @@ internal static class RouteFaults
         => equation.comment()?.annotation() is { Start: not null, Stop: not null } annotation
             ? code[annotation.Start.StartIndex..(annotation.Stop.StopIndex + 1)]
             : null;
-
-    private static bool Near(Pt a, Pt b) => Math.Abs(a.X - b.X) <= EndTolerance && Math.Abs(a.Y - b.Y) <= EndTolerance;
 
     private static bool Same(double a, double b) => Math.Abs(a - b) < Epsilon;
 

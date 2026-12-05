@@ -71,12 +71,19 @@ internal static class DiagramGeometry
         private static double Tidy(double v) => Math.Round(v, 9);
     }
 
+    /// <summary>
+    /// A Modelica unsigned-or-negated real literal as a capture: <c>-1.77636e-15</c>, <c>.5</c> and
+    /// <c>10.</c> included. Tools write a coordinate's rounding error with an exponent, and a pattern
+    /// of digits-and-a-point dropped that point from a line, or a whole placement, without a word.
+    /// </summary>
+    internal const string Number = @"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)";
+
     private static readonly Regex ExtentRegex = new(
-        @"extent\s*=\s*\{\s*\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}\s*,\s*\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}",
+        @"extent\s*=\s*\{\s*\{\s*" + Number + @"\s*,\s*" + Number + @"\s*\}\s*,\s*\{\s*" + Number + @"\s*,\s*" + Number + @"\s*\}",
         RegexOptions.Compiled);
-    private static readonly Regex RotationRegex = new(@"rotation\s*=\s*(-?\d+(?:\.\d+)?)", RegexOptions.Compiled);
+    private static readonly Regex RotationRegex = new(@"rotation\s*=\s*" + Number, RegexOptions.Compiled);
     private static readonly Regex OriginRegex = new(
-        @"origin\s*=\s*\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}", RegexOptions.Compiled);
+        @"origin\s*=\s*\{\s*" + Number + @"\s*,\s*" + Number + @"\s*\}", RegexOptions.Compiled);
 
     /// <summary>The orthogonal poly-line for a connection, or null when it cannot be drawn (an endpoint's
     /// component has no Placement). Points are integer diagram coordinates.
@@ -140,6 +147,101 @@ internal static class DiagramGeometry
         /// <see cref="Route"/> ends a line on - or null when its component is not placed.
         /// </summary>
         internal (Pt Point, Facing Facing)? Port(string portRef) => Locate(portRef);
+
+        /// <summary>
+        /// The box [x1,y1,x2,y2] <paramref name="portRef"/>'s connector is drawn in on the diagram: the
+        /// connector's icon placement on its component, mapped as <see cref="Port"/>'s point is. For a
+        /// port that is a component itself (one of the class's own connectors), that component's box.
+        /// Null when the component is not placed or does not place that connector - its point is then
+        /// a guess. An array connector is one box, whichever element is named.
+        /// </summary>
+        internal double[]? ConnectorBox(string portRef)
+        {
+            var segments = ModelicaName.Segments(portRef);
+            var root = Bare(segments[0]);
+            if (!PlacementsOf().TryGetValue(root, out var placement))
+                return null;
+            if (segments.Count < 2)
+                return placement.Box;
+
+            var connector = Bare(segments[1]);
+            if (Component(root) is not { } component)
+                return null;
+            var child = component.Children?.FirstOrDefault(c => string.Equals(c.Name, connector, StringComparison.Ordinal))
+                        ?? component.SwitchedOff?.FirstOrDefault(c => string.Equals(c.Name, connector, StringComparison.Ordinal));
+            if (child is not { Extent.Length: >= 4 })
+                return null;
+
+            // The connector as its component's icon draws it, then each corner into the diagram.
+            var inIcon = new Placement(child.Extent, child.Rotation, child.RotationCentre ?? [0, 0]).Box;
+            var corners = new[] { (inIcon[0], inIcon[1]), (inIcon[2], inIcon[1]), (inIcon[2], inIcon[3]), (inIcon[0], inIcon[3]) }
+                .Select(p => DiagramSvgRenderer.ToParent(component, p.Item1, p.Item2))
+                .ToList();
+            return [corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y)];
+        }
+
+        /// <summary>
+        /// The box [x1,y1,x2,y2] the component's icon actually draws in on the diagram: the bounds of
+        /// its graphics, labels left out, mapped as its connectors are. Null when it draws nothing but
+        /// labels, or is not placed - its Placement box is then all there is to go by.
+        /// </summary>
+        /// <remarks>
+        /// A Placement box is where the icon's coordinate system goes, not what is drawn in it. A
+        /// machine's terminal box draws only the lower third of its system, and libraries run lines
+        /// through the empty rest; judged by the Placement box, every such line went through it.
+        /// </remarks>
+        internal double[]? DrawnBox(string componentName)
+        {
+            if (Component(componentName) is not { Icon.Graphics: { Count: > 0 } graphics } component)
+                return null;
+
+            var points = graphics.Where(g => g.Visible && g is not TextPrimitive).SelectMany(Corners).ToList();
+            if (points.Count == 0)
+                return null;
+
+            var (x1, y1, x2, y2) = (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
+            var corners = new[] { (x1, y1), (x2, y1), (x2, y2), (x1, y2) }
+                .Select(p => DiagramSvgRenderer.ToParent(component, p.Item1, p.Item2))
+                .ToList();
+            return [corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y)];
+
+            // A primitive's points in the icon's coordinates: its own turned about, then moved to, its origin.
+            static IEnumerable<(double X, double Y)> Corners(GraphicsPrimitive g)
+            {
+                IEnumerable<(double X, double Y)> own = g switch
+                {
+                    LinePrimitive line => line.Points.Where(p => p.Length >= 2).Select(p => (p[0], p[1])),
+                    PolygonPrimitive polygon => polygon.Points.Where(p => p.Length >= 2).Select(p => (p[0], p[1])),
+                    RectanglePrimitive rectangle => Box(rectangle.Extent),
+                    EllipsePrimitive ellipse => Box(ellipse.Extent),
+                    BitmapPrimitive bitmap => Box(bitmap.Extent),
+                    _ => [],
+                };
+                var angle = g.Rotation * Math.PI / 180;
+                var (c, s) = (Math.Cos(angle), Math.Sin(angle));
+                var (ox, oy) = g.Origin is { Length: >= 2 } o ? (o[0], o[1]) : (0, 0);
+                return own.Select(p => (ox + c * p.X - s * p.Y, oy + s * p.X + c * p.Y));
+            }
+
+            static IEnumerable<(double X, double Y)> Box(double[] e)
+                => e.Length >= 4 ? [(e[0], e[1]), (e[2], e[1]), (e[2], e[3]), (e[0], e[3])] : [];
+        }
+
+        /// <summary>
+        /// Whether the class's component <paramref name="componentName"/> is itself a connector - one of
+        /// the class's own ports, a bus, a plug of pins - after the redeclarations that reach it. Lines
+        /// to its members converge on it, as a library draws them.
+        /// </summary>
+        internal bool IsConnector(string componentName)
+        {
+            if (_libraries.GetModelById(_classId) is not { } node)
+                return false;
+            _members ??= [.. DiagramImage.Members(_libraries, node)];
+            var member = _members.FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal));
+            return member is not null
+                   && RedeclaredClass.Of(_libraries.CombinedGraph, node, member)?.ClassType
+                       .Contains("connector", StringComparison.Ordinal) == true;
+        }
 
         /// <summary>The class's placements, inherited ones included, as this router positions against.</summary>
         internal IReadOnlyDictionary<string, Placement> PlacementsOf()

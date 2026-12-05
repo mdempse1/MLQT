@@ -35,7 +35,7 @@ internal static class DiagramImage
     public const int MaxWidth = 2000;
 
     private static readonly Regex PointRegex = new(
-        @"\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}", RegexOptions.Compiled);
+        @"\{\s*" + DiagramGeometry.Number + @"\s*,\s*" + DiagramGeometry.Number + @"\s*\}", RegexOptions.Compiled);
     private static readonly Regex ColorRegex = new(
         @"color\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}", RegexOptions.Compiled);
 

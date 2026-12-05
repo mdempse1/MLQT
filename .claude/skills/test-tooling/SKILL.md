@@ -329,6 +329,24 @@ the 9,655 classes on 2026-11-26: 0.02 s unfiltered (only the page returned is co
 models with five parameters or more, 2.3 s for classes with two connectors or more - against 11.7 s
 for the old count, and 15 s for the old unfiltered search.
 
+## "Does the route-fault report call a sound line a fault?" — MSL's diagrams, by hand
+
+`MLQT.McpServer.Tests/RouteFaultCorpusTests` runs the layout view's route-fault report (`RouteFaults`,
+B534) over every class with connects in the libraries named in `MLQT_ROUTE_FAULT_CORPUS`, and writes
+the counts with 25 samples of each kind to `route-faults.txt`, and every fault to
+`route-faults-all.txt`, beside the test assembly. It asserts only that nothing throws. **Run it after
+changing `RouteFaults`, `DiagramGeometry.Router`'s boxes, or how a Line's points are read**, and read
+the samples: a kind whose count jumps is the report being wrong until a sample shows otherwise.
+
+```powershell
+$env:MLQT_ROUTE_FAULT_CORPUS = "C:\Projects\Modelica\MSL\Modelica;C:\Projects\Modelica\MSL\ModelicaServices"
+dotnet test MLQT.McpServer.Tests -c Release --filter "FullyQualifiedName~RouteFaultCorpus"
+```
+
+On 2026-12-05, MSL 4.1.0 (1,006 classes, 9,525 connects of their own): 98 classes with a fault -
+throughComponent 26, endOffConnector 149 (132 of them the transformers' lines to `core`), onAnotherLine
+7, diagonal 5, noLine 4, every one read and real. `Design/connection-routing.md` has the history.
+
 ## "Where is the time actually going?" — `dotnet-trace`
 
 `mlqt check --timings` says which *phase* a run spent its time in, and the application log keeps the

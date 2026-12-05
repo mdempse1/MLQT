@@ -45,6 +45,19 @@ public class RouteFaultsTests
             RealInput u2 annotation (Placement(transformation(extent={{-10,-90},{10,-70}})));
             annotation (Icon(graphics={Rectangle(extent={{-100,-100},{100,100}})}));
           end Fb;
+
+          block Low "draws only the lower fifth of its icon, as a machine's terminal box does"
+            RealInput u annotation (Placement(transformation(extent={{-120,-90},{-100,-70}})));
+            annotation (Icon(graphics={Rectangle(extent={{-100,-100},{100,-40}}),
+              Text(extent={{-100,100},{100,60}}, textString="%name")}));
+          end Low;
+
+          model Base "a src wired to a block in the middle"
+            Src src annotation (Placement(transformation(extent={{-60,-10},{-40,10}})));
+            Two t annotation (Placement(transformation(extent={{-20,-10},{0,10}})));
+          equation
+            connect(src.y, t.u) annotation (Line(points={{-39,0},{-21,0}}));
+          end Base;
         end F;
         """.Replace("\r\n", "\n");
 
@@ -55,7 +68,7 @@ public class RouteFaultsTests
         var dir = host.WriteLibraryDir(new Dictionary<string, string>
         {
             ["package.mo"] = Blocks,
-            ["package.order"] = "RealInput\nRealOutput\nSrc\nSnk\nTwo\nFb\nM\n",
+            ["package.order"] = "RealInput\nRealOutput\nSrc\nSnk\nTwo\nFb\nLow\nBase\nM\n",
             ["M.mo"] = "within F;\nmodel M\n" + body.Replace("\r\n", "\n") + "\nend M;\n",
         });
         host.Libraries.AddLibraryFromDirectoryAsync(dir).GetAwaiter().GetResult();
@@ -185,7 +198,7 @@ public class RouteFaultsTests
         var fault = Assert.Single(faults);
         Assert.Equal(RouteFaults.EndOffConnector, fault.Kind);
         Assert.Equal("snk.u", fault.Other);
-        Assert.Contains("{19,0}", fault.Detail);
+        Assert.Contains("drawn at {{18,-1},{20,1}}", fault.Detail);
     }
 
     [Fact]
@@ -382,4 +395,77 @@ public class RouteFaultsTests
         Assert.Equal(nets.Of("g[1].p"), nets.Of("g [2].p"));
         Assert.NotEqual(nets.Of("a.y"), nets.Of("x.y"));
     }
+
+    [Fact]
+    public void APointWrittenWithAnExponent_IsAPointOfTheLine()
+    {
+        // MSL writes a rounding error as -1.77636e-15; read as digits-and-a-point, the point was
+        // dropped and the line began at {-30,0}, off src.y.
+        Assert.Empty(Faults(Pair + """
+            equation
+              connect(src.y, snk.u) annotation (Line(points={{-39,-1.77636e-15},{-30,0},{19,0}}));
+            """));
+    }
+
+    [Fact]
+    public void APlacementWrittenWithAnExponent_IsPlaced()
+    {
+        var fault = Assert.Single(Faults(Pair + """
+              Snk mid annotation (Placement(transformation(extent={{-2e1,-10},{0,1E1}})));
+            equation
+              connect(src.y, snk.u) annotation (Line(points={{-39,0},{19,0}}));
+            """));
+
+        Assert.Equal("mid", fault.Other);
+    }
+
+    [Fact]
+    public void AComponentIsWhatItsIconDraws_NotItsWholePlacement()
+    {
+        // mid's icon draws y -10..-4 of its {{-20,-10},{0,10}}; its name label is no obstacle.
+        Assert.Empty(Faults(Pair + """
+              Low mid annotation (Placement(transformation(extent={{-20,-10},{0,10}})));
+            equation
+              connect(src.y, snk.u) annotation (Line(points={{-39,0},{19,0}}));
+            """));
+
+        var fault = Assert.Single(Faults(Pair + """
+              Low mid annotation (Placement(transformation(extent={{-20,-10},{0,10}})));
+              Snk low annotation (Placement(transformation(extent={{20,-30},{40,-10}})));
+            equation
+              connect(src.y, low.u) annotation (Line(points={{-39,0},{-30,0},{-30,-7},{10,-7},{10,-20},{19,-20}}));
+            """));
+        Assert.Equal("mid", fault.Other);
+        Assert.Contains("drawn at {{-20,-10},{0,-4}}", fault.Detail);
+    }
+
+    [Fact]
+    public void AComponentDrawnRoundAnother_IsAFrame_NotAnObstacle()
+    {
+        Assert.Empty(Faults(Pair + """
+              Snk frame annotation (Placement(transformation(extent={{-30,-30},{10,30}})));
+              Snk inner annotation (Placement(transformation(extent={{-25,20},{-15,28}})));
+            equation
+              connect(src.y, snk.u) annotation (Line(points={{-39,0},{19,0}}));
+            """));
+    }
+
+    [Fact]
+    public void AComponentJoinedToTheLineByABasesConnect_IsNotAnObstacle()
+    {
+        // Base wires src.y to t.u, so a line from src.y through t is on a net t is on.
+        Assert.Empty(Faults("""
+              extends Base;
+              Snk snk annotation (Placement(transformation(extent={{20,-10},{40,10}})));
+            equation
+              connect(src.y, snk.u) annotation (Line(points={{-39,0},{19,0}}));
+            """));
+    }
+
+    [Theory]
+    [InlineData(-10, -4, 10, -4, true)]     // at the middle: either edge is the nearer
+    [InlineData(-11.5, 0, 10, 0, false)]    // three units nearer the left, heading right: across it
+    [InlineData(-11.5, 0, -30, 0, true)]    // ... heading left: out
+    public void AnEndSegmentLeavesByTheNearerEdge_WithAUnitsSlack(double x, double y, double nx, double ny, bool leaves)
+        => Assert.Equal(leaves, RouteFaults.LeavesByNearerEdge(new Pt(x, y), new Pt(nx, ny), [-21.8, -10, 1.8, 10]));
 }

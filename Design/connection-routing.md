@@ -182,6 +182,27 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
 1. **The fault report** in the layout view. **Done**: `MLQT.McpServer/Helpers/RouteFaults.cs`,
    `RouteFaultsTests`. It judges the class's own non-nested connects; a base's lines are left to a
    later increment if they matter.
+
+   **Measured on MSL 4.1.0** (2026-12-05, `RouteFaultCorpusTests`, opt-in with
+   `MLQT_ROUTE_FAULT_CORPUS`): 1,006 classes with 9,525 connects of their own. MSL's hand-drawn lines
+   are the nearest thing to a set of sound routes, so each kind's samples were read until what was
+   left was real:
+
+   | Kind | First run | Now | What it is now |
+   |------|-----------|-----|----------------|
+   | throughComponent | 928 | 26 | Real: lines across their own icon to a connector at its middle, across a sensor sitting on a shaft, one doubled back |
+   | endOffConnector | 351 | 149 | Real: 132 are the transformers' lines to `core`, which stop at y=±5 on its edge while its plugs are at its corners; the rest are off by 2 to 4 units |
+   | onAnotherLine | 128 | 7 | Real overlaps of unjoined lines |
+   | diagonal | 23 | 5 | Real |
+   | noLine | 4 | 4 | Real |
+
+   Classes with a fault went from 353 to 98. What the readings taught is in `RouteFaults`'s remarks: a
+   component is what its icon draws, not its Placement box (a terminal box draws only the bottom
+   third); frames; a line may pass what it is joined to, the base's connects counted; a connector
+   component is no obstacle to its own lines. And one defect that was not the report's: the server's
+   number pattern dropped a coordinate written with an exponent (`-1.77636e-15`) from a line, and a
+   whole placement written with one, so the image drew such lines wrong too. `DiagramGeometry.Number`
+   now reads every real literal.
 2. **The grid router** (§1 to §3) behind `add_connection` and the image, falling back to today's route.
    Size M.
 3. **Nets**: trunks for fan-outs and the image's branch dots (§4). Size S to M.
