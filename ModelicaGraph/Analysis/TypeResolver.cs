@@ -54,6 +54,25 @@ public static class TypeResolver
     }
 
     /// <summary>
+    /// <see cref="Resolve(DirectedGraph, string, string?, IReadOnlyList{string}?)"/> with the run's
+    /// <paramref name="ancestors"/>: the lookup asks what each scope around the class inherits, and
+    /// without the cache walks each one's extends chain again on every call.
+    /// </summary>
+    internal static ModelNode? Resolve(
+        DirectedGraph graph, string ownerId, string? typeText, IReadOnlyList<string>? imports, AncestorCache? ancestors)
+    {
+        if (string.IsNullOrWhiteSpace(typeText))
+            return null;
+
+        var trimmed = typeText.Trim();
+        var name = trimmed.TrimStart('.');
+        if (name.Length == 0 || IsPredefined(name))
+            return null;
+
+        return ResolveName(graph, ownerId, name, imports, global: trimmed.StartsWith('.'), inherited: false, ancestors);
+    }
+
+    /// <summary>
     /// The lookup itself, for a name already known not to be predefined: <see cref="Resolve"/> and
     /// dependency analysis's <c>ReferenceResolver</c> both come here, so they cannot disagree about
     /// what a name refers to.

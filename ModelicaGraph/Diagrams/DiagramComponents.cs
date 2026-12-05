@@ -29,10 +29,16 @@ public static class DiagramComponents
     /// text, because most blocks in the Modelica Standard Library declare no connector at all - a
     /// diagram built from the declarations alone leaves out the two ports every reader looks for.
     /// </summary>
+    /// <param name="graph">The graph the class and its components' classes are in.</param>
+    /// <param name="node">The class.</param>
+    /// <param name="placements">Where each component is placed (<see cref="DiagramPlacements"/>).</param>
+    /// <param name="types">What a run over a graph that does not change already knows about each
+    /// component's class, or null to read every class afresh (<see cref="DiagramTypeCache"/>).</param>
     public static List<DiagramComponent> Of(
-        DirectedGraph graph, ModelNode node, IReadOnlyDictionary<string, ComponentPlacement> placements)
+        DirectedGraph graph, ModelNode node, IReadOnlyDictionary<string, ComponentPlacement> placements,
+        DiagramTypeCache? types = null)
     {
-        var imports = Imports(node);
+        var imports = ImportsOf(node, types);
         var components = new List<DiagramComponent>();
 
         foreach (var member in Members(graph, node))
@@ -40,7 +46,7 @@ public static class DiagramComponents
             // No Placement means Modelica does not draw it either - a parameter, or a component the
             // author never put on the diagram.
             if (placements.TryGetValue(member.Element.Name, out var placement))
-                components.Add(Build(graph, node, member, placement, imports));
+                components.Add(Build(graph, node, member, placement, imports, types));
         }
 
         return components;
@@ -53,10 +59,12 @@ public static class DiagramComponents
     /// </summary>
     /// <param name="members">The class's <see cref="Members"/>, when the caller already has them -
     /// a router asks for many components of one class and collects them once (B392).</param>
+    /// <param name="types">What a run over a graph that does not change already knows about each
+    /// component's class, or null to read every class afresh (<see cref="DiagramTypeCache"/>).</param>
     public static DiagramComponent? ComponentOn(
         DirectedGraph graph, string classId,
         IReadOnlyDictionary<string, ComponentPlacement> placements, string name,
-        IEnumerable<ResolvedElement>? members = null)
+        IEnumerable<ResolvedElement>? members = null, DiagramTypeCache? types = null)
     {
         if (!placements.TryGetValue(name, out var placement))
             return null;
@@ -68,7 +76,7 @@ public static class DiagramComponents
 
         return member is null
             ? new DiagramComponent(name, placement.Extent, placement.Rotation, null, null, placement.RotationCentre)
-            : Build(graph, node!, member, placement, Imports(node!));
+            : Build(graph, node!, member, placement, ImportsOf(node!, types), types);
     }
 
     /// <summary>
@@ -78,14 +86,18 @@ public static class DiagramComponents
     /// section (B315). Only the connectors on a component's <i>icon</i> are public-only
     /// (<see cref="ConnectorsOn"/>), because the icon is what a user of the class sees.
     /// </summary>
-    public static IEnumerable<ResolvedElement> Members(DirectedGraph graph, ModelNode node)
+    /// <param name="graph">The graph the class and its bases are in.</param>
+    /// <param name="node">The class.</param>
+    /// <param name="types">A run's cache over a graph that does not change, whose interfaces of the
+    /// bases walked through are shared (<see cref="DiagramTypeCache"/>), or null.</param>
+    public static IEnumerable<ResolvedElement> Members(DirectedGraph graph, ModelNode node, DiagramTypeCache? types = null)
         => ClassElementResolver
-            .Collect(graph, node, includeProtected: true, includeInherited: true)
+            .Collect(graph, node, includeProtected: true, includeInherited: true, types?.Interfaces)
             .Where(m => m.Element.Kind == ClassElementKind.Component);
 
     private static DiagramComponent Build(
         DirectedGraph graph, ModelNode within, ResolvedElement member, ComponentPlacement placement,
-        IReadOnlyList<string> imports)
+        IReadOnlyList<string> imports, DiagramTypeCache? types)
     {
         // Resolved in the scope of the class that DECLARED it, which for an inherited connector
         // is the base class and not this one.
@@ -97,7 +109,7 @@ public static class DiagramComponents
         // class, a model built from a template was a page of the template's blank boxes. %class
         // shows the name as written - the redeclaration's, not the constraining class it replaced -
         // as it shows a declared component's.
-        var resolved = RedeclaredClass.For(graph, within, member)!;
+        var resolved = RedeclaredClass.For(graph, within, member, types?.Ancestors)!;
         var type = resolved.Class;
 
         // What this instance's parameters are: the modification it was given - the redeclaration's,
@@ -105,11 +117,11 @@ public static class DiagramComponents
         // the icon's text (B278) and whether a conditional connector on that icon is there at all
         // (B277).
         var valueOf = ComponentValues.For(graph, type, resolved.Modifications);
-        var (shown, switchedOff) = type is null ? (null, null) : ConnectorsOn(graph, type, valueOf);
+        var (shown, switchedOff) = type is null ? (null, null) : ConnectorsOn(graph, type, valueOf, types);
 
         return new DiagramComponent(
             member.Element.Name, placement.Extent, placement.Rotation,
-            IconOf(graph, type),
+            IconOf(graph, type, types),
             resolved.Written,
             placement.RotationCentre,
             shown,
@@ -154,10 +166,13 @@ public static class DiagramComponents
     /// <remarks>
     /// A short class with no icon of its own wears its base's (<see cref="IconWithInheritance"/>).
     /// </remarks>
-    private static IconData? IconOf(DirectedGraph graph, ModelNode? type)
+    private static IconData? IconOf(DirectedGraph graph, ModelNode? type, DiagramTypeCache? types)
+        => type is null ? null
+            : types is null ? IconOf(graph, type)
+            : types.Icon(type, t => IconOf(graph, t));
+
+    private static IconData? IconOf(DirectedGraph graph, ModelNode type)
     {
-        if (type is null)
-            return null;
         if (string.Equals(type.ClassType, "connector", StringComparison.Ordinal)
             && DiagramLayerOf(graph, type) is { } diagram)
             return diagram;
@@ -193,33 +208,63 @@ public static class DiagramComponents
     /// example, and the line was routed to the engine's centre.</para>
     /// </summary>
     private static (List<DiagramComponent>? Shown, List<DiagramComponent>? SwitchedOff) ConnectorsOn(
-        DirectedGraph graph, ModelNode type, Func<string, string?> valueOf)
+        DirectedGraph graph, ModelNode type, Func<string, string?> valueOf, DiagramTypeCache? types)
     {
-        var code = type.Definition.ModelicaCode;
-        if (string.IsNullOrEmpty(code))
-            return (null, null);
-
-        var placements = DiagramPlacements.Of(graph, type.Id, code, DiagramLayer.Icon);
-        if (placements.Count == 0)
+        var templates = types is null
+            ? ConnectorTemplates(graph, type, null)
+            : types.Connectors(type, t => ConnectorTemplates(graph, t, types));
+        if (templates is null)
             return (null, null);
 
         var connectors = new List<DiagramComponent>();
         var switchedOff = new List<DiagramComponent>();
 
-        foreach (var member in ClassElementResolver
-                     .Collect(graph, type, includeProtected: false, includeInherited: true)
-                     .Where(m => m.Element.Kind == ClassElementKind.Component))
+        foreach (var connector in templates)
         {
-            if (!placements.TryGetValue(member.Element.Name, out var placement))
-                continue;
-
             // A connector declared `if <expr>` is only there when the expression holds, and an
             // instance that never enabled it has no such port: MSL's Integrator, Torque and
             // SpringDamper each carry one that is off by default, and drawing them put three ports
             // on a diagram that Dymola leaves bare (B277). Undecidable answers are drawn - showing a
             // port that is switched off is a smaller lie than hiding one that is switched on. One
             // that is off is still kept, undrawn, for a connection that ends on it.
-            var off = ModelicaCondition.Evaluate(member.Element.Condition, valueOf) == false;
+            var off = ModelicaCondition.Evaluate(connector.Condition, valueOf) == false;
+
+            (off ? switchedOff : connectors).Add(new DiagramComponent(
+                connector.Name, connector.Placement.Extent, connector.Placement.Rotation,
+                off ? null : connector.Icon,
+                connector.Type,
+                connector.Placement.RotationCentre));
+        }
+
+        return (connectors.Count > 0 ? connectors : null, switchedOff.Count > 0 ? switchedOff : null);
+    }
+
+    /// <summary>
+    /// A connector a class shows on its icon, before any instance decides whether it is there: what
+    /// <see cref="ConnectorsOn"/> reads from the class, kept per class by <see cref="DiagramTypeCache"/>.
+    /// </summary>
+    internal sealed record ConnectorTemplate(
+        string Name, ComponentPlacement Placement, string? Condition, string? Type, IconData? Icon);
+
+    // Every connector `type` places on its icon layer, public and inherited, or null for none.
+    private static IReadOnlyList<ConnectorTemplate>? ConnectorTemplates(
+        DirectedGraph graph, ModelNode type, DiagramTypeCache? types)
+    {
+        var code = type.Definition.ModelicaCode;
+        if (string.IsNullOrEmpty(code))
+            return null;
+
+        var placements = DiagramPlacements.Of(graph, type.Id, code, DiagramLayer.Icon, types);
+        if (placements.Count == 0)
+            return null;
+
+        var templates = new List<ConnectorTemplate>();
+        foreach (var member in ClassElementResolver
+                     .Collect(graph, type, includeProtected: false, includeInherited: true, types?.Interfaces)
+                     .Where(m => m.Element.Kind == ClassElementKind.Component))
+        {
+            if (!placements.TryGetValue(member.Element.Name, out var placement))
+                continue;
 
             var memberType = TypeResolver.Resolve(graph, member.OwnerId, member.Element.Type, member.OwnerImports);
 
@@ -228,14 +273,12 @@ public static class DiagramComponents
             if (memberType is null || !string.Equals(memberType.ClassType, "connector", StringComparison.Ordinal))
                 continue;
 
-            (off ? switchedOff : connectors).Add(new DiagramComponent(
-                member.Element.Name, placement.Extent, placement.Rotation,
-                off ? null : IconWithInheritance(graph, memberType),
-                member.Element.Type,
-                placement.RotationCentre));
+            templates.Add(new ConnectorTemplate(
+                member.Element.Name, placement, member.Element.Condition, member.Element.Type,
+                IconWithInheritance(graph, memberType, types)));
         }
 
-        return (connectors.Count > 0 ? connectors : null, switchedOff.Count > 0 ? switchedOff : null);
+        return templates;
     }
 
     /// <summary>
@@ -245,6 +288,11 @@ public static class DiagramComponents
     /// extends clauses. A redeclared replaceable class is usually written that way, and so is a
     /// library's alias of a connector; both were drawn blank.
     /// </summary>
+    private static IconData? IconWithInheritance(DirectedGraph graph, ModelNode? type, DiagramTypeCache? types)
+        => type is null ? null
+            : types is null ? IconWithInheritance(graph, type)
+            : types.IconWithInheritance(type, t => IconWithInheritance(graph, t));
+
     private static IconData? IconWithInheritance(DirectedGraph graph, ModelNode? type)
     {
         for (var depth = 0; type is not null && depth <= MaxInheritanceDepth; depth++)
@@ -372,6 +420,9 @@ public static class DiagramComponents
         => layer == DiagramLayer.Diagram
             ? node.Definition.Borrow(IconExtractor.ExtractDiagramWithInheritance)
             : node.Definition.Borrow(tree => IconExtractor.ExtractIconWithInheritance(tree));
+
+    private static IReadOnlyList<string> ImportsOf(ModelNode node, DiagramTypeCache? types)
+        => types is null ? Imports(node) : types.Imports(node, Imports);
 
     private static IReadOnlyList<string> Imports(ModelNode node)
     {

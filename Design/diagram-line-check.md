@@ -197,8 +197,13 @@ All taken by the user on 2026-12-05:
   `DiagramPlacements`, `DiagramComponents`, `DiagramLines`, `DiagramNets`, `DiagramLineFaults`), and
   take a `DirectedGraph`. The MCP server's `DiagramGeometry.Router` wraps a `ConnectorLocator`, and
   `RouteFaults` maps the report to its DTO. The MCP suite passed unchanged, and the MSL corpus wrote
-  the same 197 faults, line for line, before and after. **Not done**: the `dotnet-trace` reading of
-  where the time goes, and so no cache across classes; the analyzer runs classes in parallel instead.
+  the same 197 faults, line for line, before and after. **Traced** with `dotnet-trace` over
+  `mlqt check` (§4's guess was right): 70% of the analyzer's CPU was building each placed component
+  again in every class placing it, and three quarters of its threads' time was waiting on garbage
+  collection, so what costs is parsing. `DiagramTypeCache`, one per run, keeps each placed class's icon
+  and connectors and each base's connects, lines and placements, with the run's `AncestorCache` and
+  `InterfaceCache`; each class is `Borrow`ed so it is parsed once. The analyzer went from 6.7 s to
+  1.9 s over MSL with all 185 findings identical, and the rules add about 2 s to a 3 s check.
 - **Increment 2.** `ConnectorLocator.CanSee` and `IsReplaceable`, and the report's ends: a component
   MLQT cannot see is neither in the way nor judged at its ends, and an end on a replaceable
   component's connector or on a recovered class's guessed port is not judged. MSL's 197 faults are
@@ -208,10 +213,10 @@ All taken by the user on 2026-12-05:
   the settings dialog, with `Check*` switches in the settings file and `mlqt_style_settings`.
   `CrossToolParityTests` holds the CLI/MCP path and the desktop app's service to the same findings.
   Over MSL (2026-12-05) it reports 185 findings in 98 classes - the report's 193 faults of the four
-  kinds, 26 lines through components being 18 connects - in 46 s of wall-clock time with the classes
-  run in parallel, barely less than the report's 50 s run one class at a time. So the time is not
-  CPU spread thin but something shared, which the trace (increment 1, not done) has to find before
-  the rules could be on by default.
+  kinds, 26 lines through components being 18 connects. The corpus test measured 46 s for it, which
+  was mostly the test host's workstation GC on a GC-bound analysis: after the cache it takes 9.3 s
+  there and 0.9 s with `DOTNET_gcServer=1`, and `mlqt check`, on server GC (B281), took 6.7 s before
+  the trace and 1.9 s after.
 - **Increment 4.** `settings-reference.md` and `cli.md`. **Not done**: the screenshots of each kind.
 
 **Three departures from §2**, all found while building it:

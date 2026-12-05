@@ -71,8 +71,15 @@ public static class DiagramPlacements
     /// caller part-way through an edit positions against the text it is editing. A declaration in it
     /// shadows an inherited one of the same name, which is what Modelica means by redeclaring.</para>
     /// </summary>
+    /// <param name="graph">The graph the class and its bases are in.</param>
+    /// <param name="classId">The class's full name.</param>
+    /// <param name="classCode">The class's text, which may be part-way through an edit.</param>
+    /// <param name="layer">The layer whose placements are wanted.</param>
+    /// <param name="types">A run's cache over a graph that does not change, which reads each base's
+    /// placements once for the run (<see cref="DiagramTypeCache"/>), or null to read them afresh.</param>
     public static Dictionary<string, ComponentPlacement> Of(
-        DirectedGraph graph, string classId, string classCode, DiagramLayer layer = DiagramLayer.Diagram)
+        DirectedGraph graph, string classId, string classCode, DiagramLayer layer = DiagramLayer.Diagram,
+        DiagramTypeCache? types = null)
     {
         var result = Of(classCode, layer);
 
@@ -82,13 +89,13 @@ public static class DiagramPlacements
 
         // One parse per base class rather than one per inherited component: SISO's two connectors
         // would otherwise cost two passes over the same source, and a deep chain many more.
-        var byOwner = new Dictionary<string, Dictionary<string, ComponentPlacement>>(StringComparer.Ordinal);
+        var byOwner = new Dictionary<string, IReadOnlyDictionary<string, ComponentPlacement>>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, CoordinateMap>? maps = null;
 
         // A class's own diagram shows its protected components as well (B315); what it shows on its
         // icon, which its users see, is public only.
         foreach (var member in ClassElementResolver
-                     .Collect(graph, node, includeProtected: layer == DiagramLayer.Diagram, includeInherited: true)
+                     .Collect(graph, node, includeProtected: layer == DiagramLayer.Diagram, includeInherited: true, types?.Interfaces)
                      .Where(m => m.Element.Kind == ClassElementKind.Component && m.InheritedFrom is not null))
         {
             if (result.ContainsKey(member.Element.Name))
@@ -96,8 +103,11 @@ public static class DiagramPlacements
 
             if (!byOwner.TryGetValue(member.OwnerId, out var owned))
             {
-                var ownerCode = graph.GetNode<ModelNode>(member.OwnerId)?.Definition.ModelicaCode;
-                owned = ownerCode is null ? [] : Of(ownerCode, layer);
+                owned = graph.GetNode<ModelNode>(member.OwnerId) is not { Definition.ModelicaCode: { } ownerCode } owner
+                    ? new Dictionary<string, ComponentPlacement>()
+                    : types is null
+                        ? Of(ownerCode, layer)
+                        : types.OwnPlacements(owner, layer, _ => Of(ownerCode, layer));
                 byOwner[member.OwnerId] = owned;
             }
 
@@ -112,7 +122,7 @@ public static class DiagramPlacements
                 : placement;
         }
 
-        RedeclaredWithoutPlacement(graph, node, result, layer);
+        RedeclaredWithoutPlacement(graph, node, result, layer, types);
         return result;
     }
 
@@ -123,10 +133,11 @@ public static class DiagramPlacements
     /// and mapped as the base is. Without this the redeclared component was not on the diagram at all.
     /// </summary>
     private static void RedeclaredWithoutPlacement(
-        DirectedGraph graph, ModelNode node, Dictionary<string, ComponentPlacement> result, DiagramLayer layer)
+        DirectedGraph graph, ModelNode node, Dictionary<string, ComponentPlacement> result, DiagramLayer layer,
+        DiagramTypeCache? types)
     {
         var missing = ClassElementResolver
-            .Collect(graph, node, includeProtected: layer == DiagramLayer.Diagram, includeInherited: false)
+            .Collect(graph, node, includeProtected: layer == DiagramLayer.Diagram, includeInherited: false, types?.Interfaces)
             .Where(m => m.Element.Kind == ClassElementKind.Component
                         && m.Element.Prefixes.Contains("redeclare")
                         && !result.ContainsKey(m.Element.Name))
@@ -140,7 +151,7 @@ public static class DiagramPlacements
         {
             if (baseNode.Definition.ModelicaCode is not { Length: > 0 } baseCode)
                 continue;
-            var inBase = Of(graph, baseNode.Id, baseCode, layer);
+            var inBase = Of(graph, baseNode.Id, baseCode, layer, types);
             foreach (var name in missing.Where(n => !result.ContainsKey(n)).ToList())
             {
                 if (!inBase.TryGetValue(name, out var placement))

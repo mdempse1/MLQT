@@ -339,9 +339,13 @@ every fault to `route-faults-all.txt`, beside the test assembly. It asserts only
 **Run it after changing `DiagramLineFaults`, `ConnectorLocator`'s boxes, or how a Line's points are
 read**, and read
 the samples: a kind whose count jumps is the report being wrong until a sample shows otherwise.
+**Set `DOTNET_gcServer=1` before trusting the check's time**: the analysis is GC-bound, and the test
+host runs workstation GC where every MLQT host runs server GC (B281) - 9.3 s against 0.9 s over MSL.
+For where the time goes, trace `mlqt check` with only the four `MLQT.Diagram.*` rules on.
 
 ```powershell
 $env:MLQT_ROUTE_FAULT_CORPUS = "C:\Projects\Modelica\MSL\Modelica;C:\Projects\Modelica\MSL\ModelicaServices"
+$env:DOTNET_gcServer = "1"
 dotnet test MLQT.McpServer.Tests -c Release --filter "FullyQualifiedName~RouteFaultCorpus"
 ```
 

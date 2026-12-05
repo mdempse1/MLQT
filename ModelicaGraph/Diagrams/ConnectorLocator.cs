@@ -32,6 +32,10 @@ public sealed class ConnectorLocator
     private readonly DirectedGraph _graph;
     private readonly string _classId;
     private readonly string _classCode;
+    private readonly DiagramTypeCache? _types;
+    private readonly Dictionary<string, ModelNode?> _componentTypes = new(StringComparer.Ordinal);
+    private IReadOnlyList<(global::modelicaParser.EquationContext Equation, ConnectClause Clause)>? _own;
+    private IReadOnlyList<(string Id, CoordinateMap Map, bool Own, IReadOnlyList<SourceConnect> Connects)>? _sources;
     private readonly Dictionary<string, DiagramComponent?> _components = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _isConnector = new(StringComparer.Ordinal);
     private Dictionary<string, ComponentPlacement>? _placements;
@@ -44,12 +48,16 @@ public sealed class ConnectorLocator
     /// <param name="classCode">The text to position against, which may be part-way through an edit.</param>
     /// <param name="built">Components the caller has already built exactly as
     /// <see cref="DiagramComponents.ComponentOn"/> would - an image has every one of them in hand.</param>
+    /// <param name="types">What a run over a graph that does not change already knows about each
+    /// component's class, or null to read every class afresh (<see cref="DiagramTypeCache"/>).</param>
     public ConnectorLocator(
-        DirectedGraph graph, string classId, string classCode, IEnumerable<DiagramComponent>? built = null)
+        DirectedGraph graph, string classId, string classCode, IEnumerable<DiagramComponent>? built = null,
+        DiagramTypeCache? types = null)
     {
         _graph = graph;
         _classId = classId;
         _classCode = classCode;
+        _types = types;
         foreach (var component in built ?? [])
             _components[component.Name] = component;
     }
@@ -165,11 +173,8 @@ public sealed class ConnectorLocator
     {
         if (_isConnector.TryGetValue(componentName, out var known))
             return known;
-        if (_graph.GetNode<ModelNode>(_classId) is not { } node)
-            return _isConnector[componentName] = false;
-        var member = Members(node).FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal));
-        return _isConnector[componentName] = member is not null
-            && RedeclaredClass.Of(_graph, node, member)?.ClassType.Contains("connector", StringComparison.Ordinal) == true;
+        return _isConnector[componentName] =
+            EffectiveComponentType(componentName)?.ClassType.Contains("connector", StringComparison.Ordinal) == true;
     }
 
     /// <summary>
@@ -183,9 +188,7 @@ public sealed class ConnectorLocator
     {
         if (_canSee.TryGetValue(componentName, out var known))
             return known;
-        if (_graph.GetNode<ModelNode>(_classId) is not { } node
-            || Members(node).FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal)) is not { } member
-            || RedeclaredClass.Of(_graph, node, member) is not { } type)
+        if (EffectiveComponentType(componentName) is not { } type)
             return _canSee[componentName] = false;
         return _canSee[componentName] = !type.IsExternalStub || Component(componentName) is { Icon.HasGraphics: true };
     }
@@ -204,17 +207,55 @@ public sealed class ConnectorLocator
 
     /// <summary>The class's placements, inherited ones included, as this locator positions against.</summary>
     public IReadOnlyDictionary<string, ComponentPlacement> Placements()
-        => _placements ??= DiagramPlacements.Of(_graph, _classId, _classCode);
+        => _placements ??= DiagramPlacements.Of(_graph, _classId, _classCode, DiagramLayer.Diagram, _types);
 
     /// <summary>Which connections are joined, the bases' connects counted.</summary>
     public DiagramNets Nets()
+        => _nets ??= new DiagramNets(
+            [.. SourceConnects().SelectMany(s => s.Connects).Select(c => (c.PortA, c.PortB))], IsConnector);
+
+    /// <summary>
+    /// The class's own connect equations, nested ones included, read from its text once for everyone
+    /// who asks - the fault report, the nets and the lines.
+    /// </summary>
+    internal IReadOnlyList<(global::modelicaParser.EquationContext Equation, ConnectClause Clause)> OwnConnects()
+        => _own ??= [.. ConnectClauses.WithEquations(Composition(_classCode))];
+
+    /// <summary>
+    /// The connects of each base the class has that writes any, in <see cref="ClassElementResolver.BaseClasses"/>'s
+    /// order: each base's read once for a run over a graph that does not change, through the run's
+    /// <see cref="DiagramTypeCache"/>, rather than once for every class that extends it.
+    /// </summary>
+    internal IEnumerable<SourceConnect> BaseConnects()
+        => SourceConnects().Where(s => !s.Own).SelectMany(s => s.Connects);
+
+    /// <summary>A connect as a source writes it: its ports, and its line as written, before any map.</summary>
+    internal sealed record SourceConnect(string PortA, string PortB, DiagramConnection? Line);
+
+    /// <summary>Every connect <paramref name="code"/> writes, nested ones included.</summary>
+    internal static IReadOnlyList<SourceConnect> ConnectsIn(string code)
+        => ConnectsIn(code, ConnectClauses.WithEquations(Composition(code)));
+
+    private static IReadOnlyList<SourceConnect> ConnectsIn(
+        string code, IEnumerable<(global::modelicaParser.EquationContext Equation, ConnectClause Clause)> connects)
+        => [.. connects.Select(c => new SourceConnect(c.Clause.PortA, c.Clause.PortB, DiagramLines.FromAnnotation(code, c.Equation)))];
+
+    // The class's own connects, then each base's with the map that puts it on the class's diagram.
+    private IReadOnlyList<(string Id, CoordinateMap Map, bool Own, IReadOnlyList<SourceConnect> Connects)> SourceConnects()
     {
-        if (_nets is not null)
-            return _nets;
-        var connects = new List<(string, string)>();
-        foreach (var (_, code, _, _) in Sources())
-            connects.AddRange(ConnectClauses.WithEquations(Composition(code)).Select(c => (c.Clause.PortA, c.Clause.PortB)));
-        return _nets = new DiagramNets(connects, IsConnector);
+        if (_sources is not null)
+            return _sources;
+        var sources = new List<(string, CoordinateMap, bool, IReadOnlyList<SourceConnect>)>();
+        foreach (var (id, code, map, own) in Sources())
+        {
+            var connects = own
+                ? ConnectsIn(code, OwnConnects())
+                : _types is null || _graph.GetNode<ModelNode>(id) is not { } baseNode
+                    ? ConnectsIn(code)
+                    : _types.Connects(baseNode, _ => ConnectsIn(code));
+            sources.Add((id, map, own, connects));
+        }
+        return _sources = sources;
     }
 
     /// <summary>The net <paramref name="port"/> is on: connections joined through a shared connector,
@@ -230,10 +271,10 @@ public sealed class ConnectorLocator
         if (_written is not null)
             return _written;
         _written = [];
-        foreach (var (id, code, map, own) in Sources())
-            foreach (var (equation, clause) in ConnectClauses.WithEquations(Composition(code)))
-                if (DiagramLines.FromAnnotation(code, equation) is { } line)
-                    _written.Add(new WrittenLine(clause.PortA, clause.PortB, own ? null : id,
+        foreach (var (id, map, own, connects) in SourceConnects())
+            foreach (var connect in connects)
+                if (connect.Line is { } line)
+                    _written.Add(new WrittenLine(connect.PortA, connect.PortB, own ? null : id,
                         [.. line.Points.Select(p => map.Point(p)).Select(p => new DiagramPoint(p[0], p[1]))]));
         return _written;
     }
@@ -283,7 +324,7 @@ public sealed class ConnectorLocator
             ?.class_specifier()?.long_class_specifier()?.composition();
 
     private IReadOnlyList<ResolvedElement> Members(ModelNode node)
-        => _members ??= [.. DiagramComponents.Members(_graph, node)];
+        => _members ??= [.. DiagramComponents.Members(_graph, node, _types)];
 
     private DiagramComponent? Component(string name)
     {
@@ -291,7 +332,7 @@ public sealed class ConnectorLocator
             return known;
 
         var members = _graph.GetNode<ModelNode>(_classId) is { } node ? Members(node) : [];
-        var built = DiagramComponents.ComponentOn(_graph, _classId, Placements(), name, members);
+        var built = DiagramComponents.ComponentOn(_graph, _classId, Placements(), name, members, _types);
         ComponentsBuilt++;
         _components[name] = built;
         return built;
@@ -340,13 +381,16 @@ public sealed class ConnectorLocator
     // The class a component of the class is, declared or inherited - an inherited connection (B316)
     // names components the class's own text does not - after the redeclarations that reach it
     // (RedeclaredClass), as the image draws it.
-    private ModelNode? EffectiveComponentType(string componentName)
+    // Kept per component: the fault report asks it of each component from several places.
+    internal ModelNode? EffectiveComponentType(string componentName)
     {
+        if (_componentTypes.TryGetValue(componentName, out var known))
+            return known;
         if (_graph.GetNode<ModelNode>(_classId) is not { } node)
-            return null;
-        var member = DiagramComponents.Members(_graph, node)
+            return _componentTypes[componentName] = null;
+        var member = Members(node)
             .FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal));
-        return member is null ? null : RedeclaredClass.Of(_graph, node, member);
+        return _componentTypes[componentName] = member is null ? null : RedeclaredClass.Of(_graph, node, member, _types?.Ancestors);
     }
 
     private static (double, double) CausalityOffset(ResolvedElement member)

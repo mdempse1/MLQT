@@ -473,8 +473,8 @@ Over the Modelica Standard Library 4.1.0 the rules report 185 findings in 98 cla
 their connectors (132 of them the transformers' lines to `core`, drawn to the edge of its icon rather
 than to its connectors at the corners), 18 through a component, 13 along another line and 5 diagonal.
 A library that draws lines to an icon's edge on purpose can turn `MLQT.Diagram.LineEndOffConnector`
-off and keep the others. The rules are slower than most - about 45 seconds over MSL - which is one
-more reason they are off by default.
+off and keep the others. Over MSL the four rules add about 2 seconds to a check that otherwise takes
+about 3.
 
 ⊘ **What counts as obsolete, and who is told.** A class is obsolete when it carries the `obsolete`
 annotation itself — a short class such as `type OldAngle = Real(...) annotation(obsolete="...")`

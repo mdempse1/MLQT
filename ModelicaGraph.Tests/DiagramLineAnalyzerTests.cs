@@ -253,6 +253,48 @@ public class DiagramLineAnalyzerTests
     }
 
     [Fact]
+    public void ARunsCache_ChangesNoFault_ForClassesSharingItsComponentsAndBases()
+    {
+        // Two classes placing the same parts and extending the same base, judged with one cache across
+        // both - so the second is answered from what the first read - and each without one.
+        var graph = new DirectedGraph();
+        var root = Path.Combine(Path.GetTempPath(), "DiagramLineCacheLib");
+        GraphBuilder.LoadModelicaFile(graph, Path.Combine(root, "D", "package.mo"), Library);
+        GraphBuilder.LoadModelicaFile(graph, Path.Combine(root, "A.mo"), """
+            model A
+              extends D.Base;
+              D.Two w annotation(Placement(transformation(extent={{-10,30},{10,50}})));
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Two c annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            equation
+              connect(b.n, c.p) annotation(Line(points={{-30,0},{30,7}}));
+            end A;
+            """);
+        GraphBuilder.LoadModelicaFile(graph, Path.Combine(root, "B.mo"), """
+            model B
+              extends D.Base;
+              D.Two a annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Two c annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            equation
+              connect(b.n, c.p) annotation(Line(points={{-30,0},{30,0}}));
+              connect(b.p, c.n) annotation(Line(points={{-50,0},{-60,0},{-60,40},{60,40},{60,0},{50,0}}));
+            end B;
+            """);
+
+        var types = new DiagramTypeCache();
+        foreach (var id in new[] { "A", "B" })
+        {
+            var code = graph.GetNode<ModelicaGraph.DataTypes.ModelNode>(id)!.Definition.ModelicaCode!;
+            var cached = DiagramLineFaults.Find(graph, id, code, types);
+            var fresh = DiagramLineFaults.Find(graph, id, code);
+
+            Assert.NotEmpty(fresh);
+            Assert.Equal(fresh, cached);
+        }
+    }
+
+    [Fact]
     public void TheReport_GivesEachFaultItsLineAndWhoDrawsIt()
     {
         var graph = Load(Model(Parts, "  connect(b.n, c.p) annotation(Line(points={{-30,0},{30,0}}));"));

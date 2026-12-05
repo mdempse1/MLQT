@@ -54,6 +54,9 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
 
         var models = context.Models;
         var perClass = new List<Finding>?[models.Count];
+        // The graph does not change during an analysis, so each class placed as a component is read
+        // once for the run rather than once in every class placing it - 70% of the time over MSL.
+        var types = new DiagramTypeCache();
         Parallel.For(0, models.Count, i =>
         {
             var model = models[i];
@@ -62,7 +65,9 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
 
             try
             {
-                perClass[i] = [.. FindingsFor(context.Graph, model, enabled)];
+                // Borrowed, so the class is parsed once for everything that collects its members
+                // rather than once for each, and released again after.
+                perClass[i] = model.Definition.Borrow(_ => FindingsFor(context.Graph, model, enabled, types).ToList(), []);
             }
             catch
             {
@@ -82,10 +87,11 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
                || (code.Contains("Placement", StringComparison.Ordinal) && code.Contains("extends", StringComparison.Ordinal)));
 
     /// <summary>The findings for one class, at its own lines.</summary>
-    internal static IEnumerable<Finding> FindingsFor(DirectedGraph graph, ModelNode model, IReadOnlySet<string> enabled)
+    internal static IEnumerable<Finding> FindingsFor(
+        DirectedGraph graph, ModelNode model, IReadOnlySet<string> enabled, DiagramTypeCache? types = null)
     {
         var code = model.Definition.ModelicaCode ?? string.Empty;
-        var faults = DiagramLineFaults.Find(graph, model.Id, code)
+        var faults = DiagramLineFaults.Find(graph, model.Id, code, types)
             .Where(f => RuleOf.TryGetValue(f.Kind, out var rule) && enabled.Contains(rule));
 
         foreach (var group in faults.GroupBy(f => (f.Kind, Pair: Pair(f.PortA, f.PortB), f.Other, f.InheritedFrom)))

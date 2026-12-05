@@ -271,8 +271,9 @@ by default, with a component MLQT cannot see as "cannot tell". Its five decision
 rule per kind, `MLQT.Diagram.*`, a line's end more than one unit off its connector reported, no
 finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built on the B534
 branch** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
-`MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move. Not done: tracing where its time
-goes, and the documentation's screenshots. Retire the design note when it ships.
+`MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move, and traced: a cache for the run
+took the analyzer from 6.7 s to 1.9 s over MSL, about 2 s on a 3 s check. Not done: the
+documentation's screenshots. Retire the design note when it ships.
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 

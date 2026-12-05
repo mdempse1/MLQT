@@ -98,15 +98,21 @@ public static class DiagramLineFaults
     /// <param name="graph">The graph the class and its bases are in.</param>
     /// <param name="classId">The class's full name.</param>
     /// <param name="classCode">The class's text, which may be part-way through an edit.</param>
-    public static IReadOnlyList<DiagramLineFault> Find(DirectedGraph graph, string classId, string classCode)
+    /// <param name="types">What a run over a graph that does not change already knows about each
+    /// component's class, or null to read every class afresh (<see cref="DiagramTypeCache"/>).</param>
+    public static IReadOnlyList<DiagramLineFault> Find(
+        DirectedGraph graph, string classId, string classCode, DiagramTypeCache? types = null)
     {
-        var clauses = ConnectClauses.WithEquations(ConnectorLocator.Composition(classCode)).Where(c => !c.Clause.IsNested).ToList();
-        // With no connects of its own and no component of its own placed, nothing here can be at fault:
-        // a base's line through a base's component is the base's.
-        if (clauses.Count == 0 && DiagramPlacements.Of(classCode).Count == 0)
+        // The locator reads the class's text once for its connects, which the nets and lines share.
+        var locator = new ConnectorLocator(graph, classId, classCode, types: types);
+        var clauses = locator.OwnConnects().Where(c => !c.Clause.IsNested).ToList();
+        // With no connects of its own, only a base's line through a component the class places can be
+        // at fault, so a class with no base drawing a line, or placing nothing itself, has none: a
+        // base's line through a base's component is the base's. The bases' lines first, since a run
+        // has them already and the placements would be a parse of the class.
+        if (clauses.Count == 0 && (locator.InheritedLines().Count == 0 || DiagramPlacements.Of(classCode).Count == 0))
             return [];
 
-        var locator = new ConnectorLocator(graph, classId, classCode);
         var placed = locator.Placements();
         // What each component draws, where its icon says; its Placement box where it draws nothing.
         var boxes = placed.Select(p => (Name: p.Key, Box: locator.DrawnBox(p.Key) ?? p.Value.Box)).ToList();
@@ -115,11 +121,7 @@ public static class DiagramLineFaults
         // A base's connects join nets as the class's own do, though they are the base's to draw: a
         // polyphase source's port runs through the plug adaptor its base connected it to.
         var joins = clauses.Select(c => (c.Clause.PortA, c.Clause.PortB)).ToList();
-        if (graph.GetNode<ModelNode>(classId) is { } node)
-            foreach (var baseNode in ClassElementResolver.BaseClasses(graph, node))
-                if (baseNode.Definition.ModelicaCode is { Length: > 0 } baseCode)
-                    joins.AddRange(ConnectClauses.WithEquations(ConnectorLocator.Composition(baseCode))
-                        .Select(c => (c.Clause.PortA, c.Clause.PortB)));
+        joins.AddRange(locator.BaseConnects().Select(c => (c.PortA, c.PortB)));
 
         var nets = new DiagramNets(joins, locator.IsConnector);
 
@@ -152,9 +154,7 @@ public static class DiagramLineFaults
         }
 
         bool IsRecovered(string component)
-            => graph.GetNode<ModelNode>(classId) is { } owner
-               && DiagramComponents.Members(graph, owner).FirstOrDefault(m => m.Element.Name == component) is { } member
-               && RedeclaredClass.Of(graph, owner, member) is { IsExternalStub: true };
+            => locator.EffectiveComponentType(component) is { IsExternalStub: true };
 
         // A component MLQT cannot see is no obstacle it can judge: its Placement box says nothing of
         // what it draws, and an icon may fill a third of it.
