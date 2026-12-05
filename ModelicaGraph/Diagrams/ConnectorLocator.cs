@@ -232,14 +232,24 @@ public sealed class ConnectorLocator
     private readonly Dictionary<string, bool> _portUnknown = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether the component <paramref name="componentName"/> is declared <c>replaceable</c>: its
-    /// connectors are whatever a redeclaration makes them, so where a line meets one cannot be judged
-    /// from the class alone - as <c>MLQT.Connection.Incompatible</c> leaves such a port alone.
+    /// Whether the component <paramref name="componentName"/> is declared <c>replaceable</c>, or with a
+    /// class that is - <c>replaceable model M = TwoPin; M m;</c>: its connectors are whatever a
+    /// redeclaration makes them, so where a line meets one cannot be judged from the class alone - as
+    /// <c>MLQT.Connection.Incompatible</c> leaves such a port alone.
     /// </summary>
     public bool IsReplaceable(string componentName)
-        => _graph.GetNode<ModelNode>(_classId) is { } node
-           && Members(node).FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal)) is { } member
-           && member.Element.Prefixes.Contains("replaceable");
+    {
+        if (_isReplaceable.TryGetValue(componentName, out var known))
+            return known;
+        return _isReplaceable[componentName] =
+            _graph.GetNode<ModelNode>(_classId) is { } node
+            && Members(node).FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal)) is { } member
+            && (member.Element.Prefixes.Contains("replaceable")
+                || TypeResolver.Resolve(_graph, member.OwnerId, member.Element.Type, member.OwnerImports, _types?.Ancestors)
+                    is { ElementPrefix: { } prefix } && prefix.Contains("replaceable", StringComparison.Ordinal));
+    }
+
+    private readonly Dictionary<string, bool> _isReplaceable = new(StringComparer.Ordinal);
 
     /// <summary>The class's placements, inherited ones included, as this locator positions against.</summary>
     public IReadOnlyDictionary<string, ComponentPlacement> Placements()

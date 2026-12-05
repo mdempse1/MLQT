@@ -218,6 +218,11 @@ All taken by the user on 2026-12-05:
   a fraction of a unit inside it, which Buildings does at every volume placed 0.2 off the grid,
   reported as through it. A line is now through a component only more than one unit inside its box,
   the tolerance an end already has. That took 155 findings off Buildings and 4 off MSL, all slivers.
+  A review then found the unknown-port rule had made every undeclared signal of an expandable bus
+  "cannot tell", where before it landed anywhere on the bus (fixed: a connector component's member is
+  never unknown), and closed two narrower edges: a component of a replaceable class is "cannot tell"
+  at its ends, as `MLQT.Connection.Incompatible` has it, and a component with an unseen one inside
+  it is taken for a frame, since the unseen one may be drawn wholly inside it.
 - **Increment 3.** `DiagramLineAnalyzer` and the four rules, category `Diagrams` in the catalogue and
   the settings dialog, with `Check*` switches in the settings file and `mlqt_style_settings`.
   `CrossToolParityTests` holds the CLI/MCP path and the desktop app's service to the same findings.

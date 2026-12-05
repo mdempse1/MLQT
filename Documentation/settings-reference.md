@@ -340,7 +340,7 @@ enable it, and you can pick any level you like in place of the one shown.
 | `MLQT.Connection.Duplicate` | Warning | The same two ports connected twice in one class, either way round and however spaced. The finding is on the second, and names the line of the first. ⊗ | GUI, CLI, MCP |
 | `MLQT.Connection.DeepReference` | Error | A `connect` argument that reaches further into a component than one of that component's connectors: `connect(button.y, aero.controlBus.driverBus.x)`, through the expandable bus of component `aero` into its sub-bus. MLS §9.1 allows only `c`, `c.c2…` (through a connector of the class) and `m.c`, and Dymola refuses anything else, though OpenModelica accepts it. ⊗ | GUI, CLI, MCP |
 | `MLQT.Diagram.LineThroughComponent` | Warning | A connection's line, as its `Line` annotation draws it, crossing a component it does not join: the line runs through what that component's icon draws. The finding is on the `connect` and names the component. ⊞ | GUI, CLI, MCP |
-| `MLQT.Diagram.LineAlongAnotherLine` | Warning | A connection's line drawn along another connection's line that it is not joined to, so the diagram reads as one wire where there are two. The other line may be the class's own or one a base class draws. Names the other `connect`. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.LineAlongAnotherLine` | Warning | A connection's line drawn along another connection's line that it is not joined to, so the diagram reads as one wire where there are two. The other line may be the class's own or one a base class draws. One finding for the `connect`, naming every line it runs along. ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.LineEndOffConnector` | Warning | A line that ends more than one unit outside the connector it joins, so it stops short of the connector or runs past it. Names the port. ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.DiagonalLine` | Warning | A line with a segment that is neither horizontal nor vertical. One finding for the `connect`, listing each diagonal segment. ⊞ | GUI, CLI, MCP |
 | `MLQT.Reference.Obsolete` | Warning | A use of a class its library marks `annotation(obsolete="...")`, or of anything inside a package marked that way: a component's type, a base class, a function called, an import or a constant. The message quotes the library's, which usually names the replacement. ⊘ † | GUI, CLI, MCP |
@@ -459,13 +459,17 @@ them:
 - a `connect` inside a `for`, `if` or `when`, and a `Line` whose points are an expression
 - a component whose class is not loaded, does not resolve, is encrypted with no recovered icon, or
   extends a class that is not loaded: lines through it and lines ending on it are not judged
+- a component with one of those sitting inside it: the hidden component may be drawn wholly inside
+  it, which would make it a frame round other components, and a line may run through a frame
 - where a line ends on a connector whose class is not loaded, or that MLQT cannot find on its
-  component
-- where a line ends on a connector of a `replaceable` component, whose connectors are whatever a
-  redeclaration makes them
+  component. A signal of an expandable bus need not be declared, and a line to one may end anywhere
+  on the bus
+- where a line ends on a connector of a `replaceable` component, or of one declared with a
+  replaceable class, whose connectors are whatever a redeclaration makes them
 
-So checking a library with one of the libraries it uses left unloaded adds no finding: it can only
-take some away. A line is through a component only where it runs more than one unit inside the
+So checking a library with one of the libraries it uses left unloaded should add no finding, only
+take some away. Checked over Buildings with and without the Modelica Standard Library loaded, it
+does. A line is through a component only where it runs more than one unit inside the
 component's icon, as an end is off its connector only more than one unit outside it. A line drawn
 along the edge of a component, a fraction of a unit inside, reads as along the edge.
 

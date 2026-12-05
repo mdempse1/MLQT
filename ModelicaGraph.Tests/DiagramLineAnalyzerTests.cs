@@ -29,6 +29,20 @@ public class DiagramLineAnalyzerTests
             Pin n annotation(Placement(transformation(extent={{90,-10},{110,10}})));
             annotation(Icon(graphics={Rectangle(extent={{-100,-50},{100,50}})}));
           end Two;
+          model Orphan "A two-pin component whose base is not loaded"
+            extends Missing.Base;
+            Pin p annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+            Pin n annotation(Placement(transformation(extent={{90,-10},{110,10}})));
+            annotation(Icon(graphics={Rectangle(extent={{-100,-50},{100,50}})}));
+          end Orphan;
+          model Loose "A component with one pin whose class is not loaded, and one with no Placement"
+            Missing.Pin p;
+            Pin m;
+            annotation(Icon(graphics={Rectangle(extent={{-100,-50},{100,50}})}));
+          end Loose;
+          expandable connector Bus "A bus whose signals are not declared"
+            annotation(Icon(graphics={Rectangle(extent={{-100,-100},{100,100}})}));
+          end Bus;
           partial model Base "Two components joined by a line along y=40"
             Two b1 annotation(Placement(transformation(extent={{-80,30},{-60,50}})));
             Two b2 annotation(Placement(transformation(extent={{60,30},{80,50}})));
@@ -218,6 +232,81 @@ public class DiagramLineAnalyzerTests
         // The same line to a component that is not replaceable is.
         Assert.Single(Check(Model(Parts, "  connect(b.n, c.p) annotation(Line(points={{-30,0},{-20,0},{-20,20},{25,20},{25,0}}));"),
             RuleIds.LineEndOffConnector));
+    }
+
+    // Found by checking Buildings with MSL left out: 3,501 findings it did not give with MSL loaded.
+    [Fact]
+    public void AComponentWhoseBaseIsNotLoaded_IsNeitherInTheWayNorJudgedAtItsEnds()
+    {
+        var parts = """
+              D.Orphan a annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Orphan o annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            """;
+
+        // Through a, and ending five units short of o.p: neither is judged.
+        Assert.Empty(Check(Model(parts, "  connect(b.n, o.p) annotation(Line(points={{-30,0},{25,0}}));")));
+    }
+
+    [Fact]
+    public void AnEndOnAConnectorWhoseClassIsNotLoaded_IsNotJudged_AndOneMerelyUnplacedIs()
+    {
+        var parts = """
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Loose l annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            """;
+
+        // l.p's class is not loaded and l.q is not declared: where either is drawn is unknown.
+        Assert.Empty(Check(Model(parts, "  connect(b.n, l.p) annotation(Line(points={{-30,0},{0,0}}));")));
+        Assert.Empty(Check(Model(parts, "  connect(b.n, l.q) annotation(Line(points={{-30,0},{0,0}}));")));
+        // l.m is loaded and only has no Placement, so it lands anywhere on l, and this line stops short of l.
+        var finding = Assert.Single(Check(Model(parts, "  connect(b.n, l.m) annotation(Line(points={{-30,0},{0,0}}));")));
+        Assert.Equal(RuleIds.LineEndOffConnector, finding.RuleId);
+    }
+
+    // A signal of an expandable bus is seldom declared; it lands anywhere on the bus, as it did before
+    // the check for an unknown port, which first made every undeclared signal "cannot tell".
+    [Fact]
+    public void AnEndOnAnUndeclaredBusSignal_IsJudgedAgainstTheBus()
+    {
+        var parts = """
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Bus bus annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            """;
+
+        var finding = Assert.Single(Check(Model(parts, "  connect(b.n, bus.x) annotation(Line(points={{-30,0},{10,0}}));")));
+        Assert.Equal(RuleIds.LineEndOffConnector, finding.RuleId);
+        Assert.Empty(Check(Model(parts, "  connect(b.n, bus.x) annotation(Line(points={{-30,0},{35,0}}));")));
+    }
+
+    [Fact]
+    public void AComponentOfAReplaceableClass_IsNotJudgedForWhereTheLineEnds()
+    {
+        var parts = """
+              replaceable model M = D.Two;
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              M r annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            """;
+
+        Assert.Empty(Check(Model(parts, "  connect(b.n, r.p) annotation(Line(points={{-30,0},{25,0}}));"),
+            RuleIds.LineEndOffConnector));
+    }
+
+    // m, not loaded, sits inside f: drawn, it may lie wholly inside f and make f a frame, so a line
+    // through f is "cannot tell" - otherwise leaving m's library out could add a finding.
+    [Fact]
+    public void AComponentWithOneMLQTCannotSeeInsideIt_MayBeAFrame_AndIsNotJudged()
+    {
+        var parts = """
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Two c annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+              D.Two f annotation(Placement(transformation(extent={{-20,-20},{20,20}})));
+            """;
+        var line = "  connect(b.n, c.p) annotation(Line(points={{-30,0},{30,0}}));";
+
+        Assert.Single(Check(Model(parts, line), RuleIds.LineThroughComponent));
+        Assert.Empty(Check(Model(parts + "\n      Missing.Thing m annotation(Placement(transformation(extent={{-5,-5},{5,5}})));", line),
+            RuleIds.LineThroughComponent));
     }
 
     [Fact]

@@ -51,8 +51,12 @@ public sealed record DiagramLineFault(
 /// <para><b>What a line may run through</b>, each learnt from a false report over MSL's hand-drawn
 /// diagrams (the opt-in <c>RouteFaultCorpusTests</c>, 928 through-component reports down to 26):
 /// <list type="bullet">
+/// <item>Within a unit of a box's edge, the tolerance an end has: Buildings places volumes 0.2 off
+/// the grid and draws their port lines along the edge, a fraction inside.</item>
 /// <item>A frame - a component whose box holds another's whole, as a state graph's parallel branch
-/// holds its steps.</item>
+/// holds its steps - and a component with one MLQT cannot see sitting inside it, which may be one.</item>
+/// <item>A component MLQT cannot see (<see cref="ConnectorLocator.CanSee"/>): whatever it draws is
+/// unknown, so it is "cannot tell", never an obstacle (B535).</item>
 /// <item>A component with a connector on the line's own net, the base's connects counted: the line
 /// passes through something it is joined to.</item>
 /// <item>Its own end's component when that is a connector - a bus, a plug, one of the class's own
@@ -116,7 +120,6 @@ public static class DiagramLineFaults
         var placed = locator.Placements();
         // What each component draws, where its icon says; its Placement box where it draws nothing.
         var boxes = placed.Select(p => (Name: p.Key, Box: locator.DrawnBox(p.Key) ?? p.Value.Box)).ToList();
-        var frames = Frames(boxes);
 
         // A base's connects join nets as the class's own do, though they are the base's to draw: a
         // polyphase source's port runs through the plug adaptor its base connected it to.
@@ -149,7 +152,9 @@ public static class DiagramLineFaults
             if (!placed.TryGetValue(root, out var placement) || !locator.CanSee(root) || locator.IsReplaceable(root))
                 return null;
             var connector = locator.ConnectorBox(port);
-            if (connector is null && (IsRecovered(root) || locator.IsPortUnknown(port)))
+            // A member of a connector component - an expandable bus's signal, declared or not - lands
+            // anywhere on it, so only a member of any other component can be unknown.
+            if (connector is null && (IsRecovered(root) || (!locator.IsConnector(root) && locator.IsPortUnknown(port))))
                 return null;
             return connector is null || locator.IsConnector(root) ? Union(connector, placement.Box) : connector;
         }
@@ -159,7 +164,17 @@ public static class DiagramLineFaults
 
         // A component MLQT cannot see is no obstacle it can judge: its Placement box says nothing of
         // what it draws, and an icon may fill a third of it.
+        var unseen = boxes.Where(b => !locator.CanSee(b.Name)).Select(b => placed[b.Name].Box).ToList();
         boxes = [.. boxes.Where(b => locator.CanSee(b.Name))];
+
+        // Frames among what MLQT can see, and, for what it cannot, any component one sits inside: the
+        // unseen one may draw a box wholly inside it, which would make it a frame. Judged by its
+        // Placement box instead, a component that is a frame with the library loaded could be an
+        // obstacle without it, and leaving a library out would add a finding.
+        var frames = Frames(boxes);
+        foreach (var (name, box) in boxes)
+            if (unseen.Any(u => Inside((u[0] + u[2]) / 2, (u[1] + u[3]) / 2, box)))
+                frames.Add(name);
 
         var faults = new List<DiagramLineFault>();
         var lines = new List<Drawn>();
@@ -325,6 +340,10 @@ public static class DiagramLineFaults
                && outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
                && (outer[2] - outer[0]) * (outer[3] - outer[1]) > (inner[2] - inner[0]) * (inner[3] - inner[1]);
     }
+
+    private static bool Inside(double x, double y, double[] box)
+        => x > Math.Min(box[0], box[2]) + Epsilon && x < Math.Max(box[0], box[2]) - Epsilon
+           && y > Math.Min(box[1], box[3]) + Epsilon && y < Math.Max(box[1], box[3]) - Epsilon;
 
     private static double[] Union(double[]? a, double[] b)
         => a is null ? b : [Math.Min(a[0], b[0]), Math.Min(a[1], b[1]), Math.Max(a[2], b[2]), Math.Max(a[3], b[3])];
