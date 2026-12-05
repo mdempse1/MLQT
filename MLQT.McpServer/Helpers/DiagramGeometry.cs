@@ -151,11 +151,7 @@ internal static class DiagramGeometry
 
             var key = ConnectKey(portA, portB);
             var (endA, endB, net, obstacles, wires, grid) = Search(portA, a.Value, portB, b.Value);
-            // Then with the facings let go, then clear of components alone - a line along another is a
-            // lesser fault than one through a component - and only then ignoring both.
-            var route = GridSearch.Route(endA, endB, net, obstacles, wires, grid)
-                        ?? GridSearch.Route(endA, endB, net, obstacles, wires, grid, keepFacings: false)
-                        ?? GridSearch.Route(endA, endB, net, obstacles, [], grid, keepFacings: false);
+            var route = Tries(endA, endB, net, obstacles, wires, grid);
             if (route is null)
             {
                 FellBack.Add((portA, portB));
@@ -166,6 +162,64 @@ internal static class DiagramGeometry
             _routed.Add((key, new GridSearch.Wire(net, route)));
             return route;
         }
+
+        // As designed, then with the facings let go, then clear of components alone - a line along
+        // another is a lesser fault than one through a component. Null leaves the fallback to the caller.
+        private static IReadOnlyList<Pt>? Tries(
+            GridSearch.End endA, GridSearch.End endB, string net, IReadOnlyList<GridSearch.Obstacle> obstacles,
+            IReadOnlyList<GridSearch.Wire> wires, double grid)
+            => GridSearch.Route(endA, endB, net, obstacles, wires, grid)
+               ?? GridSearch.Route(endA, endB, net, obstacles, wires, grid, keepFacings: false)
+               ?? GridSearch.Route(endA, endB, net, obstacles, [], grid, keepFacings: false);
+
+        /// <summary>
+        /// Route <paramref name="connects"/> together, every other line fixed: their written lines out of
+        /// the way, shortest first so a fan-out's later lines find its trunk (§4), then untangled - each
+        /// that crosses another routed again against all the rest, kept where it crosses fewer
+        /// (<see cref="GridSearch.Untangle"/>, §5). The routes come back in the order given, null where an
+        /// end is not placed.
+        /// </summary>
+        /// <param name="rounds">How many rounds of untangling: none, for the measurement that compares.</param>
+        internal IReadOnlyList<IReadOnlyList<Pt>?> RouteTogether(
+            IReadOnlyList<(string PortA, string PortB)> connects, int rounds = GridSearch.Rounds)
+        {
+            Release(connects);
+            var routes = new IReadOnlyList<Pt>?[connects.Count];
+            foreach (var i in Enumerable.Range(0, connects.Count).OrderBy(i => Span(connects[i].PortA, connects[i].PortB)).ThenBy(i => i))
+                routes[i] = Route(connects[i].PortA, connects[i].PortB);
+
+            // A line that fell back stays as it is: no search found it a way, so none will now.
+            var keys = connects.Select(c => ConnectKey(c.PortA, c.PortB)).ToList();
+            var fellBack = FellBack.Select(f => ConnectKey(f.PortA, f.PortB)).ToHashSet(StringComparer.Ordinal);
+            var movable = Enumerable.Range(0, connects.Count)
+                .Where(i => routes[i] is not null && !fellBack.Contains(keys[i]))
+                .ToList();
+            if (movable.Count < 2 || rounds <= 0)
+                return routes;
+
+            var inputs = movable.Select(i => SearchFor(connects[i].PortA, connects[i].PortB)!.Value).ToList();
+            var movableKeys = movable.Select(i => keys[i]).ToHashSet(StringComparer.Ordinal);
+            var settled = Drawn().Where(d => !movableKeys.Contains(d.Key)).Select(d => d.Wire).ToList();
+            var (untangled, changed) = GridSearch.Untangle(
+                [.. inputs.Select(s => s.Net)],
+                [.. movable.Select(i => routes[i])],
+                settled,
+                (k, wires) => Tries(inputs[k].A, inputs[k].B, inputs[k].Net, inputs[k].Obstacles, wires, inputs[k].Grid),
+                rounds);
+            Untangled += changed;
+
+            for (var k = 0; k < movable.Count; k++)
+            {
+                var i = movable[k];
+                routes[i] = untangled[k];
+                _routed.RemoveAll(d => d.Key == keys[i]);
+                _routed.Add((keys[i], new GridSearch.Wire(inputs[k].Net, untangled[k]!)));
+            }
+            return routes;
+        }
+
+        /// <summary>How many lines <see cref="RouteTogether"/>'s rounds have changed, for the measurement.</summary>
+        internal int Untangled { get; private set; }
 
         /// <summary>
         /// What <see cref="Route"/> would give the search for <c>connect(portA, portB)</c> now, or null

@@ -230,6 +230,114 @@ public class RouteFaultCorpusTests
     }
 
     /// <summary>
+    /// Every class's own connects routed whole, together, as <c>route_connections</c> routes what it
+    /// picks and the image routes a class with no lines: once without the rounds of untangling and once
+    /// with them (§5), counting where lines of different nets cross and what the report finds. Written to
+    /// <c>route-faults-whole.txt</c>.
+    /// </summary>
+    [Fact]
+    public async Task RoutingEachClassWhole_WithAndWithoutUntangling_IsWrittenOut()
+    {
+        var roots = Environment.GetEnvironmentVariable(Variable);
+        if (string.IsNullOrWhiteSpace(roots))
+            return;
+
+        using var host = new TestHost();
+        foreach (var root in roots.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            await host.Libraries.AddLibraryFromDirectoryAsync(root);
+
+        var faults = new Dictionary<string, (int Without, int With)>(StringComparer.Ordinal);
+        var failures = new List<string>();
+        var better = new List<(string Id, int Without, int With)>();
+        int classes = 0, connects = 0, crossedWithout = 0, crossedWith = 0, untangled = 0;
+        double msWithout = 0, msWith = 0;
+
+        foreach (var node in host.Libraries.CombinedGraph.ModelNodes
+                     .Where(n => !n.IsExternalStub && n.Definition.ModelicaCode?.Contains("connect", StringComparison.Ordinal) == true)
+                     .OrderBy(n => n.Id, StringComparer.Ordinal))
+        {
+            var code = node.Definition.ModelicaCode!;
+            var composition = ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+                ?.class_specifier()?.long_class_specifier()?.composition();
+            var own = ConnectClauses.WithEquations(composition).Where(c => !c.Clause.IsNested)
+                .Select(c => (c.Clause.PortA, c.Clause.PortB)).ToList();
+            if (own.Count < 2)
+                continue;
+            classes++;
+            connects += own.Count;
+
+            try
+            {
+                int Crossed(DiagramGeometry.Router router, IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> routes)
+                {
+                    var count = 0;
+                    for (var i = 0; i < routes.Count; i++)
+                    for (var j = i + 1; j < routes.Count; j++)
+                        if (routes[i] is { } a && routes[j] is { } b && router.NetOf(own[i].PortA) != router.NetOf(own[j].PortA))
+                            count += RouteFaults.Crossings(a, b);
+                    return count;
+                }
+
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var plain = new DiagramGeometry.Router(host.Libraries, node.Id, code);
+                var first = plain.RouteTogether(own, rounds: 0);
+                msWithout += clock.Elapsed.TotalMilliseconds;
+
+                clock.Restart();
+                var tidy = new DiagramGeometry.Router(host.Libraries, node.Id, code);
+                var second = tidy.RouteTogether(own);
+                msWith += clock.Elapsed.TotalMilliseconds;
+                untangled += tidy.Untangled;
+
+                var (without, with) = (Crossed(plain, first), Crossed(tidy, second));
+                crossedWithout += without;
+                crossedWith += with;
+                if (with != without)
+                    better.Add((node.Id, without, with));
+
+                foreach (var (routes, isWith) in new[] { (first, false), (second, true) })
+                {
+                    var written = ConnectionLineAnnotator.Annotate(code,
+                        (a, b) => routes[own.FindIndex(c => c == (a, b))] is { } r ? r : null, (_, _) => null);
+                    foreach (var fault in RouteFaults.Find(host.Libraries, node.Id, written))
+                    {
+                        var (w, t) = faults.GetValueOrDefault(fault.Kind);
+                        faults[fault.Kind] = isWith ? (w, t + 1) : (w + 1, t);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{node.Id}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        var report = new List<string>
+        {
+            $"{classes} classes with {connects} connects of their own, each class routed whole",
+            $"crossings between nets: {crossedWithout} without untangling -> {crossedWith} with; {untangled} lines changed by the rounds",
+            $"time: {msWithout / 1000:0.0} s without -> {msWith / 1000:0.0} s with",
+            "faults, kind: without -> with",
+        };
+        foreach (var (kind, (w, t)) in faults.OrderBy(f => f.Key, StringComparer.Ordinal))
+            report.Add($"{kind}: {w} -> {t}");
+        report.Add($"exceptions: {failures.Count}");
+        report.Add(string.Empty);
+        report.Add("--- classes whose crossings changed, most first ---");
+        report.AddRange(better.OrderByDescending(b => b.Without - b.With).Take(SamplesPerKind * 2)
+            .Select(b => $"{b.Id}: {b.Without} -> {b.With}"));
+        report.Add(string.Empty);
+        report.AddRange(failures);
+
+        var path = Path.Combine(AppContext.BaseDirectory, "route-faults-whole.txt");
+        await File.WriteAllLinesAsync(path, report);
+        TestContext.Current.SendDiagnosticMessage($"Whole-class routing written to {path}");
+
+        Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
+        Assert.True(crossedWith <= crossedWithout, $"untangling added crossings: {crossedWithout} -> {crossedWith}");
+    }
+
+    /// <summary>
     /// <c>route_connections</c> given nothing (decision 2), over the same diagrams: how many of an
     /// author's lines it would change - only those breaking a rule - and what is left after it. Written
     /// to <c>route-faults-mended.txt</c>.

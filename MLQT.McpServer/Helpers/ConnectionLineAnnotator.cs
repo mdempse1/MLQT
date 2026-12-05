@@ -473,9 +473,9 @@ internal static class ConnectionLineAnnotator
 
     /// <summary>
     /// Route again the connects <paramref name="chosen"/> picks (<c>route_connections</c>, and a moved
-    /// component's lines that broke a rule): shortest first, so a fan-out's later lines find its trunk,
-    /// each against every line not being routed, and with the old lines of those being routed out of
-    /// the way. Only a line's <c>points</c> change. A connect inside a <c>for</c>, <c>if</c> or
+    /// component's lines that broke a rule), together (<see cref="DiagramGeometry.Router.RouteTogether"/>):
+    /// the old lines of those being routed out of the way, shortest first so a fan-out's later lines find
+    /// its trunk, then untangled where one crosses another. Only a line's <c>points</c> change. A connect inside a <c>for</c>, <c>if</c> or
     /// <c>when</c>, a Line whose points are not numbers and a smoothed Line are the author's, and are
     /// left as written.
     /// </summary>
@@ -508,12 +508,12 @@ internal static class ConnectionLineAnnotator
                 picked.Add((equation, clause, order));
         }
 
-        router.Release(picked.Select(p => (p.Clause.PortA, p.Clause.PortB)));
+        var routes = router.RouteTogether([.. picked.Select(p => (p.Clause.PortA, p.Clause.PortB))]);
         var edits = new List<(int Start, int Length, string Text)>();
         var changed = new List<string>();
-        foreach (var (equation, clause, _) in picked.OrderBy(p => router.Span(p.Clause.PortA, p.Clause.PortB)).ThenBy(p => p.Order))
+        foreach (var ((equation, clause, _), route) in picked.Zip(routes))
         {
-            if (router.Route(clause.PortA, clause.PortB) is not { Count: >= 2 } route)
+            if (route is not { Count: >= 2 })
             {
                 leftAlone.Add($"{Name(clause)}: a component it ends on is not placed");
                 continue;

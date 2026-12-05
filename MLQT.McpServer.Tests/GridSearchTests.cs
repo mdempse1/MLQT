@@ -72,6 +72,73 @@ public class GridSearchTests
     }
 
     [Fact]
+    public void Crossings_CountsLinesPassingThrough_NotTouchingOrLyingAlong()
+    {
+        Pt[] across = [new(-10, 0), new(10, 0)];
+
+        Assert.Equal(1, RouteFaults.Crossings(across, [new Pt(0, -10), new Pt(0, 10)]));
+        Assert.Equal(2, RouteFaults.Crossings(across, [new Pt(-5, -10), new Pt(-5, 10), new Pt(5, 10), new Pt(5, -10)]));
+        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(0, 0), new Pt(0, 10)]));      // an end on it
+        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(10, 0), new Pt(10, 10)]));    // corners meeting
+        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(-5, 0), new Pt(5, 0)]));      // along it
+        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(-20, -10), new Pt(20, 10)])); // a diagonal
+    }
+
+    // Two lines whose first, routed alone, takes a way round the second must then cross twice: the
+    // first goes from (0,0) to (40,40) and may turn up anywhere between, the second up from below at
+    // x=20 and away right at y=10.
+    private static readonly End FirstFrom = new(new Pt(0, 0), Right, null);
+    private static readonly End FirstTo = new(new Pt(40, 40), Left, null);
+    private static readonly End SecondFrom = new(new Pt(20, -20), new Facing(0, 1), null);
+    private static readonly End SecondTo = new(new Pt(60, 10), Left, null);
+
+    [Fact]
+    public void Untangling_RoutesAgainALineThatCrosses_AndKeepsItWhereItCrossesFewer()
+    {
+        var first = GridSearch.Route(FirstFrom, FirstTo, "f", [], [], 2)!;
+        var second = GridSearch.Route(SecondFrom, SecondTo, "s", [], [new Wire("f", first)], 2)!;
+        var before = RouteFaults.Crossings(first, second);
+        Assert.True(before > 0, "the case no longer needs untangling: the first route left the second a clear way");
+
+        var (routes, changed) = GridSearch.Untangle(["f", "s"], [first, second], [],
+            (i, wires) => i == 0 ? GridSearch.Route(FirstFrom, FirstTo, "f", [], wires, 2)
+                                 : GridSearch.Route(SecondFrom, SecondTo, "s", [], wires, 2));
+
+        Assert.True(changed > 0);
+        Assert.True(RouteFaults.Crossings(routes[0]!, routes[1]!) < before);
+        Assert.Equal(FirstFrom.Point, routes[0]![0]);
+        Assert.Equal(SecondTo.Point, routes[1]![^1]);
+    }
+
+    [Fact]
+    public void Untangling_LeavesAlone_ACrossingThatCannotBeHelped_AndALineThatCrossesNothing()
+    {
+        // A cross, and a search that can only offer each arm another way across the other - as where
+        // components close every way round. A route crossing as many is not taken.
+        List<Pt> up = [new(0, -20), new(0, 20)];
+        List<Pt> down = [new(-20, 0), new(20, 0)];
+        var apart = new List<Pt> { new(-40, -60), new(40, -60) };
+        var calls = 0;
+
+        var (routes, changed) = GridSearch.Untangle(["u", "d", "x"], [up, down, apart], [], (i, _) =>
+        {
+            calls++;
+            return i switch
+            {
+                0 => [new(0, -20), new(0, -10), new(2, -10), new(2, 20)],
+                1 => [new(-20, 0), new(-10, 0), new(-10, 2), new(20, 2)],
+                _ => throw new InvalidOperationException("a line that crosses nothing is not routed again"),
+            };
+        });
+
+        Assert.Equal(0, changed);
+        Assert.Same(up, routes[0]);
+        Assert.Same(down, routes[1]);
+        Assert.Same(apart, routes[2]);
+        Assert.Equal(2, calls); // one round: nothing changed, so no second
+    }
+
+    [Fact]
     public void AnotherNetsLine_IsCrossed_WhereThereIsNoWayRound_ButNeverBentOn()
     {
         // A wall of another net's line from far below to far above: the route has to cross it.

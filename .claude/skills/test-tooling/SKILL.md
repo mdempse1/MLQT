@@ -360,6 +360,12 @@ by kind before and after. **Run it after changing `ConnectionLineAnnotator.Route
 On 2026-12-05: 29 lines routed again across MSL, none fell back; throughComponent 26 to 2,
 onAnotherLine 7 to 0, noLine 4 to 0, and every other line untouched.
 
+`RoutingEachClassWhole_WithAndWithoutUntangling_IsWrittenOut` routes each class's own connects
+together, as the image routes a class with no lines, once without `GridSearch.Untangle`'s rounds and
+once with, writing `route-faults-whole.txt`: crossings between nets, faults and time for each. It
+fails if the rounds ever add a crossing. **Run it after changing `Untangle` or `RouteTogether`.** On
+2026-12-05: 1,110 crossings to 1,054, 33 lines changed, no time added.
+
 ## "Where is the time actually going?" — `dotnet-trace`
 
 `mlqt check --timings` says which *phase* a run spent its time in, and the application log keeps the

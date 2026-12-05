@@ -515,12 +515,14 @@ internal static class DiagramImage
                 : annotated with { Points = [.. annotated.Points.Select(p => map.Point(p))] }) with { Net = router.NetOf(clause.PortA) };
         }
 
-        // The rest routed shortest first, as a person lays out a fan-out: the near connection's line
-        // is the trunk the far ones share (Design/connection-routing.md §4). Ties keep the text's order.
-        foreach (var i in unannotated.OrderBy(i => router.Span(clauses[i].Clause.PortA, clauses[i].Clause.PortB)).ThenBy(i => i))
+        // The rest routed together, as route_connections would write them: shortest first, as a person
+        // lays out a fan-out, the near connection's line the trunk the far ones share, then untangled
+        // where one crosses another (Design/connection-routing.md §4 and §5).
+        var routes = router.RouteTogether([.. unannotated.Select(i => (clauses[i].Clause.PortA, clauses[i].Clause.PortB))]);
+        foreach (var (i, route) in unannotated.Zip(routes))
         {
             var clause = clauses[i].Clause;
-            if (router.Route(clause.PortA, clause.PortB) is not { Count: >= 2 } route)
+            if (route is not { Count: >= 2 })
                 continue;
             drawn[i] = new DiagramConnection(
                 [.. route.Select(p => new[] { p.X, p.Y })],

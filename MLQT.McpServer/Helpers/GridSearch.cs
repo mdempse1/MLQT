@@ -58,6 +58,58 @@ internal static class GridSearch
     // Headings: 0 right, 1 up, 2 left, 3 down.
     private static readonly (int Dx, int Dy)[] Steps = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
+    /// <summary>How many rounds <see cref="Untangle"/> runs at most.</summary>
+    internal const int Rounds = 3;
+
+    /// <summary>
+    /// Lines routed one after another, each knowing only those before it, untangled (§5 of
+    /// <c>Design/connection-routing.md</c>): for a few rounds, each line that crosses another net's line
+    /// is routed again against all the others, and the new route is kept only where it crosses fewer.
+    /// So the first line's free choice - which of two equal ways round - no longer forces a later line
+    /// across it. A route is never kept for crossing as many, so the total falls each time one changes
+    /// and the rounds end; they stop early when a round changes nothing.
+    /// </summary>
+    /// <param name="routes">The lines as first routed, in order, null where a line could not be.</param>
+    /// <param name="settled">The lines that never move: the class's other lines and its bases'.</param>
+    /// <param name="routeAgain">Line <c>i</c> routed against the given wires, or null where there is no
+    /// way through.</param>
+    /// <returns>The routes, and how many lines a round changed.</returns>
+    internal static (IReadOnlyList<IReadOnlyList<Pt>?> Routes, int Changed) Untangle(
+        IReadOnlyList<string> nets, IReadOnlyList<IReadOnlyList<Pt>?> routes, IReadOnlyList<Wire> settled,
+        Func<int, IReadOnlyList<Wire>, IReadOnlyList<Pt>?> routeAgain, int rounds = Rounds)
+    {
+        var current = routes.ToList();
+        var changed = new HashSet<int>();
+        for (var round = 0; round < rounds; round++)
+        {
+            var any = false;
+            for (var i = 0; i < current.Count; i++)
+            {
+                if (current[i] is not { Count: >= 2 } route)
+                    continue;
+                var wires = settled.Concat(current.Select((r, j) => (r, j))
+                        .Where(x => x.j != i && x.r is { Count: >= 2 })
+                        .Select(x => new Wire(nets[x.j], x.r!)))
+                    .ToList();
+                var crossings = Crossed(route, nets[i], wires);
+                if (crossings == 0)
+                    continue;
+                if (routeAgain(i, wires) is { Count: >= 2 } again && Crossed(again, nets[i], wires) < crossings)
+                {
+                    current[i] = again;
+                    changed.Add(i);
+                    any = true;
+                }
+            }
+            if (!any)
+                break;
+        }
+        return (current, changed.Count);
+
+        static int Crossed(IReadOnlyList<Pt> route, string net, IReadOnlyList<Wire> wires)
+            => wires.Where(w => w.Net != net).Sum(w => RouteFaults.Crossings(route, w.Points));
+    }
+
     /// <summary>The route from <paramref name="a"/> to <paramref name="b"/>, or null where there is none.</summary>
     /// <param name="net">The net the line is on: lines of its own net may be run along.</param>
     /// <param name="grid">The class's grid step; interior points go on it.</param>

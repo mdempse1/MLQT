@@ -1,10 +1,10 @@
 # Connection routing — design note
 
-**Status: increments 1 to 4 done (B534)** - the route-fault report (`RouteFaults`, in the layout
+**Status: increments 1 to 5 done (B534)** - the route-fault report (`RouteFaults`, in the layout
 view), the grid router (`GridSearch`) behind `add_connection` and the image, nets (fan-outs share a
-trunk, and the image dots a branch), and the two new operations, `route_connections` and
-`set_connection_points`, with a move routing again a kept line it broke. Rip-up and nudging are not
-started. This is the design for routing the connection lines the MCP server
+trunk, and the image dots a branch), the two new operations, `route_connections` and
+`set_connection_points`, with a move routing again a kept line it broke, and untangling lines routed
+together where they cross. Nudging (increment 6) is not started. This is the design for routing the connection lines the MCP server
 writes so that they avoid components and each other, which agents report as their main complaint about
 the diagram tools: the routes the server draws are not a usable starting point, so they re-draw them
 by hand. Written 2026-12-05, from a reading of the router and a probe model built through the MCP
@@ -255,7 +255,22 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
    leaves every other as MSL drew it. None falls back. Through a component 26 to 2 (both leads out of a
    terminal box drawn over its machine), on another line 7 to 0, no line 4 to 0; the ends off their
    connectors and the diagonals are not its to mend.
-5. **Routing again where lines collide** (§5). Size S.
+5. **Routing again where lines collide** (§5). Size S. **Done**, simpler than §5 had it:
+   `GridSearch.Untangle`, driven by `DiagramGeometry.Router.RouteTogether`, which `route_connections`,
+   a move's broken lines and the image's unannotated connects all go through. For up to three rounds,
+   each line that crosses another net's line is routed again against all the others, and the new route
+   is kept only where it crosses fewer. No congestion history: the search already prices a crossing, so
+   a route found with every other line present is never dearer by its own measure than the one it
+   replaces, and the count falling each time a line changes is what ends the rounds. Lines running
+   close without crossing are left to §6. `RouteFaults.Crossings` counts; `GridSearchTests` hold the
+   rule both ways.
+
+   **Measured on MSL 4.1.0** (`RouteFaultCorpusTests.RoutingEachClassWhole_...`): each of 984 classes'
+   9,503 connects routed whole, together. Crossings between nets 1,110 without the rounds, 1,054 with;
+   33 lines changed; no time to speak of (48.9 s against 48.7 s); faults 19 to 17. Shortest first
+   (increment 3) had already taken most of what the order cost, and what is left is mostly forced by
+   where the components are - which is the case for automatic placement (*Not in scope*), not for more
+   routing.
 6. If the images still look crowded: centring and nudging (§6). Size S to M.
 
 ## Not in scope

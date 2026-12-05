@@ -236,7 +236,7 @@ works and what the measurements taught. The plan, `Design/mcp-tool-consolidation
 when it landed, and its history has every measurement. Before the release, re-run the protected-build
 comparison of `Design/release-checklist.md` §7 against the 16.
 
-### Alongside: connection routing for the MCP server (B534) — increments 1 to 4 of 6 done
+### Alongside: connection routing for the MCP server (B534) — increments 1 to 5 of 6 done
 
 Agents report that the connection lines `mlqt_edit_class` draws are not a usable starting point: each
 is routed on its own, from its two connectors alone, so lines run through components and lie on other
@@ -250,7 +250,9 @@ in MSL again with none falling back and 15 faults against MSL's own 191; and net
 fan-out's lines share a trunk, routed shortest first, and the image dots where they part, which took
 the 15 to 13; and the two operations (increment 4): `route_connections`, which given nothing mends
 only the lines that break a rule (29 of MSL's 9,525, its through-component faults 26 to 2), and
-`set_connection_points`, with a move routing again a kept line it broke. Automatic placement of
+`set_connection_points`, with a move routing again a kept line it broke; and untangling (increment 5),
+which routes again a line crossing another where that crosses fewer - 5% fewer crossings over MSL,
+the rest mostly forced by placement. Automatic placement of
 components is a separate design, after this one.
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done

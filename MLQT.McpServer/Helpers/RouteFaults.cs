@@ -308,6 +308,28 @@ internal static class RouteFaults
         return (t1 - t0) * length > Epsilon;
     }
 
+    /// <summary>
+    /// How many times one line crosses the other: a segment of each passing through the inside of a
+    /// segment of the other, at right angles. Lines that only touch - an end on the other, or two
+    /// corners meeting - and lines lying along each other do not cross.
+    /// </summary>
+    internal static int Crossings(IReadOnlyList<Pt> first, IReadOnlyList<Pt> second)
+    {
+        var count = 0;
+        for (var i = 0; i + 1 < first.Count; i++)
+        for (var j = 0; j + 1 < second.Count; j++)
+        {
+            var (p, q, r, s) = (first[i], first[i + 1], second[j], second[j + 1]);
+            if (Same(p.Y, q.Y) && Same(r.X, s.X) && !Same(p.X, q.X) && !Same(r.Y, s.Y))
+                count += Inside(r.X, p.X, q.X) && Inside(p.Y, r.Y, s.Y) ? 1 : 0;
+            else if (Same(p.X, q.X) && Same(r.Y, s.Y) && !Same(p.Y, q.Y) && !Same(r.X, s.X))
+                count += Inside(p.X, r.X, s.X) && Inside(r.Y, p.Y, q.Y) ? 1 : 0;
+        }
+        return count;
+
+        static bool Inside(double v, double a, double b) => v > Math.Min(a, b) + Epsilon && v < Math.Max(a, b) - Epsilon;
+    }
+
     /// <summary>The first run, of some length, where a segment of one line lies along a segment of the
     /// other, or null. Lines that only cross, or meet at a point, do not overlap.</summary>
     internal static (Pt From, Pt To)? Overlap(IReadOnlyList<Pt> first, IReadOnlyList<Pt> second)
