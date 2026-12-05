@@ -11,6 +11,7 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Services;
 using MLQT.Services.Interfaces;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tools;
 
@@ -48,10 +49,10 @@ public sealed class DiagramTools
 
         // The same reader the image and the connection router use, so the numbers and the picture
         // cannot describe different diagrams - which they did while this had a regex of its own.
-        var placements = DiagramGeometry.Placements(_libraries, classId, code);
+        var placements = DiagramPlacements.Of(_libraries.CombinedGraph, classId, code);
 
         // The components the image draws, protected ones included (B315).
-        var components = DiagramImage.Members(_libraries, node)
+        var components = DiagramComponents.Members(_libraries.CombinedGraph, node)
             .Select(m =>
             {
                 placements.TryGetValue(m.Element.Name, out var placement);
@@ -330,7 +331,7 @@ public sealed class DiagramTools
 
         var (a, b) = (portA.Trim(), portB.Trim());
         var newClassCode = ConnectionLineAnnotator.SetPoints(
-            _libraries, classId, ctx!.ClassCode, a, b, [.. points.Select(p => new DiagramGeometry.Pt(p[0], p[1]))],
+            _libraries, classId, ctx!.ClassCode, a, b, [.. points.Select(p => new DiagramPoint(p[0], p[1]))],
             out var missing, out var nested);
         if (newClassCode is null)
             return new ToolError(missing!);

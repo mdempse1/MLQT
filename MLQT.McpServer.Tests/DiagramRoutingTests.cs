@@ -2,6 +2,7 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 using Xunit;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tests;
 
@@ -84,7 +85,7 @@ public class DiagramRoutingTests
         return host;
     }
 
-    private static IReadOnlyList<DiagramGeometry.Pt> Route(TestHost host, string classId)
+    private static IReadOnlyList<DiagramPoint> Route(TestHost host, string classId)
     {
         var code = host.Libraries.GetModelById(classId)!.Definition.ModelicaCode!;
         var route = DiagramGeometry.RouteConnection(host.Libraries, classId, code, "src.y", "f.u");
@@ -101,8 +102,8 @@ public class DiagramRoutingTests
 
         // u's icon placement is centred on (20,80) of a 200-unit icon, and f is a 20-unit box at the
         // origin: (2,8). Its diagram placement, read against the Diagram's 400-unit system, gave (-6,0).
-        Assert.Equal(new DiagramGeometry.Pt(-39, 0), route[0]);
-        Assert.Equal(new DiagramGeometry.Pt(2, 8), route[^1]);
+        Assert.Equal(new DiagramPoint(-39, 0), route[0]);
+        Assert.Equal(new DiagramPoint(2, 8), route[^1]);
     }
 
     [Fact]
@@ -115,7 +116,7 @@ public class DiagramRoutingTests
         // The icon point (20,80) lands at (2,8) from the extent centre (10,0), i.e. (12,8) from the
         // origin; turned 90 degrees about the origin that is (-8,12). Turning about the extent's
         // centre instead put it at (2,10).
-        Assert.Equal(new DiagramGeometry.Pt(-8, 12), route[^1]);
+        Assert.Equal(new DiagramPoint(-8, 12), route[^1]);
     }
 
     /// <summary>
@@ -148,7 +149,7 @@ public class DiagramRoutingTests
         Assert.Contains("transformation(extent={{-10,-10},{10,10}}, rotation=90, origin={0,-30})", code);
 
         // u is (2,8) from f's centre unturned; turned 90 degrees about the centre (0,-30), (-8,-28).
-        Assert.Equal(new DiagramGeometry.Pt(-8, -28), Route(host, "R.Sys")[^1]);
+        Assert.Equal(new DiagramPoint(-8, -28), Route(host, "R.Sys")[^1]);
         Assert.Matches(@"connect\(src\.y, f\.u\) annotation \(Line\(points=\{\{-39,0\},.*\{-8,-28\}\}", code);
     }
 
@@ -194,9 +195,9 @@ public class DiagramRoutingTests
     {
         using var host = Load();
         var code = host.Libraries.GetModelById("R.Fan")!.Definition.ModelicaCode!;
-        var placements = DiagramGeometry.Placements(host.Libraries, "R.Fan", code);
+        var placements = DiagramPlacements.Of(host.Libraries.CombinedGraph, "R.Fan", code);
         var built = new[] { "src", "f1", "f2" }
-            .Select(n => DiagramImage.ComponentOn(host.Libraries, "R.Fan", placements, n)!)
+            .Select(n => DiagramComponents.ComponentOn(host.Libraries.CombinedGraph, "R.Fan", placements, n)!)
             .ToList();
         var router = new DiagramGeometry.Router(host.Libraries, "R.Fan", code, built);
 
@@ -263,7 +264,7 @@ public class DiagramRoutingTests
     }
 
     /// <summary>Whether a poly-line ever turns straight back on itself.</summary>
-    private static bool DoublesBack(IReadOnlyList<DiagramGeometry.Pt> route)
+    private static bool DoublesBack(IReadOnlyList<DiagramPoint> route)
     {
         for (var i = 2; i < route.Count; i++)
         {
@@ -283,8 +284,8 @@ public class DiagramRoutingTests
         var route = DiagramGeometry.Route(new(20, 40), new(-1, 0), new(10, 0), new(1, 0));
 
         Assert.False(DoublesBack(route), string.Join(" ", route));
-        Assert.Equal(new DiagramGeometry.Pt(20, 40), route[0]);
-        Assert.Equal(new DiagramGeometry.Pt(10, 0), route[^1]);
+        Assert.Equal(new DiagramPoint(20, 40), route[0]);
+        Assert.Equal(new DiagramPoint(10, 0), route[^1]);
         Assert.True(route[1].X < 20);   // leaves to the left, as the first flange faces
         Assert.True(route[^2].X > 10);  // and comes into the second from its right
     }
@@ -340,7 +341,7 @@ public class DiagramRoutingTests
     [InlineData(-20, -72, 0, -1, -20, -74, 0, 1)]  // was a closed loop through {-5,-75} and {-5,-71}
     public void ARoute_NeverRunsBackOverItself(int ax, int ay, int fax, int fay, int bx, int by, int fbx, int fby)
     {
-        var (a, b) = (new DiagramGeometry.Pt(ax, ay), new DiagramGeometry.Pt(bx, by));
+        var (a, b) = (new DiagramPoint(ax, ay), new DiagramPoint(bx, by));
         var route = DiagramGeometry.Route(a, new(fax, fay), b, new(fbx, fby));
         var shown = string.Join(" ", route);
 
@@ -401,6 +402,6 @@ public class DiagramRoutingTests
 
         Assert.Equal(whole, element);
         Assert.NotNull(intoArray);
-        Assert.Equal(new DiagramGeometry.Pt(39, 40), intoArray![^1]); // sinks' input, on its left edge
+        Assert.Equal(new DiagramPoint(39, 40), intoArray![^1]); // sinks' input, on its left edge
     }
 }

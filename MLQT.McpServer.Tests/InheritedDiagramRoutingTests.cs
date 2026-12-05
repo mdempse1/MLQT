@@ -2,7 +2,8 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 using Xunit;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Tests;
 
@@ -93,7 +94,7 @@ public class InheritedDiagramRoutingTests
 
         var route = LineOf(Source(host), "connect(src.y, snk.u)");
         Assert.Equal(new Pt(-59, 0), route[0]);
-        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, [-10, -10, 10, 10]));
+        Assert.DoesNotContain(Segments(route), s => DiagramLineFaults.Crosses(s.P, s.Q, [-10, -10, 10, 10]));
         Assert.Empty(Faults(host));
         Assert.Equal(baseBefore, Source(host, "H.Base"));
     }
@@ -107,7 +108,7 @@ public class InheritedDiagramRoutingTests
 
         ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("H.Sys", null, null, null));
 
-        Assert.Null(RouteFaults.Overlap(LineOf(Source(host), "connect(o.y, p.u)"), BaseLine));
+        Assert.Null(DiagramLineFaults.Overlap(LineOf(Source(host), "connect(o.y, p.u)"), BaseLine));
         Assert.Empty(Faults(host));
     }
 

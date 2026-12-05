@@ -2,7 +2,8 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 using Xunit;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Tests;
 
@@ -139,7 +140,7 @@ public class RouteConnectionsTests
         ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("R.Sys", null, null, null));
 
         // b is the nearer, so its line is the trunk c's runs along.
-        Assert.NotNull(RouteFaults.Overlap(LineOf(Source(host), "connect(s2.y, c.u)"), LineOf(Source(host), "connect(s2.y, b.u)")));
+        Assert.NotNull(DiagramLineFaults.Overlap(LineOf(Source(host), "connect(s2.y, c.u)"), LineOf(Source(host), "connect(s2.y, b.u)")));
         Assert.Empty(Faults(host));
     }
 
@@ -390,7 +391,7 @@ public class RouteConnectionsTests
         var route = router.Route("src.y", "blk.q")!;
         Assert.Empty(router.FellBack);
         Assert.DoesNotContain(Enumerable.Range(0, route.Count - 2),
-            k => RouteFaults.Crosses(route[k], route[k + 1], [-10, -10, 10, 10]));
+            k => DiagramLineFaults.Crosses(route[k], route[k + 1], [-10, -10, 10, 10]));
     }
 
     [Fact]

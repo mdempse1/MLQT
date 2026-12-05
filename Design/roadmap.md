@@ -260,7 +260,7 @@ overlap, wrote routes unrounded, and closed gaps in the tools' answers, which to
 the design note when it ships. Automatic placement of
 components is a separate design, after this one.
 
-### Alongside: a check for badly drawn connection lines (B535) — designed, not started
+### Alongside: a check for badly drawn connection lines (B535) — built, waiting for the release
 
 The route-fault report built for B534 finds 197 faults in MSL 4.1.0's hand-drawn diagrams - lines
 through components, along other lines, off their connectors - and a library's authors hear of none of
@@ -269,8 +269,10 @@ move the half of the router that locates connectors, and the report, down into M
 register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
 by default, with a component MLQT cannot see as "cannot tell". Its five decisions are taken (one
 rule per kind, `MLQT.Diagram.*`, a line's end more than one unit off its connector reported, no
-finding for a connect with no `Line`, the moved code public in ModelicaGraph). Starts once B534 is
-merged.
+finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built on the B534
+branch** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
+`MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move. Not done: tracing where its time
+goes, and the documentation's screenshots. Retire the design note when it ships.
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 

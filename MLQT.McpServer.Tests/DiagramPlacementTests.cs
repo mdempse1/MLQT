@@ -2,6 +2,7 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 using Xunit;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tests;
 
@@ -81,9 +82,9 @@ public class DiagramPlacementTests
         return host;
     }
 
-    private static IReadOnlyDictionary<string, DiagramGeometry.Placement> Placements(TestHost host, string classId)
-        => DiagramGeometry.Placements(
-            host.Libraries, classId, host.Libraries.GetModelById(classId)!.Definition.ModelicaCode ?? "");
+    private static IReadOnlyDictionary<string, ComponentPlacement> Placements(TestHost host, string classId)
+        => DiagramPlacements.Of(
+            host.Libraries.CombinedGraph, classId, host.Libraries.GetModelById(classId)!.Definition.ModelicaCode ?? "");
 
     // --- 1. the origin --------------------------------------------------------------------------
 

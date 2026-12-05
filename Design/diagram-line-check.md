@@ -1,11 +1,12 @@
 # A check for badly drawn connection lines (B535)
 
-**Status: designed, not started.** The design for turning the MCP server's route-fault report into a
-check that the desktop app, `mlqt check` and `mlqt_check` all run: a connection line through a
-component, along another connection's line, off its connector, or diagonal. Written
-2026-12-05, after the connection-routing work (`Design/connection-routing.md`, B534) built the
-report and showed on MSL what it finds. It builds on that branch, so it starts once that is merged.
-Retire this note when the check ships.
+**Status: built on the connection-routing branch, waiting for the release.** The design for turning
+the MCP server's route-fault report into a check that the desktop app, `mlqt check` and `mlqt_check`
+all run: a connection line through a component, along another connection's line, off its connector,
+or diagonal. Written 2026-12-05, after the connection-routing work (`Design/connection-routing.md`,
+B534) built the report and showed on MSL what it finds, and built the same day on that branch, at the
+user's request. *What was built* at the end says where it departs from the design and what is not
+done. Retire this note when the check ships.
 
 ## Why
 
@@ -189,6 +190,42 @@ All taken by the user on 2026-12-05:
    suppresses it in those classes.
 4. **A connect with no `Line` is not a finding**: Modelica allows it.
 5. **The moved code is public in ModelicaGraph**, tracked in its `PublicAPI.Unshipped.txt` (§1).
+
+## What was built
+
+- **Increment 1.** The locating half and the report are `ModelicaGraph.Diagrams` (`ConnectorLocator`,
+  `DiagramPlacements`, `DiagramComponents`, `DiagramLines`, `DiagramNets`, `DiagramLineFaults`), and
+  take a `DirectedGraph`. The MCP server's `DiagramGeometry.Router` wraps a `ConnectorLocator`, and
+  `RouteFaults` maps the report to its DTO. The MCP suite passed unchanged, and the MSL corpus wrote
+  the same 197 faults, line for line, before and after. **Not done**: the `dotnet-trace` reading of
+  where the time goes, and so no cache across classes; the analyzer runs classes in parallel instead.
+- **Increment 2.** `ConnectorLocator.CanSee` and `IsReplaceable`, and the report's ends: a component
+  MLQT cannot see is neither in the way nor judged at its ends, and an end on a replaceable
+  component's connector or on a recovered class's guessed port is not judged. MSL's 197 faults are
+  unchanged by it, since nothing there is unloaded or replaceable at a line's end. **Not done**: the
+  corpus run with a library left unloaded; the unit tests hold each case instead.
+- **Increment 3.** `DiagramLineAnalyzer` and the four rules, category `Diagrams` in the catalogue and
+  the settings dialog, with `Check*` switches in the settings file and `mlqt_style_settings`.
+  `CrossToolParityTests` holds the CLI/MCP path and the desktop app's service to the same findings.
+  Over MSL (2026-12-05) it reports 185 findings in 98 classes - the report's 193 faults of the four
+  kinds, 26 lines through components being 18 connects - in 46 s of wall-clock time with the classes
+  run in parallel, barely less than the report's 50 s run one class at a time. So the time is not
+  CPU spread thin but something shared, which the trace (increment 1, not done) has to find before
+  the rules could be on by default.
+- **Increment 4.** `settings-reference.md` and `cli.md`. **Not done**: the screenshots of each kind.
+
+**Three departures from §2**, all found while building it:
+
+- **`ElementPath` is the connect's two ports, normalised and sorted (`b.n, c.p`)**, not
+  `connect(a.p,b.n)`: the form `MLQT.Connection.Duplicate` already uses for a connect, so the two rules
+  name one connect alike, and either way round is one connect. The `Discriminator` is the component,
+  the other connect's pair, or the port.
+- **One finding per connect and kind**, with every place in the message, rather than one per fault: a
+  line through one component in two segments, or with three diagonal segments, is one thing to mend.
+- **Suppression is on the class**, except for a base's line through a component the class declares,
+  which is on the component's declaration (`ElementPath` its name). A `connect` equation cannot carry
+  an annotation, and Code Review's **Suppress** already writes a class waiver for an `ElementPath` that
+  is not a simple name.
 
 ## Not in scope
 

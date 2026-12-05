@@ -15,3 +15,7 @@ override ModelicaParser.StyleRules.MixConnectionsAndEquations.VisitIf_equation(m
 static ModelicaParser.Helpers.WithinClause.NameOf(string! source) -> string?
 ModelicaParser.Icons.DiagramConnection.Net.get -> string?
 ModelicaParser.Icons.DiagramConnection.Net.init -> void
+const ModelicaParser.StyleRules.RuleIds.DiagonalLine = "MLQT.Diagram.DiagonalLine" -> string!
+const ModelicaParser.StyleRules.RuleIds.LineAlongAnotherLine = "MLQT.Diagram.LineAlongAnotherLine" -> string!
+const ModelicaParser.StyleRules.RuleIds.LineEndOffConnector = "MLQT.Diagram.LineEndOffConnector" -> string!
+const ModelicaParser.StyleRules.RuleIds.LineThroughComponent = "MLQT.Diagram.LineThroughComponent" -> string!

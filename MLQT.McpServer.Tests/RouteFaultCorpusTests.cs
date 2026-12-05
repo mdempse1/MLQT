@@ -2,6 +2,7 @@ using MLQT.McpServer.Helpers;
 using ModelicaParser.Helpers;
 using ModelicaParser.Visitors;
 using Xunit;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tests;
 
@@ -83,6 +84,7 @@ public class RouteFaultCorpusTests
         report.Add($"judged in {times.Sum(t => t.Ms) / 1000:0.0} s; median {(sorted.Count > 0 ? sorted[sorted.Count / 2] : 0):0.0} ms a class");
         report.Add("slowest:");
         report.AddRange(times.OrderByDescending(t => t.Ms).Take(5).Select(t => $"  {t.Id}: {t.Ms:0} ms for {t.Connects} connects"));
+        report.AddRange(WhatTheCheckReports(host.Libraries.CombinedGraph));
         foreach (var (kind, list) in byKind.OrderByDescending(k => k.Value.Count))
         {
             report.Add(string.Empty);
@@ -103,6 +105,29 @@ public class RouteFaultCorpusTests
 
         Assert.True(classes > 0, $"{Variable} gave no class with a connect to judge");
         Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
+    }
+
+    /// <summary>
+    /// The four <c>MLQT.Diagram.*</c> rules (B535) over the same library, every rule on, as
+    /// <c>mlqt check</c> runs them: the findings by rule and the time taken. A finding is one connect
+    /// and kind, so these are at most the report's faults less <c>noLine</c> and what the check cannot
+    /// tell; the time is the whole analysis, with its parallelism, over every readable class.
+    /// </summary>
+    private static IEnumerable<string> WhatTheCheckReports(ModelicaGraph.DirectedGraph graph)
+    {
+        var analyzer = new ModelicaGraph.Analysis.DiagramLineAnalyzer();
+        var settings = new ModelicaGraph.StyleCheckingSettings();
+        foreach (var rule in analyzer.RuleIds)
+            settings.RuleSeverities[rule] = ModelicaParser.DataTypes.RuleSeverity.Warning;
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var findings = ModelicaGraph.Analysis.GraphAnalysisRunner.Run(
+            new ModelicaGraph.Analysis.GraphAnalysisContext(graph, settings, [.. graph.ModelNodes]), [analyzer]);
+        var seconds = clock.Elapsed.TotalSeconds;
+
+        yield return $"the check: {findings.Count} findings in {findings.Select(f => f.ModelId).Distinct().Count()} classes, {seconds:0.0} s";
+        foreach (var rule in findings.GroupBy(f => f.RuleId).OrderBy(g => g.Key, StringComparer.Ordinal))
+            yield return $"  {rule.Key}: {rule.Count()}";
     }
 
     /// <summary>
@@ -154,7 +179,7 @@ public class RouteFaultCorpusTests
                 var router = new DiagramGeometry.Router(host.Libraries, node.Id, code);
                 // Why a connection found no way through, asked before it is routed: what the search
                 // finds with the other lines taken away, and with the components taken away.
-                IReadOnlyList<DiagramGeometry.Pt>? RouteAndAsk(string portA, string portB)
+                IReadOnlyList<DiagramPoint>? RouteAndAsk(string portA, string portB)
                 {
                     var inputs = router.SearchFor(portA, portB);
                     var before = router.FellBack.Count;
@@ -282,19 +307,19 @@ public class RouteFaultCorpusTests
 
             try
             {
-                int Crossed(DiagramGeometry.Router router, IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> routes)
+                int Crossed(DiagramGeometry.Router router, IReadOnlyList<IReadOnlyList<DiagramPoint>?> routes)
                 {
                     var count = 0;
                     for (var i = 0; i < routes.Count; i++)
                     for (var j = i + 1; j < routes.Count; j++)
                         if (routes[i] is { } a && routes[j] is { } b && router.NetOf(own[i].PortA) != router.NetOf(own[j].PortA))
-                            count += RouteFaults.Crossings(a, b);
+                            count += DiagramLineFaults.Crossings(a, b);
                     return count;
                 }
 
                 // Lines of different nets side by side under two grid steps apart, and segments between
                 // bends running beside a component that near: what nudging is for.
-                (int Close, int Hugs) Crowding(DiagramGeometry.Router router, IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> routes)
+                (int Close, int Hugs) Crowding(DiagramGeometry.Router router, IReadOnlyList<IReadOnlyList<DiagramPoint>?> routes)
                 {
                     var grid = router.SearchFor(own[0].PortA, own[0].PortB)?.Grid ?? 2;
                     var boxes = router.SearchFor(own[0].PortA, own[0].PortB)?.Obstacles ?? [];
@@ -314,7 +339,7 @@ public class RouteFaultCorpusTests
                 }
 
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                var results = new List<(DiagramGeometry.Router Router, IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> Routes)>();
+                var results = new List<(DiagramGeometry.Router Router, IReadOnlyList<IReadOnlyList<DiagramPoint>?> Routes)>();
                 foreach (var (way, index) in ways.Select((w, n) => (w, n)))
                 {
                     clock.Restart();
@@ -385,7 +410,7 @@ public class RouteFaultCorpusTests
     }
 
     // How many pairs of segments, one of each line, run side by side closer than `near` along some length.
-    private static int SideBySide(IReadOnlyList<DiagramGeometry.Pt> a, IReadOnlyList<DiagramGeometry.Pt> b, double near)
+    private static int SideBySide(IReadOnlyList<DiagramPoint> a, IReadOnlyList<DiagramPoint> b, double near)
     {
         var count = 0;
         for (var i = 0; i + 1 < a.Count; i++)
@@ -403,7 +428,7 @@ public class RouteFaultCorpusTests
     }
 
     // Whether segment p-q runs outside box, beside one of its edges, closer than `near`, along some length.
-    private static bool Beside(DiagramGeometry.Pt p, DiagramGeometry.Pt q, double[] box, double near)
+    private static bool Beside(DiagramPoint p, DiagramPoint q, double[] box, double near)
     {
         if (p.Y == q.Y && p.X != q.X && Math.Min(Math.Max(p.X, q.X), box[2]) - Math.Max(Math.Min(p.X, q.X), box[0]) > 1e-6)
             return (p.Y > box[3] && p.Y - box[3] < near) || (p.Y < box[1] && box[1] - p.Y < near);

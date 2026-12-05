@@ -331,11 +331,13 @@ for the old count, and 15 s for the old unfiltered search.
 
 ## "Does the route-fault report call a sound line a fault?" — MSL's diagrams, by hand
 
-`MLQT.McpServer.Tests/RouteFaultCorpusTests` runs the layout view's route-fault report (`RouteFaults`,
-B534) over every class with connects in the libraries named in `MLQT_ROUTE_FAULT_CORPUS`, and writes
-the counts with 25 samples of each kind to `route-faults.txt`, and every fault to
-`route-faults-all.txt`, beside the test assembly. It asserts only that nothing throws. **Run it after
-changing `RouteFaults`, `DiagramGeometry.Router`'s boxes, or how a Line's points are read**, and read
+`MLQT.McpServer.Tests/RouteFaultCorpusTests` runs the layout view's route-fault report
+(`ModelicaGraph.Diagrams.DiagramLineFaults`, B534/B535) over every class with connects in the
+libraries named in `MLQT_ROUTE_FAULT_CORPUS`, and writes the counts with 25 samples of each kind to
+`route-faults.txt`, with what the `MLQT.Diagram.*` check reports by rule and how long it took, and
+every fault to `route-faults-all.txt`, beside the test assembly. It asserts only that nothing throws.
+**Run it after changing `DiagramLineFaults`, `ConnectorLocator`'s boxes, or how a Line's points are
+read**, and read
 the samples: a kind whose count jumps is the report being wrong until a sample shows otherwise.
 
 ```powershell

@@ -2,7 +2,8 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 using Xunit;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Tests;
 
@@ -431,21 +432,21 @@ public class RouteFaultsTests
     [InlineData(10, -20, 10, 20, false)]   // along the right edge
     [InlineData(-20, 0, -10, 0, false)]    // stops at the left edge
     public void ASegmentCrossesABox_OnlyThroughItsInside(double x1, double y1, double x2, double y2, bool crosses)
-        => Assert.Equal(crosses, RouteFaults.Crosses(new Pt(x1, y1), new Pt(x2, y2), [-10, -10, 10, 10]));
+        => Assert.Equal(crosses, DiagramLineFaults.Crosses(new Pt(x1, y1), new Pt(x2, y2), [-10, -10, 10, 10]));
 
     [Fact]
     public void LinesThatMeetAtAPoint_DoNotOverlap()
     {
-        Assert.Null(RouteFaults.Overlap([new Pt(0, 0), new Pt(10, 0)], [new Pt(10, 0), new Pt(20, 0)]));
-        Assert.Null(RouteFaults.Overlap([new Pt(0, 0), new Pt(10, 0)], [new Pt(5, -5), new Pt(5, 5)]));
+        Assert.Null(DiagramLineFaults.Overlap([new Pt(0, 0), new Pt(10, 0)], [new Pt(10, 0), new Pt(20, 0)]));
+        Assert.Null(DiagramLineFaults.Overlap([new Pt(0, 0), new Pt(10, 0)], [new Pt(5, -5), new Pt(5, 5)]));
         Assert.Equal((new Pt(0, 5), new Pt(0, 8)),
-            RouteFaults.Overlap([new Pt(0, 0), new Pt(0, 8)], [new Pt(0, 12), new Pt(0, 5)]));
+            DiagramLineFaults.Overlap([new Pt(0, 0), new Pt(0, 8)], [new Pt(0, 12), new Pt(0, 5)]));
     }
 
     [Fact]
     public void Nets_JoinConnectsThroughASharedConnector_AndAnArraysElements()
     {
-        var nets = new RouteFaults.Nets([("a.y", "b.u"), ("b.u", "c.u"), ("g[1].p", "d.n"), ("g[2].p", "e.n"), ("x.y", "z.u")]);
+        var nets = new DiagramNets([("a.y", "b.u"), ("b.u", "c.u"), ("g[1].p", "d.n"), ("g[2].p", "e.n"), ("x.y", "z.u")]);
 
         Assert.Equal(nets.Of("a.y"), nets.Of("c.u"));
         Assert.Equal(nets.Of("d.n"), nets.Of("e.n"));
@@ -524,5 +525,5 @@ public class RouteFaultsTests
     [InlineData(-11.5, 0, 10, 0, false)]    // three units nearer the left, heading right: across it
     [InlineData(-11.5, 0, -30, 0, true)]    // ... heading left: out
     public void AnEndSegmentLeavesByTheNearerEdge_WithAUnitsSlack(double x, double y, double nx, double ny, bool leaves)
-        => Assert.Equal(leaves, RouteFaults.LeavesByNearerEdge(new Pt(x, y), new Pt(nx, ny), [-21.8, -10, 1.8, 10]));
+        => Assert.Equal(leaves, DiagramLineFaults.LeavesByNearerEdge(new Pt(x, y), new Pt(nx, ny), [-21.8, -10, 1.8, 10]));
 }

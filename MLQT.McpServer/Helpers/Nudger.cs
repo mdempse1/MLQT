@@ -1,4 +1,5 @@
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Helpers;
 
@@ -84,7 +85,7 @@ internal static class Nudger
 
             var others = Others(i).ToList();
             // A trunk its own net shares: moving one line's part of it would split it.
-            if (others.Where(o => o.Own).Any(o => RouteFaults.Overlap([p, q], o.Points) is not null))
+            if (others.Where(o => o.Own).Any(o => DiagramLineFaults.Overlap([p, q], o.Points) is not null))
                 return false;
 
             var c = Across(p);
@@ -163,16 +164,16 @@ internal static class Nudger
             for (var s = k - 1; s <= k + 1; s++)
             {
                 foreach (var o in obstacles)
-                    if (RouteFaults.Crosses(after[s], after[s + 1], o.Box) && !RouteFaults.Crosses(before[s], before[s + 1], o.Box))
+                    if (DiagramLineFaults.Crosses(after[s], after[s + 1], o.Box) && !DiagramLineFaults.Crosses(before[s], before[s + 1], o.Box))
                         return false;
             }
 
             var foreign = others.Where(o => !o.Own).Select(o => o.Points).ToList();
-            if (foreign.Sum(w => RouteFaults.Crossings(after, w)) > foreign.Sum(w => RouteFaults.Crossings(before, w)))
+            if (foreign.Sum(w => DiagramLineFaults.Crossings(after, w)) > foreign.Sum(w => DiagramLineFaults.Crossings(before, w)))
                 return false;
             foreach (var w in foreign)
             {
-                if (RouteFaults.Overlap(after, w) is not null && RouteFaults.Overlap(before, w) is null)
+                if (DiagramLineFaults.Overlap(after, w) is not null && DiagramLineFaults.Overlap(before, w) is null)
                     return false;
                 // A corner on the other line, or the other's corner on one of the changed segments.
                 if (w.Any(v => OnAny(v, after, k - 1, k + 1)) || OnAny(after[k], w, 0, w.Count - 2) || OnAny(after[k + 1], w, 0, w.Count - 2))

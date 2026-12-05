@@ -113,7 +113,7 @@ Worth checking if a hand-written settings file has stopped producing ordering fi
 `mlqt check <path>` loads only what is under that path. A reference into a library it has not loaded
 cannot resolve. Rules built on the three-state footing (`MLQT.Reference.Undeclared`,
 `MLQT.Reference.ModelReferences`, `MLQT.Reference.Obsolete`, `MLQT.Structure.DependencyCycle`, the
-`MLQT.Resource.*` and `MLQT.Connection.*` rules) then say
+`MLQT.Resource.*`, `MLQT.Connection.*` and `MLQT.Diagram.*` rules) then say
 nothing about it, since MLQT cannot tell whether it is broken — so the reference goes unchecked. Others
 report findings the code did not earn — most visibly `MLQT.Doc.ClassIcon`, which cannot see that an
 icon is inherited from `Modelica.Icons.*`.

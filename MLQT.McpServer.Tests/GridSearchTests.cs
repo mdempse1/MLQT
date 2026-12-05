@@ -1,9 +1,10 @@
 using MLQT.McpServer.Helpers;
 using Xunit;
+using ModelicaGraph.Diagrams;
 using End = MLQT.McpServer.Helpers.GridSearch.End;
-using Facing = MLQT.McpServer.Helpers.DiagramGeometry.Facing;
+using Facing = ModelicaGraph.Diagrams.DiagramFacing;
 using Obstacle = MLQT.McpServer.Helpers.GridSearch.Obstacle;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 using Wire = MLQT.McpServer.Helpers.GridSearch.Wire;
 
 namespace MLQT.McpServer.Tests;
@@ -39,7 +40,7 @@ public class GridSearchTests
 
         var route = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [], 2)!;
 
-        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, blocks[1].Box));
+        Assert.DoesNotContain(Segments(route), s => DiagramLineFaults.Crosses(s.P, s.Q, blocks[1].Box));
         Assert.Equal(new Pt(-39, 0), route[0]);
         Assert.Equal(new Pt(19, 0), route[^1]);
         Assert.Equal(6, route.Count); // out, up or down round mid, back, in: four bends
@@ -54,7 +55,7 @@ public class GridSearchTests
         var apart = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [trunk], 2)!;
         var shared = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [trunk with { Net = "n" }], 2)!;
 
-        Assert.Null(RouteFaults.Overlap(apart, trunk.Points));
+        Assert.Null(DiagramLineFaults.Overlap(apart, trunk.Points));
         Assert.Equal([new Pt(-39, 0), new Pt(19, 0)], shared);
     }
 
@@ -76,12 +77,12 @@ public class GridSearchTests
     {
         Pt[] across = [new(-10, 0), new(10, 0)];
 
-        Assert.Equal(1, RouteFaults.Crossings(across, [new Pt(0, -10), new Pt(0, 10)]));
-        Assert.Equal(2, RouteFaults.Crossings(across, [new Pt(-5, -10), new Pt(-5, 10), new Pt(5, 10), new Pt(5, -10)]));
-        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(0, 0), new Pt(0, 10)]));      // an end on it
-        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(10, 0), new Pt(10, 10)]));    // corners meeting
-        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(-5, 0), new Pt(5, 0)]));      // along it
-        Assert.Equal(0, RouteFaults.Crossings(across, [new Pt(-20, -10), new Pt(20, 10)])); // a diagonal
+        Assert.Equal(1, DiagramLineFaults.Crossings(across, [new Pt(0, -10), new Pt(0, 10)]));
+        Assert.Equal(2, DiagramLineFaults.Crossings(across, [new Pt(-5, -10), new Pt(-5, 10), new Pt(5, 10), new Pt(5, -10)]));
+        Assert.Equal(0, DiagramLineFaults.Crossings(across, [new Pt(0, 0), new Pt(0, 10)]));      // an end on it
+        Assert.Equal(0, DiagramLineFaults.Crossings(across, [new Pt(10, 0), new Pt(10, 10)]));    // corners meeting
+        Assert.Equal(0, DiagramLineFaults.Crossings(across, [new Pt(-5, 0), new Pt(5, 0)]));      // along it
+        Assert.Equal(0, DiagramLineFaults.Crossings(across, [new Pt(-20, -10), new Pt(20, 10)])); // a diagonal
     }
 
     // Two lines whose first, routed alone, takes a way round the second must then cross twice: the
@@ -97,7 +98,7 @@ public class GridSearchTests
     {
         var first = GridSearch.Route(FirstFrom, FirstTo, "f", [], [], 2)!;
         var second = GridSearch.Route(SecondFrom, SecondTo, "s", [], [new Wire("f", first)], 2)!;
-        var before = RouteFaults.Crossings(first, second);
+        var before = DiagramLineFaults.Crossings(first, second);
         Assert.True(before > 0, "the case no longer needs untangling: the first route left the second a clear way");
 
         var (routes, changed) = GridSearch.Untangle(["f", "s"], [first, second], [],
@@ -105,7 +106,7 @@ public class GridSearchTests
                                  : GridSearch.Route(SecondFrom, SecondTo, "s", [], wires, 2));
 
         Assert.True(changed > 0);
-        Assert.True(RouteFaults.Crossings(routes[0]!, routes[1]!) < before);
+        Assert.True(DiagramLineFaults.Crossings(routes[0]!, routes[1]!) < before);
         Assert.Equal(FirstFrom.Point, routes[0]![0]);
         Assert.Equal(SecondTo.Point, routes[1]![^1]);
     }
@@ -146,8 +147,8 @@ public class GridSearchTests
         List<Pt> across = [new(0, 0), new(40, 0)];
         List<Pt> up = [new(20, -20), new(20, 20)];
         List<Pt> along = [new(20, -20), new(20, 0), new(40, 0), new(40, 20)];
-        Assert.Equal(0, RouteFaults.Crossings(along, across));
-        Assert.NotNull(RouteFaults.Overlap(along, across));
+        Assert.Equal(0, DiagramLineFaults.Crossings(along, across));
+        Assert.NotNull(DiagramLineFaults.Overlap(along, across));
 
         var (routes, changed) = GridSearch.Untangle(["a", "u"], [across, up], [], (i, _) => i == 1 ? along : null);
 
@@ -167,8 +168,8 @@ public class GridSearchTests
 
         var route = GridSearch.Route(centre, far, "n", [box], [], 2)!;
 
-        Assert.True(RouteFaults.LeavesByNearerEdge(route[0], route[1], box.Box));
-        Assert.DoesNotContain(Segments(route).Skip(1), s => RouteFaults.Crosses(s.P, s.Q, box.Box));
+        Assert.True(DiagramLineFaults.LeavesByNearerEdge(route[0], route[1], box.Box));
+        Assert.DoesNotContain(Segments(route).Skip(1), s => DiagramLineFaults.Crosses(s.P, s.Q, box.Box));
     }
 
     [Fact]
@@ -184,8 +185,8 @@ public class GridSearchTests
         var route = GridSearch.Route(from, new End(new Pt(60, 0), Left, "dst"), "n", [own, wall, dst], [], 2, keepFacings: false)!;
 
         Assert.NotNull(route);
-        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, own.Box) && !RouteFaults.LeavesByNearerEdge(s.P, s.Q, own.Box));
-        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, wall.Box));
+        Assert.DoesNotContain(Segments(route), s => DiagramLineFaults.Crosses(s.P, s.Q, own.Box) && !DiagramLineFaults.LeavesByNearerEdge(s.P, s.Q, own.Box));
+        Assert.DoesNotContain(Segments(route), s => DiagramLineFaults.Crosses(s.P, s.Q, wall.Box));
     }
 
     [Fact]
@@ -297,9 +298,9 @@ public class GridSearchTests
             foreach (var (p, q) in Segments(route))
             {
                 Assert.True(p.X == q.X || p.Y == q.Y, $"{p} to {q} is diagonal");
-                Assert.DoesNotContain(blocks, o => RouteFaults.Crosses(p, q, o.Box));
+                Assert.DoesNotContain(blocks, o => DiagramLineFaults.Crosses(p, q, o.Box));
             }
-            Assert.DoesNotContain(wires, w => RouteFaults.Overlap(route, w.Points) is not null);
+            Assert.DoesNotContain(wires, w => DiagramLineFaults.Overlap(route, w.Points) is not null);
 
             wires.Add(new Wire($"n{k}", route));
         }

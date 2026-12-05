@@ -480,7 +480,9 @@ public sealed class GuidanceTools
             Check the lines with mlqt_get_class's layout view: its routeFaults lists each line that runs
             through a component (naming it), lies on another connection's line, ends off its connector,
             has a diagonal, or is missing - with coordinates. route_connections with no fields mends the
-            first, second and last kinds; an empty list means every line is sound. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
+            first, second and last kinds; an empty list means every line is sound. To find such lines across
+            a whole library, turn on the MLQT.Diagram.* rules with mlqt_style_settings and run mlqt_check:
+            they are the same report, less the missing lines. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
             shortest connection first and the others follow its trunk. The image marks with a dot each
             point where a fan-out's lines part; the dot is the picture's only, nothing is written for it.
 

@@ -1,4 +1,5 @@
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Helpers;
 
@@ -122,7 +123,7 @@ internal static class LineReshaper
     /// How far a component moved, when the move kept its size and turn - so each of its connectors
     /// moved by exactly that much. Null for a resize, a rotation or a flip, where they did not.
     /// </summary>
-    public static Pt? Translation(DiagramGeometry.Placement? before, DiagramGeometry.Placement? after)
+    public static Pt? Translation(ComponentPlacement? before, ComponentPlacement? after)
     {
         if (before is null || after is null || !Same(before.Rotation, after.Rotation))
             return null;
@@ -157,7 +158,7 @@ internal static class LineReshaper
     /// is the moved component's is read from this, since a Line need not run from the connect's first
     /// port to its second.
     /// </summary>
-    public static double DistanceTo(Pt p, DiagramGeometry.Placement placement)
+    public static double DistanceTo(Pt p, ComponentPlacement placement)
     {
         // The box as drawn, turned about its origin, not the extent as written (B528).
         var box = placement.Box;

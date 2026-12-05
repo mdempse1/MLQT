@@ -1,7 +1,8 @@
 using MLQT.McpServer.Helpers;
 using Xunit;
+using ModelicaGraph.Diagrams;
 using Obstacle = MLQT.McpServer.Helpers.GridSearch.Obstacle;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 using Wire = MLQT.McpServer.Helpers.GridSearch.Wire;
 
 namespace MLQT.McpServer.Tests;
@@ -84,14 +85,14 @@ public class NudgerTests
 
         var nudged = Nudge(["n"], [route], [], blocked)[0]!;
 
-        Assert.DoesNotContain(Enumerable.Range(0, nudged.Count - 1), s => RouteFaults.Crosses(nudged[s], nudged[s + 1], blocked[2].Box));
+        Assert.DoesNotContain(Enumerable.Range(0, nudged.Count - 1), s => DiagramLineFaults.Crosses(nudged[s], nudged[s + 1], blocked[2].Box));
         Assert.Equal(-8, nudged[2].Y); // the block closes the channel to -10..-6, and -8 is its middle
 
         // Another net's line standing in the channel from just above the line: every place nearer the
         // middle crosses it, so the line stays.
         var wall = new Wire("o", [new Pt(0, -7), new Pt(0, 9)]);
         var crossed = Nudge(["n"], [Through(at: -8, y: -50)], [wall])[0]!;
-        Assert.Equal(0, RouteFaults.Crossings(crossed, wall.Points));
+        Assert.Equal(0, DiagramLineFaults.Crossings(crossed, wall.Points));
         Assert.Equal(-8, crossed[2].Y);
     }
 

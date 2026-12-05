@@ -169,7 +169,6 @@ public sealed class ObfuscationReadinessTests
     [
         ("ConnectionLineAnnotator.cs", "v.ToString(\"0.######\", CultureInfo.InvariantCulture)", "a coordinate kept as drawn"),
         ("DiagramTools.cs", "(value == 0 ? 0 : value).ToString(System.Globalization.CultureInfo.InvariantCulture)", "a placement coordinate"),
-        ("RouteFaults.cs", "(Math.Abs(v) < Epsilon ? 0 : v).ToString(\"0.##\", CultureInfo.InvariantCulture)", "a coordinate in a route fault's detail"),
         ("Prose.cs", "return result.ToString();", "a StringBuilder"),
         ("EditClassTools.cs", "return pattern.ToString();", "a StringBuilder"),
         ("EditClassTools.cs", "return (pattern.ToString(), tokens);", "a StringBuilder"),

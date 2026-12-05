@@ -5,7 +5,8 @@ using ModelicaParser.Helpers;
 using ModelicaParser.Visitors;
 using MLQT.McpServer.Dtos;
 using MLQT.Services.Interfaces;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Helpers;
 
@@ -97,8 +98,8 @@ internal static class ConnectionLineAnnotator
         Func<string, string, IReadOnlyList<Pt>?> routeFor,
         Func<string, string, string?> colorFor)
     {
-        var before = DiagramGeometry.Placements(oldCode).GetValueOrDefault(componentName);
-        var after = DiagramGeometry.Placements(newCode).GetValueOrDefault(componentName);
+        var before = DiagramPlacements.Of(oldCode).GetValueOrDefault(componentName);
+        var after = DiagramPlacements.Of(newCode).GetValueOrDefault(componentName);
         var shift = LineReshaper.Translation(before, after);
 
         var composition = ModelicaParserHelper.Parse(newCode)?.class_definition()?.FirstOrDefault()

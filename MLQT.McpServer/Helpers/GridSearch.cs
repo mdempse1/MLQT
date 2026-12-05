@@ -1,5 +1,6 @@
-using Facing = MLQT.McpServer.Helpers.DiagramGeometry.Facing;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Facing = ModelicaGraph.Diagrams.DiagramFacing;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Helpers;
 
@@ -118,10 +119,10 @@ internal static class GridSearch
         return (current, changed.Count);
 
         static int Crossed(IReadOnlyList<Pt> route, string net, IReadOnlyList<Wire> wires)
-            => wires.Where(w => w.Net != net).Sum(w => RouteFaults.Crossings(route, w.Points));
+            => wires.Where(w => w.Net != net).Sum(w => DiagramLineFaults.Crossings(route, w.Points));
 
         static int Along(IReadOnlyList<Pt> route, string net, IReadOnlyList<Wire> wires)
-            => wires.Count(w => w.Net != net && RouteFaults.Overlap(route, w.Points) is not null);
+            => wires.Count(w => w.Net != net && DiagramLineFaults.Overlap(route, w.Points) is not null);
     }
 
     /// <summary>The route from <paramref name="a"/> to <paramref name="b"/>, or null where there is none.</summary>
@@ -375,7 +376,7 @@ internal static class GridSearch
                && end.Point.Y >= o.Box[1] - Epsilon && end.Point.Y <= o.Box[3] + Epsilon);
 
     // How far a lead with no facing may favour the farther edge: a connector at the middle, within a
-    // unit, may be left either way - RouteFaults.LeavesByNearerEdge's rule, so the two agree.
+    // unit, may be left either way - DiagramLineFaults.LeavesByNearerEdge's rule, so the two agree.
     private const double NearerEdgeTolerance = 1.0;
 
     // The lead out of an end through o: the ray from the connector along its facing, or with no facing
