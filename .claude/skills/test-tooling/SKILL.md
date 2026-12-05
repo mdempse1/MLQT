@@ -361,10 +361,12 @@ On 2026-12-05: 29 lines routed again across MSL, none fell back; throughComponen
 onAnotherLine 7 to 0, noLine 4 to 0, and every other line untouched.
 
 `RoutingEachClassWhole_WithAndWithoutUntangling_IsWrittenOut` routes each class's own connects
-together, as the image routes a class with no lines, once without `GridSearch.Untangle`'s rounds and
-once with, writing `route-faults-whole.txt`: crossings between nets, faults and time for each. It
-fails if the rounds ever add a crossing. **Run it after changing `Untangle` or `RouteTogether`.** On
-2026-12-05: 1,110 crossings to 1,054, 33 lines changed, no time added.
+together, as the image routes a class with no lines, three ways - plain, untangled
+(`GridSearch.Untangle`), and untangled then nudged (`Nudger`) - writing `route-faults-whole.txt`:
+crossings between nets, close runs between lines, segments hugging a component, faults and time for
+each. It fails if untangling or nudging ever adds a crossing. **Run it after changing `Untangle`,
+`Nudger` or `RouteTogether`.** On 2026-12-05: crossings 1,110 to 1,054 to 1,054; close runs 509 to 523
+to 225; hugs 2,004 to 2,005 to 712; no time added.
 
 ## "Where is the time actually going?" — `dotnet-trace`
 

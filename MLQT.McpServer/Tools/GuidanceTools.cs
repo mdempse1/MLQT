@@ -449,7 +449,8 @@ public sealed class GuidanceTools
 
             Connections. mlqt_edit_class's add_connection and set_component_placement route the line for
             you, orthogonally, from the real connector positions, round the other components and off the
-            other connections' lines, with its bends on the diagram's grid — so position the components first
+            other connections' lines, with its bends on the diagram's grid and each run in the middle of the
+            gap it passes through — so position the components first
             and the wiring follows. If no way round is found the answer says so. Lines are routed in the order
             you add them, so a connection added before a component is placed may cross it: add the
             connections after placing. add_connection routes only the connection it adds. set_component_placement

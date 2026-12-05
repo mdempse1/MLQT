@@ -1,10 +1,10 @@
 # Connection routing — design note
 
-**Status: increments 1 to 5 done (B534)** - the route-fault report (`RouteFaults`, in the layout
-view), the grid router (`GridSearch`) behind `add_connection` and the image, nets (fan-outs share a
-trunk, and the image dots a branch), the two new operations, `route_connections` and
-`set_connection_points`, with a move routing again a kept line it broke, and untangling lines routed
-together where they cross. Nudging (increment 6) is not started. This is the design for routing the connection lines the MCP server
+**Status: all six increments done (B534), on the branch, not yet released** - the route-fault report
+(`RouteFaults`, in the layout view), the grid router (`GridSearch`) behind `add_connection` and the
+image, nets (fan-outs share a trunk, and the image dots a branch), the two new operations,
+`route_connections` and `set_connection_points`, with a move routing again a kept line it broke,
+untangling lines routed together where they cross, and nudging each into the middle of its channel. This is the design for routing the connection lines the MCP server
 writes so that they avoid components and each other, which agents report as their main complaint about
 the diagram tools: the routes the server draws are not a usable starting point, so they re-draw them
 by hand. Written 2026-12-05, from a reading of the router and a probe model built through the MCP
@@ -271,7 +271,21 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
    (increment 3) had already taken most of what the order cost, and what is left is mostly forced by
    where the components are - which is the case for automatic placement (*Not in scope*), not for more
    routing.
-6. If the images still look crowded: centring and nudging (§6). Size S to M.
+6. If the images still look crowded: centring and nudging (§6). Size S to M. **Done**: `Nudger`, the
+   last step of `Router.RouteTogether`, so `add_connection` as well as `route_connections`, a move's
+   broken lines and the image. One rule rather than two: a segment between bends goes to the middle of
+   its channel - between the nearest component edges, other nets' lines and other parts of its own line
+   beside it, where both are within 40 units - or, open on one side, out to two grid steps from the near
+   one; three passes over every line, so lines sharing a channel spread across it. A move keeps the
+   route's shape and is kept only where it crosses no new component, overlaps no new line, adds no
+   crossing and puts no corner on another line; a trunk its net shares does not move. `NudgerTests`.
+
+   **Measured on MSL 4.1.0** (`RouteFaultCorpusTests.RoutingEachClassWhole_...`, which now routes each
+   class three ways): nudging moved 2,424 of the 9,503 lines. Lines of different nets side by side under
+   two grid steps apart 523 to 225; segments running beside a component that near 2,005 to 712;
+   crossings (1,054) and faults (17) unchanged; no time to speak of. Rendered with MSL's lines taken out,
+   LimPID and CauerLowPassOPV read as before, with drops in the middle of their gaps rather than against
+   an icon's edge.
 
 ## Not in scope
 

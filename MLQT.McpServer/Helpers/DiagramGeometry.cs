@@ -176,12 +176,14 @@ internal static class DiagramGeometry
         /// Route <paramref name="connects"/> together, every other line fixed: their written lines out of
         /// the way, shortest first so a fan-out's later lines find its trunk (§4), then untangled - each
         /// that crosses another routed again against all the rest, kept where it crosses fewer
-        /// (<see cref="GridSearch.Untangle"/>, §5). The routes come back in the order given, null where an
-        /// end is not placed.
+        /// (<see cref="GridSearch.Untangle"/>, §5) - and last nudged to the middle of their channels
+        /// (<see cref="Nudger"/>, §6). The routes come back in the order given, null where an end is not
+        /// placed.
         /// </summary>
         /// <param name="rounds">How many rounds of untangling: none, for the measurement that compares.</param>
+        /// <param name="nudge">Whether to nudge: off, for the measurement that compares.</param>
         internal IReadOnlyList<IReadOnlyList<Pt>?> RouteTogether(
-            IReadOnlyList<(string PortA, string PortB)> connects, int rounds = GridSearch.Rounds)
+            IReadOnlyList<(string PortA, string PortB)> connects, int rounds = GridSearch.Rounds, bool nudge = true)
         {
             Release(connects);
             var routes = new IReadOnlyList<Pt>?[connects.Count];
@@ -194,32 +196,44 @@ internal static class DiagramGeometry
             var movable = Enumerable.Range(0, connects.Count)
                 .Where(i => routes[i] is not null && !fellBack.Contains(keys[i]))
                 .ToList();
-            if (movable.Count < 2 || rounds <= 0)
+            if (movable.Count == 0 || (rounds <= 0 && !nudge))
                 return routes;
 
-            var inputs = movable.Select(i => SearchFor(connects[i].PortA, connects[i].PortB)!.Value).ToList();
+            var nets = movable.Select(i => NetOf(connects[i].PortA)).ToList();
             var movableKeys = movable.Select(i => keys[i]).ToHashSet(StringComparer.Ordinal);
             var settled = Drawn().Where(d => !movableKeys.Contains(d.Key)).Select(d => d.Wire).ToList();
-            var (untangled, changed) = GridSearch.Untangle(
-                [.. inputs.Select(s => s.Net)],
-                [.. movable.Select(i => routes[i])],
-                settled,
-                (k, wires) => Tries(inputs[k].A, inputs[k].B, inputs[k].Net, inputs[k].Obstacles, wires, inputs[k].Grid),
-                rounds);
-            Untangled += changed;
+            IReadOnlyList<IReadOnlyList<Pt>?> mine = [.. movable.Select(i => routes[i])];
+
+            if (movable.Count >= 2 && rounds > 0)
+            {
+                var inputs = movable.Select(i => SearchFor(connects[i].PortA, connects[i].PortB)!.Value).ToList();
+                (mine, var changed) = GridSearch.Untangle(nets, mine, settled,
+                    (k, wires) => Tries(inputs[k].A, inputs[k].B, inputs[k].Net, inputs[k].Obstacles, wires, inputs[k].Grid),
+                    rounds);
+                Untangled += changed;
+            }
+            if (nudge)
+            {
+                var before = mine;
+                mine = Nudger.Nudge(nets, mine, settled, Obstacles(), Grid());
+                Nudged += mine.Where((r, k) => !ReferenceEquals(r, before[k]) && !r!.SequenceEqual(before[k]!)).Count();
+            }
 
             for (var k = 0; k < movable.Count; k++)
             {
                 var i = movable[k];
-                routes[i] = untangled[k];
+                routes[i] = mine[k];
                 _routed.RemoveAll(d => d.Key == keys[i]);
-                _routed.Add((keys[i], new GridSearch.Wire(inputs[k].Net, untangled[k]!)));
+                _routed.Add((keys[i], new GridSearch.Wire(nets[k], mine[k]!)));
             }
             return routes;
         }
 
         /// <summary>How many lines <see cref="RouteTogether"/>'s rounds have changed, for the measurement.</summary>
         internal int Untangled { get; private set; }
+
+        /// <summary>How many lines <see cref="RouteTogether"/>'s nudging has moved, for the measurement.</summary>
+        internal int Nudged { get; private set; }
 
         /// <summary>
         /// What <see cref="Route"/> would give the search for <c>connect(portA, portB)</c> now, or null

@@ -231,9 +231,9 @@ public class RouteFaultCorpusTests
 
     /// <summary>
     /// Every class's own connects routed whole, together, as <c>route_connections</c> routes what it
-    /// picks and the image routes a class with no lines: once without the rounds of untangling and once
-    /// with them (§5), counting where lines of different nets cross and what the report finds. Written to
-    /// <c>route-faults-whole.txt</c>.
+    /// picks and the image routes a class with no lines: as first routed, untangled (§5), and untangled
+    /// and nudged (§6), counting where lines of different nets cross, run close, or run close beside a
+    /// component, and what the report finds. Written to <c>route-faults-whole.txt</c>.
     /// </summary>
     [Fact]
     public async Task RoutingEachClassWhole_WithAndWithoutUntangling_IsWrittenOut()
@@ -246,11 +246,16 @@ public class RouteFaultCorpusTests
         foreach (var root in roots.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             await host.Libraries.AddLibraryFromDirectoryAsync(root);
 
-        var faults = new Dictionary<string, (int Without, int With)>(StringComparer.Ordinal);
+        // Three ways: as first routed, untangled (§5), and untangled then nudged (§6).
+        string[] ways = ["plain", "untangled", "nudged"];
+        var faults = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        var crossed = new int[3];
+        var close = new int[3];
+        var hugs = new int[3];
+        var ms = new double[3];
         var failures = new List<string>();
         var better = new List<(string Id, int Without, int With)>();
-        int classes = 0, connects = 0, crossedWithout = 0, crossedWith = 0, untangled = 0;
-        double msWithout = 0, msWith = 0;
+        int classes = 0, connects = 0, untangled = 0, nudged = 0;
 
         foreach (var node in host.Libraries.CombinedGraph.ModelNodes
                      .Where(n => !n.IsExternalStub && n.Definition.ModelicaCode?.Contains("connect", StringComparison.Ordinal) == true)
@@ -278,33 +283,61 @@ public class RouteFaultCorpusTests
                     return count;
                 }
 
-                var clock = System.Diagnostics.Stopwatch.StartNew();
-                var plain = new DiagramGeometry.Router(host.Libraries, node.Id, code);
-                var first = plain.RouteTogether(own, rounds: 0);
-                msWithout += clock.Elapsed.TotalMilliseconds;
-
-                clock.Restart();
-                var tidy = new DiagramGeometry.Router(host.Libraries, node.Id, code);
-                var second = tidy.RouteTogether(own);
-                msWith += clock.Elapsed.TotalMilliseconds;
-                untangled += tidy.Untangled;
-
-                var (without, with) = (Crossed(plain, first), Crossed(tidy, second));
-                crossedWithout += without;
-                crossedWith += with;
-                if (with != without)
-                    better.Add((node.Id, without, with));
-
-                foreach (var (routes, isWith) in new[] { (first, false), (second, true) })
+                // Lines of different nets side by side under two grid steps apart, and segments between
+                // bends running beside a component that near: what nudging is for.
+                (int Close, int Hugs) Crowding(DiagramGeometry.Router router, IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> routes)
                 {
+                    var grid = router.SearchFor(own[0].PortA, own[0].PortB)?.Grid ?? 2;
+                    var boxes = router.SearchFor(own[0].PortA, own[0].PortB)?.Obstacles ?? [];
+                    var near = 2 * grid;
+                    var (closeRuns, hugging) = (0, 0);
+                    for (var i = 0; i < routes.Count; i++)
+                    {
+                        if (routes[i] is not { } a)
+                            continue;
+                        for (var j = i + 1; j < routes.Count; j++)
+                            if (routes[j] is { } b && router.NetOf(own[i].PortA) != router.NetOf(own[j].PortA))
+                                closeRuns += SideBySide(a, b, near);
+                        for (var k = 1; k + 2 < a.Count; k++)
+                            hugging += boxes.Count(o => Beside(a[k], a[k + 1], o.Box, near));
+                    }
+                    return (closeRuns, hugging);
+                }
+
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var results = new List<(DiagramGeometry.Router Router, IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> Routes)>();
+                foreach (var (way, index) in ways.Select((w, n) => (w, n)))
+                {
+                    clock.Restart();
+                    var router = new DiagramGeometry.Router(host.Libraries, node.Id, code);
+                    var routes = router.RouteTogether(own, rounds: way == "plain" ? 0 : GridSearch.Rounds, nudge: way == "nudged");
+                    ms[index] += clock.Elapsed.TotalMilliseconds;
+                    results.Add((router, routes));
+                    if (way == "untangled")
+                        untangled += router.Untangled;
+                    if (way == "nudged")
+                        nudged += router.Nudged;
+                }
+
+                for (var n = 0; n < 3; n++)
+                {
+                    var (router, routes) = results[n];
+                    crossed[n] += Crossed(router, routes);
+                    var (c, h) = Crowding(router, routes);
+                    close[n] += c;
+                    hugs[n] += h;
                     var written = ConnectionLineAnnotator.Annotate(code,
-                        (a, b) => routes[own.FindIndex(c => c == (a, b))] is { } r ? r : null, (_, _) => null);
+                        (a, b) => routes[own.FindIndex(x => x == (a, b))] is { } r ? r : null, (_, _) => null);
                     foreach (var fault in RouteFaults.Find(host.Libraries, node.Id, written))
                     {
-                        var (w, t) = faults.GetValueOrDefault(fault.Kind);
-                        faults[fault.Kind] = isWith ? (w, t + 1) : (w + 1, t);
+                        if (!faults.TryGetValue(fault.Kind, out var counts))
+                            faults[fault.Kind] = counts = new int[3];
+                        counts[n]++;
                     }
                 }
+                var (without, with) = (Crossed(results[0].Router, results[0].Routes), Crossed(results[2].Router, results[2].Routes));
+                if (with != without)
+                    better.Add((node.Id, without, with));
             }
             catch (Exception ex)
             {
@@ -312,18 +345,22 @@ public class RouteFaultCorpusTests
             }
         }
 
+        string Row(string what, IReadOnlyList<int> v) => $"{what}: {v[0]} -> {v[1]} -> {v[2]}";
         var report = new List<string>
         {
-            $"{classes} classes with {connects} connects of their own, each class routed whole",
-            $"crossings between nets: {crossedWithout} without untangling -> {crossedWith} with; {untangled} lines changed by the rounds",
-            $"time: {msWithout / 1000:0.0} s without -> {msWith / 1000:0.0} s with",
-            "faults, kind: without -> with",
+            $"{classes} classes with {connects} connects of their own, each class routed whole: plain -> untangled -> nudged",
+            $"{untangled} lines changed by untangling, {nudged} moved by nudging",
+            Row("crossings between nets", crossed),
+            Row("close runs (different nets side by side under two grid steps)", close),
+            Row("hugs (a segment between bends beside a component under two grid steps)", hugs),
+            $"time: {ms[0] / 1000:0.0} s -> {ms[1] / 1000:0.0} s -> {ms[2] / 1000:0.0} s",
+            "faults by kind:",
         };
-        foreach (var (kind, (w, t)) in faults.OrderBy(f => f.Key, StringComparer.Ordinal))
-            report.Add($"{kind}: {w} -> {t}");
+        foreach (var (kind, counts) in faults.OrderBy(f => f.Key, StringComparer.Ordinal))
+            report.Add("  " + Row(kind, counts));
         report.Add($"exceptions: {failures.Count}");
         report.Add(string.Empty);
-        report.Add("--- classes whose crossings changed, most first ---");
+        report.Add("--- classes whose crossings changed, plain to nudged, most first ---");
         report.AddRange(better.OrderByDescending(b => b.Without - b.With).Take(SamplesPerKind * 2)
             .Select(b => $"{b.Id}: {b.Without} -> {b.With}"));
         report.Add(string.Empty);
@@ -334,7 +371,36 @@ public class RouteFaultCorpusTests
         TestContext.Current.SendDiagnosticMessage($"Whole-class routing written to {path}");
 
         Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
-        Assert.True(crossedWith <= crossedWithout, $"untangling added crossings: {crossedWithout} -> {crossedWith}");
+        Assert.True(crossed[1] <= crossed[0], $"untangling added crossings: {crossed[0]} -> {crossed[1]}");
+        Assert.True(crossed[2] <= crossed[1], $"nudging added crossings: {crossed[1]} -> {crossed[2]}");
+    }
+
+    // How many pairs of segments, one of each line, run side by side closer than `near` along some length.
+    private static int SideBySide(IReadOnlyList<DiagramGeometry.Pt> a, IReadOnlyList<DiagramGeometry.Pt> b, double near)
+    {
+        var count = 0;
+        for (var i = 0; i + 1 < a.Count; i++)
+        for (var j = 0; j + 1 < b.Count; j++)
+        {
+            var (p, q, r, s) = (a[i], a[i + 1], b[j], b[j + 1]);
+            if (p.Y == q.Y && r.Y == s.Y && p.X != q.X && r.X != s.X && Math.Abs(p.Y - r.Y) is > 1e-6 and var d && d < near
+                && Math.Min(Math.Max(p.X, q.X), Math.Max(r.X, s.X)) - Math.Max(Math.Min(p.X, q.X), Math.Min(r.X, s.X)) > 1e-6)
+                count++;
+            else if (p.X == q.X && r.X == s.X && p.Y != q.Y && r.Y != s.Y && Math.Abs(p.X - r.X) is > 1e-6 and var e && e < near
+                && Math.Min(Math.Max(p.Y, q.Y), Math.Max(r.Y, s.Y)) - Math.Max(Math.Min(p.Y, q.Y), Math.Min(r.Y, s.Y)) > 1e-6)
+                count++;
+        }
+        return count;
+    }
+
+    // Whether segment p-q runs outside box, beside one of its edges, closer than `near`, along some length.
+    private static bool Beside(DiagramGeometry.Pt p, DiagramGeometry.Pt q, double[] box, double near)
+    {
+        if (p.Y == q.Y && p.X != q.X && Math.Min(Math.Max(p.X, q.X), box[2]) - Math.Max(Math.Min(p.X, q.X), box[0]) > 1e-6)
+            return (p.Y > box[3] && p.Y - box[3] < near) || (p.Y < box[1] && box[1] - p.Y < near);
+        if (p.X == q.X && p.Y != q.Y && Math.Min(Math.Max(p.Y, q.Y), box[3]) - Math.Max(Math.Min(p.Y, q.Y), box[1]) > 1e-6)
+            return (p.X > box[2] && p.X - box[2] < near) || (p.X < box[0] && box[0] - p.X < near);
+        return false;
     }
 
     /// <summary>

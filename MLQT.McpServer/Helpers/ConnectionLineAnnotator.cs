@@ -45,9 +45,19 @@ internal static class ConnectionLineAnnotator
         // ending on it (B392).
         var router = new DiagramGeometry.Router(libraries, classId, classCode);
         fellBack = router.FellBack;
+
+        // The connects to draw, routed together as route_connections routes them - untangled where
+        // they cross, and nudged to the middle of their channels - before the text is written.
+        var chosen = ConnectClauses.In(Composition(classCode)).Where(c => !c.IsNested && touches(c))
+            .Select(c => (c.PortA, c.PortB)).ToList();
+        var routes = router.RouteTogether(chosen);
+        // A connect written twice is routed once; both get its line.
+        var byConnect = new Dictionary<(string, string), IReadOnlyList<Pt>?>();
+        foreach (var (connect, route) in chosen.Zip(routes))
+            byConnect.TryAdd(connect, route);
         return Annotate(
             classCode,
-            router.Route,
+            (portA, portB) => byConnect.GetValueOrDefault((portA, portB)),
             (portA, portB) => ConnectorColor.Resolve(libraries, classId, portA)
                               ?? ConnectorColor.Resolve(libraries, classId, portB),
             touches);
