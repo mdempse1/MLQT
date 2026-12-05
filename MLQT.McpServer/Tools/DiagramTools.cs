@@ -158,7 +158,10 @@ public sealed class DiagramTools
 
         var newClassCode = SetPlacement(ctx.ClassCode, componentName, x1, y1, x2, y2, rotation);
         if (newClassCode is null)
-            return new ToolError($"'{classId}' has no component named '{componentName}'.");
+            return InheritedFrom(classId, componentName) is { } owner
+                ? new ToolError($"'{componentName}' is inherited from '{owner}', so its placement is that class's: " +
+                                $"move it there, or leave it and place '{classId}''s own components round it.")
+                : new ToolError($"'{classId}' has no component named '{componentName}'.");
 
         // Now that this component is positioned, bring the lines of its own connections with it so it
         // appears wired up without a further call: a line it has keeps its route, with only the end on
@@ -188,16 +191,22 @@ public sealed class DiagramTools
         var stillBroken = after.Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList();
         if (stillBroken.Count > 0)
             notes.Add($"Still to mend by hand: {string.Join("; ", stillBroken.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        var ownConnects = ConnectClauses.In(Composition(newClassCode)).ToList();
         var nowUnder = after
             .Where(f => f.Kind == RouteFaults.ThroughComponent && f.Other == componentName
                         && !onIt(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, []))
                         && !already.Any(b => b.PortA == f.PortA && b.PortB == f.PortB && b.Kind == f.Kind && b.Other == f.Other))
-            .Select(f => $"connect({f.PortA}, {f.PortB})")
-            .Distinct(StringComparer.Ordinal)
+            .Select(f => (Name: $"connect({f.PortA}, {f.PortB})",
+                          Own: ownConnects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB))))
+            .Distinct()
             .ToList();
-        if (nowUnder.Count > 0)
-            notes.Add($"'{componentName}' now sits on the line of {string.Join(", ", nowUnder)}, which this move leaves as written: " +
+        if (nowUnder.Where(u => u.Own).Select(u => u.Name).ToList() is { Count: > 0 } ownUnder)
+            notes.Add($"'{componentName}' now sits on the line of {string.Join(", ", ownUnder)}, which this move leaves as written: " +
                       "route_connections with no fields routes it round.");
+        // A base's line cannot be routed here: only the component can move off it.
+        if (nowUnder.Where(u => !u.Own).Select(u => u.Name).ToList() is { Count: > 0 } inheritedUnder)
+            notes.Add($"'{componentName}' now sits on the inherited line of {string.Join(", ", inheritedUnder)}, which is its base " +
+                      $"class's to draw: move '{componentName}' off it.");
         var note = notes.Count > 0 ? string.Join(" ", notes) : null;
 
         var result = await ClassBodyEditor.ApplyAsync(
@@ -240,7 +249,9 @@ public sealed class DiagramTools
         }
         else if (!string.IsNullOrWhiteSpace(name))
         {
-            if (ModelicaNav.FindComponent(ctx.ClassCode, name.Trim()) is null)
+            // A component the class inherits is named as well as one it declares: its own connects to it
+            // are the class's to route, though the component and the base's lines are the base's.
+            if (ModelicaNav.FindComponent(ctx.ClassCode, name.Trim()) is null && InheritedFrom(classId, name.Trim()) is null)
                 return new ToolError($"'{classId}' has no component named '{name.Trim()}'.");
             chosen = ConnectionLineAnnotator.EndingOn(name.Trim());
             if (!connects.Any(chosen))
@@ -271,6 +282,12 @@ public sealed class DiagramTools
                       "without regard to them: move a component to open a way, or set its points with set_connection_points.");
         if (outcome.LeftAlone.Count > 0)
             notes.Add($"Left as written: {string.Join("; ", outcome.LeftAlone)}.");
+        // A base's line through one of the class's own components cannot be routed here.
+        if (onlyBroken
+            && RouteFaults.Find(_libraries, classId, ctx.ClassCode)
+                .Where(f => !connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
+                .ToList() is { Count: > 0 } inheritedFaults)
+            notes.Add($"Not this class's to route: {string.Join("; ", inheritedFaults.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
         if (newClassCode != ctx.ClassCode
             && RouteFaults.Find(_libraries, classId, newClassCode)
                 .Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList() is { Count: > 0 } left)
@@ -350,6 +367,16 @@ public sealed class DiagramTools
     private static global::modelicaParser.CompositionContext? Composition(string code)
         => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
             ?.class_specifier()?.long_class_specifier()?.composition();
+
+    // The class a component of classId's is inherited from, or null when the class declares it itself
+    // or has no such component.
+    private string? InheritedFrom(string classId, string componentName)
+        => _libraries.GetModelById(classId) is { } node
+            ? ClassElementResolver.Collect(_libraries.CombinedGraph, node, includeProtected: true, includeInherited: true)
+                .FirstOrDefault(m => m.Element.Kind == ClassElementKind.Component && m.InheritedFrom is not null
+                                     && string.Equals(m.Element.Name, componentName, StringComparison.Ordinal))
+                ?.OwnerId
+            : null;
 
     private static int ToInt(double value) => (int)Math.Round(value);
 

@@ -460,6 +460,10 @@ public sealed class GuidanceTools
             answer names it. A component moved onto another connection's line leaves that line as it was,
             and the answer names it: route_connections with no fields mends it. Every other Line is left as
             written, so a route you adjust stays. No need to remove and re-add a connection after a move.
+            What a base class draws is fixed: its components and lines are in the way of yours and never
+            change, an inherited component cannot be placed here, and only this class's own connections
+            are routed ({name} may name an inherited component). A base's line through one of your
+            components is reported in routeFaults: move your component off it.
             To route lines again without moving anything, use route_connections: {portA, portB} routes that
             connection, {name} every connection of that component, and {} only the lines that run through a
             component, lie on another connection's line or have no line - every sound line, yours or the

@@ -361,14 +361,37 @@ internal static class DiagramGeometry
 
         // The class's own text, then each base's with the map that puts it on the class's diagram.
         private IEnumerable<(string Code, CoordinateMap Map, bool Own)> Sources()
+            => SourcesById().Select(s => (s.Code, s.Map, s.Own));
+
+        private IEnumerable<(string Id, string Code, CoordinateMap Map, bool Own)> SourcesById()
         {
-            yield return (_classCode, CoordinateMap.Identity, true);
+            yield return (_classId, _classCode, CoordinateMap.Identity, true);
             if (_libraries.GetModelById(_classId) is not { } node)
                 yield break;
             var maps = BaseMaps(_libraries, node, Layer.Diagram);
             foreach (var baseNode in ClassElementResolver.BaseClasses(_libraries.CombinedGraph, node))
                 if (baseNode.Definition.ModelicaCode is { Length: > 0 } code)
-                    yield return (code, maps.GetValueOrDefault(baseNode.Id, CoordinateMap.Identity), false);
+                    yield return (baseNode.Id, code, maps.GetValueOrDefault(baseNode.Id, CoordinateMap.Identity), false);
+        }
+
+        /// <summary>
+        /// The lines the class's bases write, on the class's diagram: each connect's ports, the base
+        /// that writes it and its points mapped as the image draws them. They are the bases' to change,
+        /// so the router keeps out of them and the fault report holds the class's own lines to them.
+        /// </summary>
+        internal IReadOnlyList<(string PortA, string PortB, string BaseId, IReadOnlyList<Pt> Points)> InheritedLines()
+        {
+            var lines = new List<(string, string, string, IReadOnlyList<Pt>)>();
+            foreach (var (id, code, map, own) in SourcesById())
+            {
+                if (own)
+                    continue;
+                foreach (var (equation, clause) in ConnectClauses.WithEquations(Composition(code)))
+                    if (DiagramImage.FromAnnotation(code, equation) is { } line)
+                        lines.Add((clause.PortA, clause.PortB, id,
+                            [.. line.Points.Select(p => map.Point(p)).Select(p => new Pt(p[0], p[1]))]));
+            }
+            return lines;
         }
 
         // The grid the diagram declares, else 2 (decision 3).

@@ -27,7 +27,9 @@ namespace MLQT.McpServer.Helpers;
 /// is its literal <c>points</c>, read as the image reads them, a point written twice in a row once.</para>
 ///
 /// <para><b>What it judges.</b> Only the class's own connects written directly in an equation section:
-/// a base's lines are the base's text, and one Line in a <c>for</c>, <c>if</c> or <c>when</c> is every
+/// a base's lines are the base's text - though an own line lying along one is the own line's fault,
+/// since only it can move here, and a base's line through one of the class's own components is
+/// reported under the base's connect, since only the component can move here - and one Line in a <c>for</c>, <c>if</c> or <c>when</c> is every
 /// index's or branch's at once, which is the author's to draw. A Line whose points are not literal
 /// numbers cannot be read, and a smoothed one may have diagonal control points, so neither is called
 /// diagonal.</para>
@@ -85,7 +87,9 @@ internal static class RouteFaults
         var composition = ModelicaParserHelper.Parse(classCode)?.class_definition()?.FirstOrDefault()
             ?.class_specifier()?.long_class_specifier()?.composition();
         var clauses = ConnectClauses.WithEquations(composition).Where(c => !c.Clause.IsNested).ToList();
-        if (clauses.Count == 0)
+        // With no connects of its own and no component of its own placed, nothing here can be at fault:
+        // a base's line through a base's component is the base's.
+        if (clauses.Count == 0 && DiagramGeometry.Placements(classCode).Count == 0)
             return [];
 
         var router = new DiagramGeometry.Router(libraries, classId, classCode);
@@ -136,6 +140,7 @@ internal static class RouteFaults
 
         var faults = new List<RouteFault>();
         var lines = new List<Drawn>();
+        var inherited = router.InheritedLines();
         foreach (var (equation, clause) in clauses)
         {
             var (portA, portB) = (clause.PortA, clause.PortB);
@@ -215,7 +220,39 @@ internal static class RouteFaults
                     faults.Add(new RouteFault(portA, portB, OnAnotherLine, $"connect({other.PortA}, {other.PortB})",
                         $"the line runs along connect({other.PortA}, {other.PortB})'s line from {P(run.From)} to {P(run.To)}, so it reads as one connection"));
             }
+            // A base's line is as much in the picture as the class's own, and it cannot move here: a line
+            // of the class's own along one is this line's fault, whatever the text order.
+            foreach (var (otherA, otherB, baseId, otherPoints) in inherited)
+            {
+                if (nets.Of(otherA) != net && Overlap(drawn.Points, otherPoints) is { } run)
+                    faults.Add(new RouteFault(portA, portB, OnAnotherLine, $"connect({otherA}, {otherB})",
+                        $"the line runs along connect({otherA}, {otherB})'s line, inherited from '{baseId}', from {P(run.From)} to {P(run.To)}, so it reads as one connection"));
+            }
             lines.Add(drawn);
+        }
+
+        // A base's line through one of the class's own components: the line is the base's and cannot
+        // move here, but the component can, so it is the class's fault to report - as after a move that
+        // put a component on an inherited line. Named by the base's connect, with the component as Other.
+        var own = DiagramGeometry.Placements(classCode).Keys.ToHashSet(StringComparer.Ordinal);
+        foreach (var (otherA, otherB, baseId, otherPoints) in inherited)
+        {
+            var net = nets.Of(otherA);
+            var ends = new[] { Root(otherA), Root(otherB) };
+            foreach (var (name, box) in boxes)
+            {
+                if (!own.Contains(name) || frames.Contains(name) || ends.Contains(name)
+                    || netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
+                    continue;
+                for (var i = 0; i + 1 < otherPoints.Count; i++)
+                    if (Crosses(otherPoints[i], otherPoints[i + 1], box))
+                    {
+                        faults.Add(new RouteFault(otherA, otherB, ThroughComponent, name,
+                            $"the line inherited from '{baseId}' runs from {P(otherPoints[i])} to {P(otherPoints[i + 1])} through '{name}', " +
+                            $"drawn at {Box(box)}: the line is the base's, so move '{name}'"));
+                        break;
+                    }
+            }
         }
 
         return faults;

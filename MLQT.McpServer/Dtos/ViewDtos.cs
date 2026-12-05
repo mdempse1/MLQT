@@ -213,8 +213,10 @@ public sealed record DiagramLayoutResult(
 
 /// <summary>
 /// One thing wrong with the line a <c>connect(PortA, PortB)</c> is drawn with. Kind is one of
-/// throughComponent (a segment crosses a component's box; Other names it), onAnotherLine (a segment lies
-/// along a line of a connection not joined to this one; Other is that connect), endOffConnector (an end
+/// throughComponent (a segment crosses a component's box; Other names it - and a base class's line
+/// through one of the class's own components is reported under the base's connect), onAnotherLine (a
+/// segment lies along a line of a connection not joined to this one, the class's own or a base's; Other
+/// is that connect), endOffConnector (an end
 /// of the line is not where the connector is drawn; Other is the port), diagonal (a segment is neither
 /// horizontal nor vertical) and noLine (both ends are placed but the connect has no Line, so other tools
 /// draw nothing for it). Detail says where, in diagram coordinates.

@@ -41,7 +41,9 @@ stdio; reuses the service layer with no UI at all.
   so a rule taught to one - what is a frame, which segment may cross an end's own component - is
   taught to the other, with a test that routes and then judges. `ConnectionLineAnnotator` writes
   lines (only `points` change), and the image routes the class's own unannotated connects as
-  `route_connections` would write them. The design, the user's decisions and the MSL figures are in
+  `route_connections` would write them. What a base class draws is fixed: in the way, never
+  rewritten, and the report judges the class's own lines against it (`InheritedDiagramRoutingTests`,
+  `Router.InheritedLines`). The design, the user's decisions and the MSL figures are in
   `Design/connection-routing.md`; the opt-in MSL corpus (`RouteFaultCorpusTests`) is in the
   `test-tooling` skill, and is run after changing any of these
 

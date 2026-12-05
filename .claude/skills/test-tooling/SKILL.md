@@ -358,8 +358,9 @@ made the router and the report agree (frames, centre ports, leads), 9 faults, 47
 `MendingEveryClass_ChangesOnlyBrokenLines_AndIsWrittenOut` is `route_connections` given nothing over
 every class with a fault, writing `route-faults-mended.txt`: how many lines it changed and the faults
 by kind before and after. **Run it after changing `ConnectionLineAnnotator.RouteAgain` or `Breaking`.**
-On 2026-12-05: 28 lines routed again across MSL, none fell back; throughComponent 26 to 2,
-onAnotherLine 7 to 0, noLine 4 to 0, and every other line untouched.
+On 2026-12-05: 34 lines routed again across MSL, none fell back; throughComponent 26 to 2,
+onAnotherLine 13 to 0 (6 of them own lines along a base's, which the report holds to since the
+inheritance review), noLine 4 to 0, and every other line untouched.
 
 `RoutingEachClassWhole_WithAndWithoutUntangling_IsWrittenOut` routes each class's own connects
 together, as the image routes a class with no lines, three ways - plain, untangled

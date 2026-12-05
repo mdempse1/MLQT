@@ -327,6 +327,18 @@ off its connector 149 to 148; each class routed whole, 13 faults where there wer
 (1,054), close runs 252 (225), hugs 722 (712) - a component with a centre port is now in the way of
 the other lines too, where it had been lifted for its own.
 
+**A base class's diagram is fixed**, and a second look at the branch checked it is held so. Its
+components and written lines are in the way of every line the class routes, under its `DiagramMap`,
+and are never released, untangled, nudged or rewritten; only the class's own connects are routed. Four
+gaps were closed (`InheritedDiagramRoutingTests`): the report now holds a line of the class's own to a
+base's line (`onAnotherLine`, naming the base's connect), and reports a base's line through a
+component the class declares under the base's connect, since only the component can move here;
+`route_connections{name}` takes an inherited component; moving one is refused with the class it comes
+from; and a move onto a base's line says to move the component off it. On MSL 4.1.0 the report finds 6
+own lines along a base's, every one real: the DC machines' electrical lines drawn along the thermal
+lines `PartialBasicDCMachine` draws. `route_connections` given nothing moves all 6 off them (34 lines
+routed again in all, onAnotherLine 13 to 0); no base line runs through a component a class declares.
+
 Two things the review raised are left as they are, on purpose. A hand-drawn segment a few tenths off
 level is not "along" to either the router or the report, so they agree, and making both tolerant is
 work for when a corpus shows it matters. The elements of an array connector are one net, so lines to
