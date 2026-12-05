@@ -4,8 +4,11 @@ namespace MLQT.McpServer.Dtos;
 // it (or what it contains) without reading its full source. See ViewTools.
 
 /// <summary>The public interface of a class: how to use it without reading its implementation. Parameters,
-/// connectors, components and the function signature include members inherited via extends (each marked
-/// with the base class it came from) unless include_inherited is false.</summary>
+/// connectors, components, replaceable classes and the function signature include members inherited via
+/// extends (each marked with the base class it came from) unless include_inherited is false.
+/// Extends is the class's own extends clauses as written; Bases is every class it inherits from,
+/// transitively, as full ids nearest first, and UnloadedBases each base written that does not resolve
+/// ("Name, extended by Class"), so a chain cut short by a library not loaded does not read as complete.</summary>
 public sealed record ClassInterfaceView(
     string Id,
     string Name,
@@ -17,7 +20,28 @@ public sealed record ClassInterfaceView(
     IReadOnlyList<ConnectorView> Connectors,
     IReadOnlyList<MemberView> PublicComponents,
     FunctionSignatureView? FunctionSignature,
-    bool RecoveredFromDocumentation = false);
+    bool RecoveredFromDocumentation = false,
+    IReadOnlyList<ReplaceableClassView>? ReplaceableClasses = null,
+    IReadOnlyList<string>? Bases = null,
+    IReadOnlyList<string>? UnloadedBases = null);
+
+/// <summary>
+/// A replaceable class of a class - <c>replaceable package Medium = PartialMedium</c> - which a user of
+/// the class configures with a redeclaration, as a parameter is set with a modification. Type is the
+/// class it is declared as, as written; Replaceable is false for one a <c>redeclare</c> without
+/// <c>replaceable</c> fixed. RedeclaredTo is the class a redeclaration on the way down from this class
+/// makes it (an extends clause's <c>redeclare package Medium = Water</c>): its id, or the name as written
+/// when that class is not loaded; null when nothing redeclares it.
+/// </summary>
+public sealed record ReplaceableClassView(
+    string Name,
+    string? ClassType,
+    string? Type,
+    string? TypeModification,
+    string? Description,
+    string? InheritedFrom,
+    bool Replaceable = true,
+    string? RedeclaredTo = null);
 
 /// <summary>A settable parameter/constant (or a function argument). InheritedFrom is the base class id
 /// it comes from, or null if declared in the class itself. Default is the value it takes, and ModifiedIn
@@ -39,7 +63,8 @@ public sealed record ParameterView(
     string? InheritedFrom,
     string? Unit = null,
     string? ModifiedIn = null,
-    string? ArraySubscripts = null);
+    string? ArraySubscripts = null,
+    string? RedeclaredTo = null);
 
 /// <summary>A connector member (physical connector, or a causal signal port). ArraySubscripts are its
 /// dimensions as written, null for a scalar: <c>RealInput u[n]</c> is a vector of ports, connected
@@ -54,17 +79,22 @@ public sealed record ConnectorView(
     string? InheritedFrom,
     string? Unit = null,
     string? Condition = null,
-    string? ArraySubscripts = null);
+    string? ArraySubscripts = null,
+    string? RedeclaredTo = null);
 
 /// <summary>A public component that is neither a parameter nor a connector (e.g. a record field).
-/// ArraySubscripts are its dimensions as written, null for a scalar.</summary>
+/// ArraySubscripts are its dimensions as written, null for a scalar. RedeclaredTo, here and on a
+/// parameter or connector, is the class a redeclaration makes an inherited component in this class
+/// (<c>extends Template(redeclare Diesel engine)</c>): its id, or the name as written when that class is
+/// not loaded; null when nothing redeclares it, and Type is then what it is.</summary>
 public sealed record MemberView(
     string Name,
     string? Type,
     string? Description,
     string? InheritedFrom,
     string? Unit = null,
-    string? ArraySubscripts = null);
+    string? ArraySubscripts = null,
+    string? RedeclaredTo = null);
 
 /// <summary>A function's inputs and outputs, in declaration order.</summary>
 public sealed record FunctionSignatureView(

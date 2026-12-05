@@ -380,6 +380,18 @@ because listing it without saying so tells you that you can connect to a port th
 Where the expression is past what MLQT evaluates, the connector **is** drawn: showing a port that is
 switched off is a smaller lie than hiding one that is switched on.
 
+**The interface view is the class's whole interface**, not what its own text declares. Members
+inherited through `extends` are merged in and say where they came from (`inheritedFrom`), and
+`replaceableClasses` lists the classes a user of the class configures by redeclaration -
+`replaceable package Medium` in a fluid base, `replaceable model FlowModel` - with the base they are
+declared in. Where a redeclaration between the class and that base changes one, `redeclaredTo` says
+what it is now: a `WaterPipe` that `extends Pipe(redeclare package Medium = Water)` still lists
+`Medium`, as `Water`, and a template's `replaceable Engine engine` redeclared as `Diesel` in a `Car`
+says so on the component. `extends` is the class's own clauses as written; `bases` is every base,
+nearest first, and `unloadedBases` names any that is not loaded, so a short list does not read as
+complete. A class recovered from an encrypted library's documentation is given what its readable
+bases declare and the documentation left out.
+
 `mlqt_get_class`'s elements view also reports what an instance is given that is not a value. `arraySubscripts`
 are a component's dimensions as written (`Real[2] x[3]` is `[3, 2]`, the declaration's first), and
 are null for a scalar. The interface view gives them on every parameter, connector, public component

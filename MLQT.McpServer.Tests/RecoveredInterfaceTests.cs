@@ -218,6 +218,50 @@ public class RecoveredInterfaceTests
     }
 
     [Fact]
+    public void TheInterfaceTakesWhatAReadableBaseDeclaresAndTheDocumentationDoesNot()
+    {
+        // The elements view merged a stub's readable bases (B318); the interface view, which is the one
+        // an agent reads to use the class, gave the vendor's tables alone - so a medium the base makes
+        // replaceable, and a parameter the tables left out, were not in it.
+        using var host = WithStubs(Documented(
+            "Vendor.BMS.Cooler",
+            parameters: [Member("k", "Gain")],
+            connectors: [Member("u", "Input signal")],
+            extends: ["Base.Partial"]));
+        var path = host.WriteMoFile("Base.mo", """
+            package Base
+              package Media "media"
+              end Media;
+              partial model Partial "a base"
+                replaceable package Medium = Base.Media "the medium";
+                parameter Real T0 = 293.15 "start temperature";
+                input Real u "in";
+              end Partial;
+            end Base;
+            """);
+        host.Libraries.AddLibraryFromFileAsync(path).GetAwaiter().GetResult();
+        var views = new ViewTools(host.Libraries);
+
+        var view = ToolAssert.Ok<ClassInterfaceView>(views.GetClassInterface("Vendor.BMS.Cooler"));
+
+        Assert.True(view.RecoveredFromDocumentation);
+        Assert.Equal(["k", "T0"], view.Parameters.Select(p => p.Name));
+        Assert.Null(view.Parameters[0].InheritedFrom);
+        Assert.Equal("Base.Partial", view.Parameters[1].InheritedFrom);
+        // Documented, and declared by the base: listed once, the documented one, saying where it is from.
+        Assert.Equal("Base.Partial", Assert.Single(view.Connectors).InheritedFrom);
+        var medium = Assert.Single(view.ReplaceableClasses!);
+        Assert.Equal(("Medium", "package", "Base.Media", "Base.Partial"),
+            (medium.Name, medium.ClassType, medium.Type, medium.InheritedFrom));
+        Assert.Equal(["Base.Partial"], view.Bases);
+
+        var own = ToolAssert.Ok<ClassInterfaceView>(views.GetClassInterface("Vendor.BMS.Cooler", includeInherited: false));
+        Assert.Equal(["k"], own.Parameters.Select(p => p.Name));
+        Assert.Empty(own.Connectors);
+        Assert.Null(own.ReplaceableClasses);
+    }
+
+    [Fact]
     public void AStubWithNothingDocumentedStillAnswers()
     {
         // A package, or a class whose tables the generator omitted: recovered, and empty.

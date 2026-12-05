@@ -85,6 +85,24 @@ public static class RedeclaredClass
         };
     }
 
+    /// <summary>
+    /// What a replaceable class <paramref name="member"/> - a nested class of <paramref name="within"/>,
+    /// as <see cref="ClassElementResolver.Collect"/> gives it - is redeclared to in
+    /// <paramref name="within"/>: a nested class of its name in a class on the way down to the one
+    /// declaring it, or a class redeclare in an extends clause on the way
+    /// (<c>extends PartialTwoPort(redeclare package Medium = Water)</c>). Null when nothing on the way
+    /// redeclares it, when <paramref name="within"/> declares it itself - a body redeclaration in it is
+    /// the member Collect already gives - or when it is not a replaceable class.
+    /// </summary>
+    public static ComponentClass? ForClass(DirectedGraph graph, ModelNode within, ResolvedElement member)
+    {
+        if (member.Element.Kind != ClassElementKind.Class
+            || string.Equals(member.OwnerId, within.Id, StringComparison.Ordinal)
+            || graph.GetNode<ModelNode>(member.OwnerId + "." + member.Element.Name) is not { } declared)
+            return null;
+        return ClassRedeclaration(graph, within, declared);
+    }
+
     // A redeclare of the component in an extends clause between `within` and the class declaring it.
     private static ComponentClass? ComponentRedeclaration(DirectedGraph graph, ModelNode within, ResolvedElement member)
     {

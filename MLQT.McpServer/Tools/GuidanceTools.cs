@@ -278,6 +278,11 @@ public sealed class GuidanceTools
               inheritedFrom (e.g. Integrator's u/y connectors come from Interfaces.SISO); pass
               includeInherited=false for own declarations only. Parameter defaults reflect extends-clause
               modifications, so the value shown is the effective one.
+              replaceableClasses lists the classes a user configures by redeclaration (replaceable
+              package Medium, replaceable model FlowModel), inherited ones included; redeclaredTo on one,
+              or on a component, names what a redeclaration on the way made it (a Car's engine is
+              Diesel though the template declares Engine). extends is the clauses as written; bases is
+              every base, nearest first, and unloadedBases names any not loaded, so the list may be short.
             - 'elements': every element (components, extends, imports, nested classes) with full detail;
               inherited members included by default and marked with inheritedFrom. Public only unless
               includeProtected=true.

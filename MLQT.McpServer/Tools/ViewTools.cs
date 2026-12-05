@@ -37,45 +37,100 @@ public sealed class ViewTools
         if (Load(classId, out var node, out var iface, out var error))
             return error!;
 
-        var isFunction = node!.ClassType == "function";
-        var merged = ClassElementResolver.Collect(_libraries.CombinedGraph, node, includeProtected: false, includeInherited);
+        var graph = _libraries.CombinedGraph;
+        var merged = ClassElementResolver.Collect(graph, node!, includeProtected: false, includeInherited);
 
         var extends = merged.Where(m => m.Element.Kind == ClassElementKind.Extends)
             .Select(m => m.Element.Name).ToList();
 
+        // Every class it inherits from, not only the clauses it writes: Resistor's p and n come from
+        // TwoPin by way of OnePort, and an interface naming only OnePort left TwoPin to be found.
+        var (chain, unloaded) = BasesNearestFirst(graph, node!);
+        var bases = chain.Count > 0 ? chain.Select(b => b.Id).ToList() : null;
+        var unloadedBases = unloaded.Count > 0 ? unloaded : null;
+
         // A class from an encrypted library: its extends are real declarations in the synthesized
         // source and are collected above, but its members were never expressible as Modelica and
-        // come off the documentation instead (B179). includeInherited has no meaning here - the
-        // vendor's tables already list what a class inherits.
+        // come off the documentation instead (B179) - merged by name with whatever its readable bases
+        // declare that the documentation does not, as the elements view merges them (B318).
         if (RecoveredInterface.For(node) is { } documented)
-            return RecoveredInterface.ToInterfaceView(node, documented, extends);
+            return RecoveredView(node!, documented, extends, includeInherited) with
+            {
+                Bases = bases,
+                UnloadedBases = unloadedBases,
+            };
+
+        var members = Members(node!, merged);
+        return new ClassInterfaceView(
+            node!.Id, node.Name, node.ClassType, node.IsPartial, iface!.Description,
+            extends, members.Parameters, members.Connectors, members.Components, members.Signature,
+            ReplaceableClasses: members.ReplaceableClasses.Count > 0 ? members.ReplaceableClasses : null,
+            Bases: bases, UnloadedBases: unloadedBases);
+    }
+
+    /// <summary>A class's public members as the interface view sorts them.</summary>
+    private sealed record InterfaceMembers(
+        List<ParameterView> Parameters,
+        List<ConnectorView> Connectors,
+        List<MemberView> Components,
+        List<ReplaceableClassView> ReplaceableClasses,
+        FunctionSignatureView? Signature);
+
+    /// <summary>
+    /// Sorts <paramref name="merged"/> - public elements of <paramref name="node"/>, as
+    /// <see cref="ClassElementResolver.Collect"/> gives them - into parameters, connectors, other
+    /// components, replaceable classes and a function's signature, each inherited one with what a
+    /// redeclaration on the way makes it.
+    /// </summary>
+    private InterfaceMembers Members(ModelNode node, IReadOnlyList<ResolvedElement> merged)
+    {
+        var graph = _libraries.CombinedGraph;
+        var isFunction = node.ClassType == "function";
         var parameters = new List<ParameterView>();
         var connectors = new List<ConnectorView>();
         var members = new List<MemberView>();
+        var replaceables = new List<ReplaceableClassView>();
 
-        foreach (var m in merged.Where(m => m.Element.Kind == ClassElementKind.Component))
+        foreach (var m in merged)
         {
             var e = m.Element;
+            if (e.Kind == ClassElementKind.Class)
+            {
+                // A class a user of this one configures: a replaceable class, or one a redeclaration in
+                // this class or a base fixed. Any other nested class is the package's business, which
+                // the info view lists.
+                var replaceable = e.Prefixes.Contains("replaceable");
+                if (!replaceable && !e.Prefixes.Contains("redeclare"))
+                    continue;
+                replaceables.Add(new ReplaceableClassView(
+                    e.Name, e.ClassType, e.Type, e.TypeModification, e.Description, m.InheritedFrom,
+                    replaceable, RedeclaredTo(RedeclaredClass.ForClass(graph, node, m))));
+                continue;
+            }
+            if (e.Kind != ClassElementKind.Component)
+                continue;
             // A function's causal components are its signature, reported separately below.
             if (isFunction && e.Causality is not null)
                 continue;
 
             // Resolve the type in the scope of the class that DECLARED the component (base or self).
-            var typeNode = TypeResolver.Resolve(_libraries.CombinedGraph, m.OwnerId, e.Type, m.OwnerImports);
+            var typeNode = TypeResolver.Resolve(graph, m.OwnerId, e.Type, m.OwnerImports);
             var typeIsConnector = typeNode?.ClassType == "connector";
             var isConnector = !isFunction && (e.Causality is not null || typeIsConnector);
+            var redeclaredTo = RedeclaredTo(node, m);
 
             if (isConnector)
                 connectors.Add(new ConnectorView(
                     e.Name, e.Type, e.Causality, e.Connection, typeIsConnector, e.Description,
-                    m.InheritedFrom, Unit: null, e.Condition, e.ArraySubscripts));
+                    m.InheritedFrom, Unit: null, e.Condition, e.ArraySubscripts, redeclaredTo));
             else if (e.Variability is "parameter" or "constant")
                 parameters.Add(new ParameterView(
                     e.Name, e.Type, e.Variability, e.DefaultValue, e.TypeModification,
-                    e.Description, m.InheritedFrom, ModifiedIn: m.ModifiedIn, ArraySubscripts: e.ArraySubscripts));
+                    e.Description, m.InheritedFrom, ModifiedIn: m.ModifiedIn, ArraySubscripts: e.ArraySubscripts,
+                    RedeclaredTo: redeclaredTo));
             else
                 members.Add(new MemberView(e.Name, e.Type, e.Description, m.InheritedFrom,
-                    ArraySubscripts: e.ArraySubscripts));
+                    ArraySubscripts: e.ArraySubscripts, RedeclaredTo: redeclaredTo));
         }
 
         FunctionSignatureView? signature = null;
@@ -91,9 +146,68 @@ public sealed class ViewTools
                 comps.Where(m => m.Element.Causality == "output").Select(ToArg).ToList());
         }
 
-        return new ClassInterfaceView(
-            node.Id, node.Name, node.ClassType, node.IsPartial, iface!.Description,
-            extends, parameters, connectors, members, signature);
+        return new InterfaceMembers(parameters, connectors, members, replaceables, signature);
+    }
+
+    // The class a redeclaration makes an inherited component - its id, or the name as the redeclaration
+    // wrote it when that class is not loaded - or null when nothing redeclares it. The layout view
+    // names it the same way.
+    private string? RedeclaredTo(ModelNode node, ResolvedElement member) =>
+        member.InheritedFrom is null ? null : RedeclaredTo(RedeclaredClass.For(_libraries.CombinedGraph, node, member));
+
+    private static string? RedeclaredTo(ComponentClass? decided) =>
+        decided is { Redeclared: true } ? decided.Class?.Id ?? decided.Written : null;
+
+    /// <summary>
+    /// The interface view of a class recovered from an encrypted library's documentation: its documented
+    /// members, each marked with the base the resolver finds it in, then whatever its readable bases
+    /// declare that the documentation does not mention - a stub on MSL's <c>SISO</c> documents
+    /// <c>u</c> and <c>y</c>, while a readable base's replaceable class or a member the vendor's tables
+    /// left out came only from the elements view.
+    /// </summary>
+    private ClassInterfaceView RecoveredView(
+        ModelNode node, DocumentedClass documented, IReadOnlyList<string> extends, bool includeInherited)
+    {
+        var view = RecoveredInterface.ToInterfaceView(node, documented, extends);
+        var resolved = ClassElementResolver.Collect(
+            _libraries.CombinedGraph, node, includeProtected: false, includeInherited: true);
+
+        var inheritedFrom = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var m in resolved.Where(m => m.InheritedFrom is not null))
+            inheritedFrom.TryAdd(m.Element.Name, m.InheritedFrom!);
+        string? From(string name) => inheritedFrom.GetValueOrDefault(name);
+        bool Keep(string? from) => includeInherited || from is null;
+
+        var documentedNames = view.Parameters.Select(p => p.Name)
+            .Concat(view.Connectors.Select(c => c.Name))
+            .Concat(view.PublicComponents.Select(c => c.Name))
+            .Concat(view.FunctionSignature?.Inputs.Select(i => i.Name) ?? [])
+            .Concat(view.FunctionSignature?.Outputs.Select(o => o.Name) ?? [])
+            .ToHashSet(StringComparer.Ordinal);
+        var readable = Members(node, resolved
+            .Where(m => m.Element.Kind is ClassElementKind.Component or ClassElementKind.Class)
+            .Where(m => !documentedNames.Contains(m.Element.Name) && Keep(m.InheritedFrom))
+            .ToList());
+
+        List<T> Merge<T>(IEnumerable<T> fromDocs, Func<T, string> name, Func<T, string?, T> mark, IEnumerable<T> fromSource) =>
+            [.. fromDocs.Select(v => mark(v, From(name(v)))).Where(v => Keep(From(name(v)))), .. fromSource];
+
+        var signature = view.FunctionSignature is null && readable.Signature is null
+            ? null
+            : new FunctionSignatureView(
+                Merge(view.FunctionSignature?.Inputs ?? [], p => p.Name, (p, f) => p with { InheritedFrom = f },
+                    readable.Signature?.Inputs ?? []),
+                Merge(view.FunctionSignature?.Outputs ?? [], p => p.Name, (p, f) => p with { InheritedFrom = f },
+                    readable.Signature?.Outputs ?? []));
+
+        return view with
+        {
+            Parameters = Merge(view.Parameters, p => p.Name, (p, f) => p with { InheritedFrom = f }, readable.Parameters),
+            Connectors = Merge(view.Connectors, c => c.Name, (c, f) => c with { InheritedFrom = f }, readable.Connectors),
+            PublicComponents = Merge(view.PublicComponents, c => c.Name, (c, f) => c with { InheritedFrom = f }, readable.Components),
+            FunctionSignature = signature,
+            ReplaceableClasses = readable.ReplaceableClasses.Count > 0 ? readable.ReplaceableClasses : null,
+        };
     }
 
     internal object ListClassElements(
