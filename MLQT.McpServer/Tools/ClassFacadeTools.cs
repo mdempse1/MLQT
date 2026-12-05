@@ -59,7 +59,7 @@ public sealed class ClassFacadeTools
                  "'interface' (how to use it: parameters, connectors, extends, inherited members included), " +
                  "'elements' (every declaration, with defaults, modifications and comments), 'behavior' " +
                  "(equations and algorithms, and each base class's, nearest first), 'connections' (its connect equations), 'documentation' (its Info " +
-                 "and revisions, and its base classes' Info, nearest first), 'layout' (component placements on the diagram) and 'resources' (the files it " +
+                 "and revisions, and its base classes' Info, nearest first), 'layout' (component placements on the diagram, and what is wrong with the connection lines) and 'resources' (the files it " +
                  "loads). Each class answers each view as the view's own tool would, an error included; an " +
                  "unknown class answers once, with the nearest ids. At most 20 classes. An answer is kept to about " +
                  "40,000 characters: a class that does not fit says so in 'truncated', and a long source is cut at a " +

@@ -135,7 +135,14 @@ internal static class DiagramGeometry
             return DiagramGeometry.Route(a.Value.Point, a.Value.Facing, b.Value.Point, b.Value.Facing);
         }
 
-        private Dictionary<string, Placement> PlacementsOf()
+        /// <summary>
+        /// Where a connection meets <paramref name="portRef"/> and which way it leaves - the point
+        /// <see cref="Route"/> ends a line on - or null when its component is not placed.
+        /// </summary>
+        internal (Pt Point, Facing Facing)? Port(string portRef) => Locate(portRef);
+
+        /// <summary>The class's placements, inherited ones included, as this router positions against.</summary>
+        internal IReadOnlyDictionary<string, Placement> PlacementsOf()
             => _placements ??= Placements(_libraries, _classId, _classCode);
 
         private DiagramComponent? Component(string name)

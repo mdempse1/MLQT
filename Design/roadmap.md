@@ -236,7 +236,7 @@ works and what the measurements taught. The plan, `Design/mcp-tool-consolidation
 when it landed, and its history has every measurement. Before the release, re-run the protected-build
 comparison of `Design/release-checklist.md` §7 against the 16.
 
-### Alongside: connection routing for the MCP server (B534) — designed, not started
+### Alongside: connection routing for the MCP server (B534) — increment 1 of 6 done
 
 Agents report that the connection lines `mlqt_edit_class` draws are not a usable starting point: each
 is routed on its own, from its two connectors alone, so lines run through components and lie on other

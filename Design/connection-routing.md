@@ -1,6 +1,7 @@
 # Connection routing — design note
 
-**Status: not started (B534).** This is the design for routing the connection lines the MCP server
+**Status: increment 1 done (B534)** - the route-fault report (`RouteFaults`, in the layout view).
+The router itself is not started. This is the design for routing the connection lines the MCP server
 writes so that they avoid components and each other, which agents report as their main complaint about
 the diagram tools: the routes the server draws are not a usable starting point, so they re-draw them
 by hand. Written 2026-12-05, from a reading of the router and a probe model built through the MCP
@@ -41,8 +42,8 @@ blocks, all 20x20 on a 10 grid with 20 between neighbours, wired with nine `add_
 
 | Fault | In the probe |
 |-------|--------------|
-| A line through a component | `c.y` to `pi.u` comes down at x=-46, inside `fb` (x from -60 to -40) |
-| A line on another connection's line | The same line then runs along y=0 over `fb.y` to `pi.u`: it reads as `c` wired to `fb.y` |
+| A line through a component | `c.y` to `pi.u` comes down at x=-46, inside `fb` (x from -60 to -40), then runs on along y=0 through it |
+| A line on another connection's line | The same line runs along y=0 over `fb.y` to `pi.u`'s line. In the probe the two were one net, since it connected `pi.u` twice by mistake; nothing in the router stops two unjoined connections doing the same |
 | Two lines close together and crossing | `plant.y` to `sensor.u` at y=-20 and `sensor.y` to `fb.u2` at y=-23 run 3 apart and cross |
 | A fan-out with no visible branch | Three lines from `plant.y` share x=50 and the picture marks no branch point |
 | Points off the grid | -69, 9, -23, 56, -6, -46: the lead length is a fraction of the distance |
@@ -142,7 +143,7 @@ apart. Centring a lone segment in a wide channel and spreading a crowded one
 | `set_component_placement` | `LineReshaper` keeps the moved component's lines' routes, as now. A kept route that then breaks a rule - runs through a component or along another net's line - is routed again (decision 1). The answer names the lines that were |
 | New operation `route_connections{portA?, portB?, name?}` | Routes again one connection, or every connection ending on one component, as named. Given nothing, it routes again only the class's lines that break a rule (decision 2): a line through a component or on another net's line, or one with no points. A line that breaks none is left as written, whoever drew it. Nested connects and Lines written with an expression stay as they are, as today. The answer lists every line it changed |
 | New operation `set_connection_points{portA, portB, points}` | Writes a line's points so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). Says if the ends are not on the connectors, or if a segment is diagonal |
-| The layout view | Adds the route faults: a line through a component (naming it), a line on another net's line (naming it), an end off its connector, a diagonal segment. Built from the same obstacle model, so the agent can measure a diagram rather than eyeball it |
+| The layout view | **Done (increment 1).** `routeFaults`: a line through a component (naming it), a line on another net's line (naming it), an end off its connector, a diagonal segment, and a connect between placed components with no Line. Built from the diagram the image draws, so the agent can measure a diagram rather than eyeball it |
 | `mlqt_get_diagram_image` | A connect with no Line is drawn with the new router over the whole diagram, so the picture is what `route_connections` would write. Branch dots (§4) |
 
 `points` is a new field on the operation schema, so `ToolNamingTests` and the surface tests move with it,
@@ -163,9 +164,10 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
   every segment horizontal or vertical; no segment inside an obstacle; both ends on their connectors and
   the first segment along the facing; no two nets' segments overlapping; the same input twice gives the
   same text.
-- **The probe** as a fixture: after `add_connection` for each of its nine connects, the layout view
-  reports no fault. The six faults above are its expected output on today's router, which is the
-  verify-by-mutation check that the fault report finds them.
+- **The probe** as a fixture: after `add_connection` for each of its connects, the layout view
+  reports no fault. `RouteFaultsTests.TheRouteTodaysRouterWrites_ThroughAComponent_IsFound` holds
+  that the report finds the probe's line through `fb` on today's router; when the router lands, that
+  test turns into this one.
 - **`DiagramRoutingTests`**: the shape tests (no line back over itself, an L where one fits) still hold
   and stay. Those that assert exact points are reviewed one by one; a changed point is accepted only
   when the new route is no worse by the properties above.
@@ -177,8 +179,9 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
 
 ## Increments
 
-1. **The fault report** in the layout view, with the obstacle model it needs. Small, and it measures
-   the rest: it is how the probe's faults become a test. Size S.
+1. **The fault report** in the layout view. **Done**: `MLQT.McpServer/Helpers/RouteFaults.cs`,
+   `RouteFaultsTests`. It judges the class's own non-nested connects; a base's lines are left to a
+   later increment if they matter.
 2. **The grid router** (§1 to §3) behind `add_connection` and the image, falling back to today's route.
    Size M.
 3. **Nets**: trunks for fan-outs and the image's branch dots (§4). Size S to M.

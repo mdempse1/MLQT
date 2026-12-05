@@ -523,8 +523,9 @@ internal static class DiagramImage
         return connections;
     }
 
-    /// <summary>The <c>Line(points=…, color=…)</c> the connect already carries, or null.</summary>
-    private static DiagramConnection? FromAnnotation(string code, modelicaParser.EquationContext equation)
+    /// <summary>The <c>Line(points=…, color=…)</c> the connect already carries, or null - also when
+    /// its points are not literal numbers. <see cref="RouteFaults"/> judges the line drawn here.</summary>
+    internal static DiagramConnection? FromAnnotation(string code, modelicaParser.EquationContext equation)
     {
         var annotation = equation.comment()?.annotation();
         var arguments = annotation?.class_modification()?.argument_list()?.argument();

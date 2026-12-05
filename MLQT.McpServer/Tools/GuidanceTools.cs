@@ -306,7 +306,9 @@ public sealed class GuidanceTools
               is cut at a size cap and the rest are named under moreBases, to read on their own. In a call
               for several classes a base is given once, and later classes name it with givenWith.
               includeBaseDocumentation=false gives the class alone.
-            - 'layout': each component's placement on the diagram, origin applied.
+            - 'layout': each component's placement on the diagram, origin applied, and routeFaults: what is
+              wrong with each connection's line (through a component, on another connection's line, off
+              its connector, diagonal, or no line). Empty when every line is sound.
             - 'resources': the files it loads, resolved, and whether each exists (runs the dependency
               analysis first if it has not run).
             Unresolved type references are a check, not a view: mlqt_check with checks ['references'] for a
@@ -455,6 +457,10 @@ public sealed class GuidanceTools
             its own after the move. A connect inside a for/if/when equation is left as you wrote it, Line or no Line.
             Modelica diagrams use horizontal and vertical segments, not diagonals; if a route looks wrong in
             the image, the fix is almost always to move a component rather than to hand-write points.
+            Check the lines with mlqt_get_class's layout view: its routeFaults lists each line that runs
+            through a component (naming it), lies on another connection's line, ends off its connector,
+            has a diagonal, or is missing - with coordinates. Fix those; an empty list means every line is
+            sound. Lines of one connector's fan-out may share a trunk and are not reported.
 
             Copy the library. The strongest thing you can do is open an existing model from the same library
             with mlqt_get_diagram_image and match its spacing, its sizes and the direction its signals run.

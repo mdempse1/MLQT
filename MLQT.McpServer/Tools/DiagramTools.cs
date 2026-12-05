@@ -68,7 +68,8 @@ public sealed class DiagramTools
         var connections = BehaviorExtractor.ExtractFromCode(code).Connections
             .Select(ConnectionView.Of).ToList();
 
-        return new DiagramLayoutResult(classId, components, connections);
+        // What is wrong with the lines, judged against the diagram the image draws (B534).
+        return new DiagramLayoutResult(classId, components, connections, RouteFaults.Find(_libraries, classId, code));
     }
 
     // The class a redeclaration makes the component - its id, or the name as the redeclaration wrote
