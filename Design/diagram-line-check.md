@@ -2,7 +2,7 @@
 
 **Status: designed, not started.** The design for turning the MCP server's route-fault report into a
 check that the desktop app, `mlqt check` and `mlqt_check` all run: a connection line through a
-component, along another connection's line, off its connector, diagonal, or missing. Written
+component, along another connection's line, off its connector, or diagonal. Written
 2026-12-05, after the connection-routing work (`Design/connection-routing.md`, B534) built the
 report and showed on MSL what it finds. It builds on that branch, so it starts once that is merged.
 Retire this note when the check ships.
@@ -20,9 +20,9 @@ library makes and does not see:
 | throughComponent | 26 | Lines across their own icon to a connector at its middle, across a sensor sitting on a shaft, one doubled back |
 | onAnotherLine | 13 | 7 between a class's own lines; 6 where the DC machines' electrical lines are drawn along the thermal lines `PartialBasicDCMachine` draws |
 | diagonal | 5 | Real |
-| noLine | 4 | Connects between placed components with no `Line`, which other tools draw nothing for |
+| noLine | 4 | Connects between placed components with no `Line`; not a finding for the check (decision 4) |
 
-That is 197 faults in 101 of the 1,006 classes with connects. A library's own authors get no word
+That is 197 faults in 101 of the 1,006 classes with connects, 193 of them kinds the check reports. A library's own authors get no word
 of any of them today: only an agent using the MCP server's layout view does.
 
 ## What every analysis shares, and why this is one
@@ -65,21 +65,29 @@ and the check alike, and they cannot disagree - the rule the connection-routing 
 (`MLQT.McpServer/CLAUDE.md`). The move is done first and alone, with no behaviour change: every
 routing test and the MSL corpus give the same counts before and after.
 
-Where it goes is decision 5: ModelicaGraph tracks its public API, and the MCP server, a separate
-assembly, has to call it.
+**The moved types are public in ModelicaGraph** (decision 5), in a namespace of their own,
+`ModelicaGraph.Diagrams`, and each member is listed in `PublicAPI.Unshipped.txt`. So the projects that
+build ModelicaGraph from source can locate connectors and judge a diagram's lines too, and the MCP
+server calls them as any consumer would. Only what the MCP server and the analyzer need is made
+public; the rest stays internal, since every public member is a surface a consumer may come to rely
+on (`CODING_GUIDELINES.md`, *Public API of the Assemblies Others Build On*).
 
 ### 2. The rules
 
 One rule per kind (decision 1), each with its own severity and suppression, so a library that draws
-its transformers' lines to `core`'s edge can turn off one kind and keep the rest:
+its transformers' lines to `core`'s edge can turn off one kind and keep the rest. They are a new
+category, `MLQT.Diagram` (decision 2), since they are about the drawing, not the equations:
 
-| Rule id (decision 2) | Reports | Element and discriminator |
-|----------------------|---------|---------------------------|
+| Rule id | Reports | Element and discriminator |
+|---------|---------|---------------------------|
 | `MLQT.Diagram.LineThroughComponent` | A segment crosses a component's box; names it | the connect; the component |
 | `MLQT.Diagram.LineAlongAnotherLine` | A segment lies along an unjoined connection's line, own or inherited | the connect; the other connect |
 | `MLQT.Diagram.LineEndOffConnector` | An end is not on its connector (decision 3) | the connect; the port |
 | `MLQT.Diagram.DiagonalLine` | A segment is neither horizontal nor vertical | the connect |
-| `MLQT.Diagram.ConnectWithoutLine` | Both ends placed, no `Line` (decision 4) | the connect |
+
+**A connect with no `Line` is not a finding** (decision 4): Modelica allows it, and a connection
+written without a picture is a choice, not a fault. The MCP server's layout view keeps reporting
+`noLine`, because there it tells an agent that `route_connections` will draw one; the check does not.
 
 A finding is on the class, at the connect equation's line. Its `ElementPath` is the connect with its
 ports written without white space, `connect(a.p,b.n)`, so a fingerprint survives reformatting; the
@@ -168,20 +176,18 @@ come from the catalogue:
 - **MSL**: `RouteFaultCorpusTests` stays the opt-in corpus; it gains the count of findings the check
   reports, which must equal the report's less the "cannot tell" ones.
 
-## Decisions for the user
+## Decisions
 
-1. **One rule per kind, or one rule.** Per kind lets a library turn off what it draws on purpose
-   (MSL's 132 transformer lines) and keep the rest. Recommended: per kind.
-2. **The rule ids' category.** `MLQT.Diagram.*`, new, since these are about the drawing, not the
-   equations; or `MLQT.Connection.*`, beside `Incompatible`, `Duplicate` and `DeepReference`.
-   Recommended: `MLQT.Diagram.*`.
-3. **An end off its connector**: report it at the report's tolerance (one unit outside the connector's
-   box), at a wider one, or not at all. 132 of MSL's 149 are one deliberate habit.
-4. **A connect with no `Line`**: a finding, or not. Other tools draw nothing for it; MSL has 4.
-5. **Where the moved code goes**: public types in ModelicaGraph, each listed in its
-   `PublicAPI.Unshipped.txt` and so a surface the projects that build ModelicaGraph from source can
-   use; or internal, with `InternalsVisibleTo` for the MCP server. Recommended: internal, since nothing
-   outside MLQT has asked for it, and making it public later is the easy direction.
+Taken by the user on 2026-12-05:
+
+1. **One rule per kind**, so a library can turn off what it draws on purpose and keep the rest.
+2. **A new category, `MLQT.Diagram`.**
+3. **An end off its connector**: open. Whether to report it at the report's tolerance (an end more
+   than one unit outside the box its connector is drawn in), at a wider one, or not at all. 132 of
+   MSL's 149 are one deliberate habit, the transformers' lines stopping on `core`'s edge four units
+   from its plugs, which a wider tolerance would not separate from the rest.
+4. **A connect with no `Line` is not a finding**: Modelica allows it.
+5. **The moved code is public in ModelicaGraph**, tracked in its `PublicAPI.Unshipped.txt` (§1).
 
 ## Not in scope
 
