@@ -236,6 +236,17 @@ works and what the measurements taught. The plan, `Design/mcp-tool-consolidation
 when it landed, and its history has every measurement. Before the release, re-run the protected-build
 comparison of `Design/release-checklist.md` §7 against the 16.
 
+### Alongside: connection routing for the MCP server (B534) — designed, not started
+
+Agents report that the connection lines `mlqt_edit_class` draws are not a usable starting point: each
+is routed on its own, from its two connectors alone, so lines run through components and lie on other
+connections' lines, and the only way to re-draw one is a text `replace`. **Design:
+`Design/connection-routing.md`**: a grid router that avoids components and other lines, shares a
+fan-out's trunk, keeps every sound line an edit did not touch as written, and two new operations
+(`route_connections`, `set_connection_points`) plus a route-fault report in the layout view. The
+user's four decisions (2026-12-05) are recorded in it. Automatic placement of components is a separate
+design, after this one.
+
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 
 Other internal tools are to look like MLQT, so its look is a Razor class library they reference from
@@ -365,7 +376,7 @@ deleted. **The ids are cited throughout the code, tests, scripts and workflows**
 their meaning: `git log --diff-filter=D -- Design/backlog.md` finds the commit that deleted it, and
 its parent has the full record, including each item's closing note.
 
-**An id is never reused.** A new item that needs one continues from **B534**. It goes under *Known
+**An id is never reused.** A new item that needs one continues from **B535**. It goes under *Known
 open issues* if it is a defect, and among the candidates if it is work. `MLQT.Cli.Tests/MarkdownTableTests.cs`
 reads the next id from the sentence above. It checks that every item id in this file's tables is
 unique and below that number. When you add an item, move the number up with it. A closed item's row
