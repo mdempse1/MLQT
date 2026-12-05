@@ -457,8 +457,9 @@ public sealed class GuidanceTools
             brings the lines ending on the moved component with it, keeping their route: only the end on
             it moves, plus as few bends as keep the line orthogonal - unless the kept route would then run
             through a component or along another connection's line, when that line is routed again and the
-            answer names it. Every other Line is left as written, so a route you adjust stays. No need to
-            remove and re-add a connection after a move.
+            answer names it. A component moved onto another connection's line leaves that line as it was,
+            and the answer names it: route_connections with no fields mends it. Every other Line is left as
+            written, so a route you adjust stays. No need to remove and re-add a connection after a move.
             To route lines again without moving anything, use route_connections: {portA, portB} routes that
             connection, {name} every connection of that component, and {} only the lines that run through a
             component, lie on another connection's line or have no line - every sound line, yours or the

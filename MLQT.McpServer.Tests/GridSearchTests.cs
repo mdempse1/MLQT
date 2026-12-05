@@ -139,6 +139,56 @@ public class GridSearchTests
     }
 
     [Fact]
+    public void Untangling_DoesNotTrade_ACrossingForALineLyingAlongAnother()
+    {
+        // The router's last try ignores the other lines, so a route offered again can cross nothing by
+        // lying along one - which reads as a connection that is not there, worse than the crossing.
+        List<Pt> across = [new(0, 0), new(40, 0)];
+        List<Pt> up = [new(20, -20), new(20, 20)];
+        List<Pt> along = [new(20, -20), new(20, 0), new(40, 0), new(40, 20)];
+        Assert.Equal(0, RouteFaults.Crossings(along, across));
+        Assert.NotNull(RouteFaults.Overlap(along, across));
+
+        var (routes, changed) = GridSearch.Untangle(["a", "u"], [across, up], [], (i, _) => i == 1 ? along : null);
+
+        Assert.Equal(0, changed);
+        Assert.Same(up, routes[1]);
+    }
+
+    [Fact]
+    public void APortAtTheCentre_LeavesStraightOutByTheNearerEdge_AndGoesRoundTheRest()
+    {
+        // A connector the router can only put at its component's centre, with no facing. It lifted the
+        // whole component, so the line bent inside it and ran on through, which the report calls a
+        // line through the component: only the segment at that end may cross it.
+        var box = new Obstacle("c", [-10, -10, 10, 10]);
+        var centre = new End(new Pt(0, 0), Facing.None, "c");
+        var far = new End(new Pt(5, 30), Down, null);
+
+        var route = GridSearch.Route(centre, far, "n", [box], [], 2)!;
+
+        Assert.True(RouteFaults.LeavesByNearerEdge(route[0], route[1], box.Box));
+        Assert.DoesNotContain(Segments(route).Skip(1), s => RouteFaults.Crosses(s.P, s.Q, box.Box));
+    }
+
+    [Fact]
+    public void WithTheFacingsLetGo_ALeadLeavesByTheNearerEdge_NeverAcrossItsOwnComponent()
+    {
+        // The connector on own's left edge is shut in on its left by wall. With the facings let go, its
+        // lead ran along the row either way - straight across own to the right, a line through it.
+        var own = new Obstacle("own", [0, -10, 20, 10]);
+        var wall = new Obstacle("wall", [-20, -10, 0, 10]);
+        var dst = new Obstacle("dst", [61, -10, 81, 10]);
+        var from = new End(new Pt(0, 0), Left, "own");
+
+        var route = GridSearch.Route(from, new End(new Pt(60, 0), Left, "dst"), "n", [own, wall, dst], [], 2, keepFacings: false)!;
+
+        Assert.NotNull(route);
+        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, own.Box) && !RouteFaults.LeavesByNearerEdge(s.P, s.Q, own.Box));
+        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, wall.Box));
+    }
+
+    [Fact]
     public void AnotherNetsLine_IsCrossed_WhereThereIsNoWayRound_ButNeverBentOn()
     {
         // A wall of another net's line from far below to far above: the route has to cross it.

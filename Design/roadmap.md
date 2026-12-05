@@ -254,7 +254,10 @@ only the lines that break a rule (29 of MSL's 9,525, its through-component fault
 which routes again a line crossing another where that crosses fewer - 5% fewer crossings over MSL,
 the rest mostly forced by placement; and nudging (increment 6), which moves each line to the middle
 of its channel, taking lines running close beside each other from 523 to 225 and beside components
-from 2,005 to 712. Retire the design note when it ships. Automatic placement of
+from 2,005 to 712. A review of the whole branch then made the router and the fault report agree
+(frames, centre ports, leads with the facings let go), stopped untangling trading a crossing for an
+overlap, wrote routes unrounded, and closed gaps in the tools' answers, which took the 13 to 9. Retire
+the design note when it ships. Automatic placement of
 components is a separate design, after this one.
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done

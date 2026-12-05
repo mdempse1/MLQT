@@ -34,6 +34,17 @@ stdio; reuses the service layer with no UI at all.
 - **The promised surface** is that method, its options (and the `ToolUsageLogger` they name) and the
   tool names (`MlqtMcpServerSurfaceTests`, `ToolNamingTests`), not the assembly's other public types
 
+- **Connection lines are routed by `Helpers/GridSearch.cs`** (A\* round components and other nets'
+  lines), driven by `DiagramGeometry.Router` - `Route` for one line, `RouteTogether` for several:
+  shortest first, then `GridSearch.Untangle`, then `Nudger`. `RouteFaults` is the layout view's
+  `routeFaults` and the router's oracle: **the router must never draw what the report calls a fault**,
+  so a rule taught to one - what is a frame, which segment may cross an end's own component - is
+  taught to the other, with a test that routes and then judges. `ConnectionLineAnnotator` writes
+  lines (only `points` change), and the image routes the class's own unannotated connects as
+  `route_connections` would write them. The design, the user's decisions and the MSL figures are in
+  `Design/connection-routing.md`; the opt-in MSL corpus (`RouteFaultCorpusTests`) is in the
+  `test-tooling` skill, and is run after changing any of these
+
 **Testing it by hand:** `MLQT.McpTester` is a Photino Blazor desktop app (Windows and Linux) for
 manually testing any stdio MCP server: connect, list tools, auto-generate parameter fields from each
 tool's JSON Schema, call, and view results - **images included**, shown as pictures rather than as

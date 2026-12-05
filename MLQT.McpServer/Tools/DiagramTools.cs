@@ -169,17 +169,36 @@ public sealed class DiagramTools
         // (decision 1 of Design/connection-routing.md); one that broke a rule before the move as well is
         // left as it was, since the move did not do that.
         var onIt = ConnectionLineAnnotator.EndingOn(componentName);
+        var already = RouteFaults.Find(_libraries, classId, ctx.ClassCode);
         var broken = ConnectionLineAnnotator.Breaking(
-            RouteFaults.Find(_libraries, classId, newClassCode),
-            already: RouteFaults.Find(_libraries, classId, ctx.ClassCode), moved: onIt);
+            RouteFaults.Find(_libraries, classId, newClassCode), already, moved: onIt);
         newClassCode = ConnectionLineAnnotator.RouteAgain(_libraries, classId, newClassCode, broken, withoutPoints: false, out var outcome);
-        string? note = null;
+        var notes = new List<string>();
         if (outcome.Changed.Count > 0)
-            note = $"Routed again, because after the move its line ran through a component or along another connection's line: " +
-                   $"{string.Join(", ", outcome.Changed)}.";
+            notes.Add($"Routed again, because after the move its line ran through a component or along another connection's line: " +
+                      $"{string.Join(", ", outcome.Changed)}.");
         if (outcome.FellBack.Count > 0)
-            note = (note is null ? "" : note + " ") + $"No way round the components was found for {string.Join(", ", outcome.FellBack)}, " +
-                   "so its line is drawn without regard to them.";
+            notes.Add($"No way round the components was found for {string.Join(", ", outcome.FellBack)}, " +
+                      "so its line is drawn without regard to them.");
+
+        // What the move leaves wrong. A line routed again that still breaks a rule; and another
+        // connection's line the component now sits on, which is not this move's to re-route - only the
+        // moved component's lines change - but is the agent's to know of.
+        var after = RouteFaults.Find(_libraries, classId, newClassCode);
+        var stillBroken = after.Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList();
+        if (stillBroken.Count > 0)
+            notes.Add($"Still to mend by hand: {string.Join("; ", stillBroken.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        var nowUnder = after
+            .Where(f => f.Kind == RouteFaults.ThroughComponent && f.Other == componentName
+                        && !onIt(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, []))
+                        && !already.Any(b => b.PortA == f.PortA && b.PortB == f.PortB && b.Kind == f.Kind && b.Other == f.Other))
+            .Select(f => $"connect({f.PortA}, {f.PortB})")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (nowUnder.Count > 0)
+            notes.Add($"'{componentName}' now sits on the line of {string.Join(", ", nowUnder)}, which this move leaves as written: " +
+                      "route_connections with no fields routes it round.");
+        var note = notes.Count > 0 ? string.Join(" ", notes) : null;
 
         var result = await ClassBodyEditor.ApplyAsync(
             _libraries, _resources, _session, ctx, newClassCode, preview, $"set placement in '{classId}'");
@@ -206,6 +225,7 @@ public sealed class DiagramTools
 
         Func<ConnectClause, bool> chosen;
         string asked;
+        var onlyBroken = false;
         var connects = ConnectClauses.In(Composition(ctx!.ClassCode));
         if (!string.IsNullOrWhiteSpace(portA) || !string.IsNullOrWhiteSpace(portB))
         {
@@ -231,17 +251,21 @@ public sealed class DiagramTools
         {
             chosen = ConnectionLineAnnotator.Breaking(RouteFaults.Find(_libraries, classId, ctx.ClassCode));
             asked = "every line";
+            onlyBroken = true;
         }
 
         var newClassCode = ConnectionLineAnnotator.RouteAgain(
-            _libraries, classId, ctx.ClassCode, chosen, withoutPoints: asked == "every line", out var outcome);
+            _libraries, classId, ctx.ClassCode, chosen, withoutPoints: onlyBroken, out var outcome);
 
         var notes = new List<string>();
-        notes.Add(outcome.Changed.Count > 0
-            ? $"Routed again: {string.Join(", ", outcome.Changed)}."
-            : asked == "every line"
-                ? "No line runs through a component, along another connection's line or without points, so none was routed again."
-                : $"The router draws {asked} as they are already drawn, so nothing changed.");
+        if (outcome.Changed.Count > 0)
+            notes.Add($"Routed again: {string.Join(", ", outcome.Changed)}.");
+        else if (onlyBroken)
+            notes.Add("No line runs through a component, along another connection's line or without points, so none was routed again.");
+        else if (outcome.LeftAlone.Count == 0)
+            notes.Add($"The router draws {asked} as they are already drawn, so nothing changed.");
+        else
+            notes.Add("Nothing changed.");
         if (outcome.FellBack.Count > 0)
             notes.Add($"No way round the components was found for {string.Join(", ", outcome.FellBack)}, so its line is drawn " +
                       "without regard to them: move a component to open a way, or set its points with set_connection_points.");
@@ -276,15 +300,21 @@ public sealed class DiagramTools
             return readOnlyClass;
         if (points.Count < 2)
             return new ToolError("points needs at least two points, each [x, y].");
-        if (points.FirstOrDefault(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v))) is { } bad)
-            return new ToolError($"Each point is [x, y], two numbers; one is [{string.Join(", ", bad ?? [])}].");
+        // Any, not FirstOrDefault: a null point matched, and FirstOrDefault then gave back a null that
+        // read as no match, so it got through to throw.
+        if (points.Any(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v))))
+        {
+            var bad = points.First(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v)));
+            return new ToolError($"Each point is [x, y], two numbers; one is {(bad is null ? "null" : $"[{string.Join(", ", bad)}]")}.");
+        }
         var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
         if (error is not null)
             return error;
 
         var (a, b) = (portA.Trim(), portB.Trim());
         var newClassCode = ConnectionLineAnnotator.SetPoints(
-            _libraries, classId, ctx!.ClassCode, a, b, [.. points.Select(p => new DiagramGeometry.Pt(p[0], p[1]))], out var missing);
+            _libraries, classId, ctx!.ClassCode, a, b, [.. points.Select(p => new DiagramGeometry.Pt(p[0], p[1]))],
+            out var missing, out var nested);
         if (newClassCode is null)
             return new ToolError(missing!);
 
@@ -295,6 +325,10 @@ public sealed class DiagramTools
         var note = faults.Count == 0
             ? null
             : $"Written, but the line breaks a rule: {string.Join("; ", faults.Select(f => f.Detail))}.";
+        // The fault report does not judge a nested connect's line, so say what it is rather than nothing.
+        if (nested)
+            note = (note is null ? "" : note + " ") + $"connect({a}, {b}) is inside a for, if or when: this one line is drawn for " +
+                   "every index or branch, and the layout view's routeFaults does not judge it.";
 
         if (newClassCode == ctx.ClassCode)
             return new StructureEditResult(classId, ctx.FilePath, preview, Changed: false, 0, null,

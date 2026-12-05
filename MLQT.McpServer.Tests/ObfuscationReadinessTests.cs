@@ -167,7 +167,6 @@ public sealed class ObfuscationReadinessTests
     /// </summary>
     private static readonly (string File, string Fragment, string Why)[] ToStringLedger =
     [
-        ("ConnectionLineAnnotator.cs", "Math.Round(v).ToString(CultureInfo.InvariantCulture)", "a coordinate"),
         ("ConnectionLineAnnotator.cs", "v.ToString(\"0.######\", CultureInfo.InvariantCulture)", "a coordinate kept as drawn"),
         ("DiagramTools.cs", "(value == 0 ? 0 : value).ToString(System.Globalization.CultureInfo.InvariantCulture)", "a placement coordinate"),
         ("RouteFaults.cs", "(Math.Abs(v) < Epsilon ? 0 : v).ToString(\"0.##\", CultureInfo.InvariantCulture)", "a coordinate in a route fault's detail"),

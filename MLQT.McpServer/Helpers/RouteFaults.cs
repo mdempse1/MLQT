@@ -71,7 +71,7 @@ internal static class RouteFaults
     public const string NoLine = "noLine";
 
     // How far an end may be off its connector's box, and a segment off level or plumb before it is a
-    // diagonal: MLQT writes routes in whole units, and hand-drawn lines in MSL slip by tenths.
+    // diagonal: hand-drawn lines in MSL slip by tenths, and older MLQT routes were rounded to whole units.
     private const double EndTolerance = 1.0;
 
     private const double Epsilon = 1e-6;
@@ -268,7 +268,7 @@ internal static class RouteFaults
     private static double[] Union(double[]? a, double[] b)
         => a is null ? b : [Math.Min(a[0], b[0]), Math.Min(a[1], b[1]), Math.Max(a[2], b[2]), Math.Max(a[3], b[3])];
 
-    // On a box, or within a unit of it: MLQT writes routes in whole units.
+    // On a box, or within a unit of it: hand-drawn ends slip, and older MLQT routes were rounded.
     private static bool On(Pt p, double[] box)
         => p.X >= box[0] - EndTolerance && p.X <= box[2] + EndTolerance
            && p.Y >= box[1] - EndTolerance && p.Y <= box[3] + EndTolerance;

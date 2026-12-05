@@ -9,11 +9,13 @@ namespace MLQT.McpServer.Helpers;
 /// <c>Design/connection-routing.md</c> §1 to §3).
 /// </summary>
 /// <remarks>
-/// <para><b>What it may not do.</b> Pass through a component's box padded by a grid step, except along
-/// the lead out of its own connector - which is how a connector drawn inside its icon, a Feedback
-/// block's lower input, is reached. Run along another net's line, or bend on one, or touch one of its
-/// corners: each reads as a connection that is not there. What it avoids where it can: crossing another
-/// net's line, hugging a component, bends off the grid, and a feedback line above the forward path.</para>
+/// <para><b>What it may not do.</b> Pass through a component's box, except along the lead out of a
+/// connector on or inside it - the ray along the connector's facing, which is how a connector drawn
+/// inside its icon, a Feedback block's lower input, is reached; or, with no facing to go by, straight
+/// out by the nearer edge. Run along another net's line, or bend on one, or touch one of its corners:
+/// each reads as a connection that is not there. What it avoids where it can, each at a cost: running
+/// on a component's edge or within two grid steps of it, crossing another net's line, bends off the
+/// grid, and a feedback line above the forward path.</para>
 ///
 /// <para><b>The grid is the class's</b>, with the two connectors' own coordinates and the other lines'
 /// corners added as lines of it, so a connector off the grid (<c>step.y</c> at x=-69) is reached straight
@@ -31,8 +33,9 @@ internal static class GridSearch
 
     /// <summary>One end of the line: the connector's point and facing, and the component it is on.</summary>
     /// <param name="Lift">The component is no obstacle to this line at all: a connector component - a
-    /// bus, a plug, one of the class's own ports - which lines run into, or a component whose port is
-    /// its centre.</param>
+    /// bus, a plug, one of the class's own ports - which lines run into. A port at a component's centre,
+    /// with no facing, does not lift it: the line leaves straight out by the nearer edge, as the fault
+    /// report allows, and goes round the rest of it.</param>
     internal readonly record struct End(Pt Point, Facing Facing, string? Component, bool Lift = false);
 
     /// <summary>A line already drawn, and the net it is on.</summary>
@@ -53,6 +56,10 @@ internal static class GridSearch
     /// <summary>The most grid points a search runs over before the step is doubled.</summary>
     internal const int CellCap = 40_000;
 
+    /// <summary>The most points a search runs over with the connectors, corners and component edges
+    /// added as lines of the grid; past it the step is doubled while that still helps.</summary>
+    internal const int TotalCellCap = 160_000;
+
     private const double Epsilon = 1e-6;
 
     // Headings: 0 right, 1 up, 2 left, 3 down.
@@ -64,8 +71,8 @@ internal static class GridSearch
     /// <summary>
     /// Lines routed one after another, each knowing only those before it, untangled (§5 of
     /// <c>Design/connection-routing.md</c>): for a few rounds, each line that crosses another net's line
-    /// is routed again against all the others, and the new route is kept only where it crosses fewer.
-    /// So the first line's free choice - which of two equal ways round - no longer forces a later line
+    /// is routed again against all the others, and the new route is kept only where it crosses fewer
+    /// and lies along no more of them. So the first line's free choice - which of two equal ways round - no longer forces a later line
     /// across it. A route is never kept for crossing as many, so the total falls each time one changes
     /// and the rounds end; they stop early when a round changes nothing.
     /// </summary>
@@ -94,7 +101,11 @@ internal static class GridSearch
                 var crossings = Crossed(route, nets[i], wires);
                 if (crossings == 0)
                     continue;
-                if (routeAgain(i, wires) is { Count: >= 2 } again && Crossed(again, nets[i], wires) < crossings)
+                // Fewer crossings, and along no more of the other lines: the last of the router's tries
+                // ignores the other lines, and a line lying along another reads as a connection that is
+                // not there, which is worse than a crossing.
+                if (routeAgain(i, wires) is { Count: >= 2 } again && Crossed(again, nets[i], wires) < crossings
+                    && Along(again, nets[i], wires) <= Along(route, nets[i], wires))
                 {
                     current[i] = again;
                     changed.Add(i);
@@ -108,6 +119,9 @@ internal static class GridSearch
 
         static int Crossed(IReadOnlyList<Pt> route, string net, IReadOnlyList<Wire> wires)
             => wires.Where(w => w.Net != net).Sum(w => RouteFaults.Crossings(route, w.Points));
+
+        static int Along(IReadOnlyList<Pt> route, string net, IReadOnlyList<Wire> wires)
+            => wires.Count(w => w.Net != net && RouteFaults.Overlap(route, w.Points) is not null);
     }
 
     /// <summary>The route from <paramref name="a"/> to <paramref name="b"/>, or null where there is none.</summary>
@@ -146,10 +160,18 @@ internal static class GridSearch
             step *= 2;
         // The components' edges are lines of the grid too, so no step can jump a box thinner than it.
         var drawn = others.Concat(own).SelectMany(w => w.Points).ToList();
-        var xs = Axis(x1 - margin, x2 + margin, step,
-            [a.Point.X, b.Point.X, .. drawn.Select(p => p.X), .. obstacles.SelectMany(o => new[] { o.Box[0], o.Box[2] })]);
-        var ys = Axis(y1 - margin, y2 + margin, step,
-            [a.Point.Y, b.Point.Y, .. drawn.Select(p => p.Y), .. obstacles.SelectMany(o => new[] { o.Box[1], o.Box[3] })]);
+        double[] extraX = [a.Point.X, b.Point.X, .. drawn.Select(p => p.X), .. obstacles.SelectMany(o => new[] { o.Box[0], o.Box[2] })];
+        double[] extraY = [a.Point.Y, b.Point.Y, .. drawn.Select(p => p.Y), .. obstacles.SelectMany(o => new[] { o.Box[1], o.Box[3] })];
+        var xs = Axis(x1 - margin, x2 + margin, step, extraX);
+        var ys = Axis(y1 - margin, y2 + margin, step, extraY);
+        // The added lines count too: a diagram of hundreds of components and lines adds as many again,
+        // and the search's arrays are four to a point. The step doubles while that still helps.
+        while ((long)xs.Length * ys.Length > TotalCellCap && step < Math.Max(x2 - x1, y2 - y1) + 2 * margin)
+        {
+            step *= 2;
+            xs = Axis(x1 - margin, x2 + margin, step, extraX);
+            ys = Axis(y1 - margin, y2 + margin, step, extraY);
+        }
         int nx = xs.Length, ny = ys.Length;
         int Node(int ix, int iy) => iy * nx + ix;
 
@@ -314,7 +336,7 @@ internal static class GridSearch
             // An end's lead may leave a component it is on, or one it is inside - a terminal box drawn
             // over its machine.
             var (leadA, leadB) = (Leaves(a, o, keepFacings), Leaves(b, o, keepFacings));
-            bool Lead(double x, double y) => (leadA && OnLead(a, x, y, keepFacings)) || (leadB && OnLead(b, x, y, keepFacings));
+            bool Lead(double x, double y) => (leadA && OnLead(a, o, x, y, keepFacings)) || (leadB && OnLead(b, o, x, y, keepFacings));
             bool Inside(double x, double y)
                 => x > box[0] + Epsilon && x < box[2] - Epsilon && y > box[1] + Epsilon && y < box[3] - Epsilon;
 
@@ -345,26 +367,35 @@ internal static class GridSearch
     }
 
     // Whether an end's lead may run through a component: its own, or one its connector is inside or on.
-    // With the facings let go, only one it is inside or on: a lead every way through its own component
-    // would be a line through it.
+    // With no facing to go by - the facings let go, or a connector at its component's centre - only one
+    // it is inside or on, and then only out by the nearer edge (OnLead).
     private static bool Leaves(End end, Obstacle o, bool keepFacings)
         => (keepFacings && !end.Facing.IsNone && end.Component == o.Name)
-           || ((keepFacings ? !end.Facing.IsNone : true)
-               && end.Point.X >= o.Box[0] - Epsilon && end.Point.X <= o.Box[2] + Epsilon
+           || (end.Point.X >= o.Box[0] - Epsilon && end.Point.X <= o.Box[2] + Epsilon
                && end.Point.Y >= o.Box[1] - Epsilon && end.Point.Y <= o.Box[3] + Epsilon);
 
-    // The lead out of an end: the ray from the connector along its facing, or with the facings let
-    // go, along either axis either way - out of a box it is inside by the shortest way there is.
-    private static bool OnLead(End end, double x, double y, bool keepFacings)
+    // How far a lead with no facing may favour the farther edge: a connector at the middle, within a
+    // unit, may be left either way - RouteFaults.LeavesByNearerEdge's rule, so the two agree.
+    private const double NearerEdgeTolerance = 1.0;
+
+    // The lead out of an end through o: the ray from the connector along its facing, or with no facing
+    // to go by, along either axis toward an edge of o no farther than the one opposite - out of the box
+    // by the shorter way, never across it, which the fault report would call a line through it.
+    private static bool OnLead(End end, Obstacle o, double x, double y, bool keepFacings)
     {
         var (dx, dy) = (x - end.Point.X, y - end.Point.Y);
-        if (!keepFacings)
-            return Math.Abs(dx) < Epsilon || Math.Abs(dy) < Epsilon;
-        if (end.Facing.IsNone)
-            return false;
-        return end.Facing.Dy == 0
-            ? Math.Abs(dy) < Epsilon && dx * end.Facing.Dx >= -Epsilon
-            : Math.Abs(dx) < Epsilon && dy * end.Facing.Dy >= -Epsilon;
+        if (keepFacings && !end.Facing.IsNone)
+            return end.Facing.Dy == 0
+                ? Math.Abs(dy) < Epsilon && dx * end.Facing.Dx >= -Epsilon
+                : Math.Abs(dx) < Epsilon && dy * end.Facing.Dy >= -Epsilon;
+
+        var (p, box) = (end.Point, o.Box);
+        if (Math.Abs(dy) < Epsilon)
+            return Math.Abs(dx) < Epsilon
+                   || (dx > 0 ? box[2] - p.X <= p.X - box[0] + NearerEdgeTolerance : p.X - box[0] <= box[2] - p.X + NearerEdgeTolerance);
+        if (Math.Abs(dx) < Epsilon)
+            return dy > 0 ? box[3] - p.Y <= p.Y - box[1] + NearerEdgeTolerance : p.Y - box[1] <= box[3] - p.Y + NearerEdgeTolerance;
+        return false;
     }
 
     // The heading a facing points along: 0 right, 1 up, 2 left, 3 down, -1 for none.

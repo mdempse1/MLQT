@@ -152,6 +152,8 @@ internal static class DiagramGeometry
             var key = ConnectKey(portA, portB);
             var (endA, endB, net, obstacles, wires, grid) = Search(portA, a.Value, portB, b.Value);
             var route = Tries(endA, endB, net, obstacles, wires, grid);
+            // Named once, and only while its latest route is the one that ignores what is in the way.
+            FellBack.RemoveAll(f => ConnectKey(f.PortA, f.PortB) == key);
             if (route is null)
             {
                 FellBack.Add((portA, portB));
@@ -190,8 +192,14 @@ internal static class DiagramGeometry
             foreach (var i in Enumerable.Range(0, connects.Count).OrderBy(i => Span(connects[i].PortA, connects[i].PortB)).ThenBy(i => i))
                 routes[i] = Route(connects[i].PortA, connects[i].PortB);
 
-            // A line that fell back stays as it is: no search found it a way, so none will now.
+            // A connect with an end not placed was not routed, so its written line - which the picture
+            // still draws - is back in the others' way.
             var keys = connects.Select(c => ConnectKey(c.PortA, c.PortB)).ToList();
+            for (var i = 0; i < connects.Count; i++)
+                if (routes[i] is null)
+                    _released.Remove(keys[i]);
+
+            // A line that fell back stays as it is: no search found it a way, so none will now.
             var fellBack = FellBack.Select(f => ConnectKey(f.PortA, f.PortB)).ToHashSet(StringComparer.Ordinal);
             var movable = Enumerable.Range(0, connects.Count)
                 .Where(i => routes[i] is not null && !fellBack.Contains(keys[i]))
@@ -262,7 +270,8 @@ internal static class DiagramGeometry
         /// <summary>
         /// Take these connections' written lines out of the way: they are about to be routed again
         /// together, and each old line would otherwise stand in the way of the others' new ones. A line
-        /// is back in the way once <see cref="Route"/> has routed it.
+        /// is back in the way once <see cref="Route"/> has routed it, or once <see cref="RouteTogether"/>
+        /// finds it cannot be routed.
         /// </summary>
         internal void Release(IEnumerable<(string PortA, string PortB)> connects)
         {
@@ -288,29 +297,32 @@ internal static class DiagramGeometry
         private double? _grid;
         private readonly Dictionary<string, bool> _isConnector = new(StringComparer.Ordinal);
 
-        // A connector component - a bus, a plug, the class's own port - is no obstacle to its own lines,
-        // and a port at a component's centre lifts that component.
+        // A connector component - a bus, a plug, the class's own port - is no obstacle to its own lines.
+        // A port at a component's centre is left straight out by the nearer edge (GridSearch.OnLead).
         private GridSearch.End End(string portRef, (Pt Point, Facing Facing) at)
         {
             var root = Bare(Segment(portRef, 0));
-            return new GridSearch.End(at.Point, at.Facing, root, Lift: at.Facing.IsNone || IsConnectorCached(root));
+            return new GridSearch.End(at.Point, at.Facing, root, Lift: IsConnectorCached(root));
         }
 
         private bool IsConnectorCached(string name)
             => _isConnector.TryGetValue(name, out var known) ? known : _isConnector[name] = IsConnector(name);
 
         // Each placed component, as what its icon draws and its Placement box both, bar the frames
-        // drawn round others; a connector component's own lines lift it in End.
+        // drawn round others; a connector component's own lines lift it in End. Which are frames is
+        // decided on the boxes RouteFaults judges by - what the icon draws, else the Placement box - so
+        // the router never runs through a component the report then says it ran through.
         private List<GridSearch.Obstacle> Obstacles()
         {
             if (_obstacles is not null)
                 return _obstacles;
-            var boxes = PlacementsOf()
-                .OrderBy(p => p.Key, StringComparer.Ordinal)
-                .Select(p => (Name: p.Key, Box: DrawnBox(p.Key) is { } drawn ? Union(drawn, p.Value.Box) : p.Value.Box))
-                .ToList();
-            var frames = RouteFaults.Frames(boxes);
-            return _obstacles = [.. boxes.Where(b => !frames.Contains(b.Name)).Select(b => new GridSearch.Obstacle(b.Name, b.Box))];
+            var placed = PlacementsOf().OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+            var frames = RouteFaults.Frames([.. placed.Select(p => (Name: p.Key, Box: DrawnBox(p.Key) ?? p.Value.Box))]);
+            return _obstacles =
+            [
+                .. placed.Where(p => !frames.Contains(p.Key)).Select(p => new GridSearch.Obstacle(
+                    p.Key, DrawnBox(p.Key) is { } drawn ? Union(drawn, p.Value.Box) : p.Value.Box)),
+            ];
 
             static double[] Union(double[] a, double[] b)
                 => [Math.Min(a[0], b[0]), Math.Min(a[1], b[1]), Math.Max(a[2], b[2]), Math.Max(a[3], b[3])];

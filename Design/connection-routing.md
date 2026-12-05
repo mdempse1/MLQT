@@ -74,12 +74,17 @@ nudging (§6) turns out to need more than the grid gives. Adding the package wou
 
 Built once per class, in `DiagramGeometry.Router`, from what it already builds:
 
-- **Obstacles**: every placed component's drawn box (`Placement.Box`, so turned about its origin,
-  B528), inherited ones and the class's own connectors included, padded by one grid step.
+- **Obstacles**: every placed component, as the union of what its icon draws and its Placement box
+  (`Placement.Box`, so turned about its origin, B528), inherited ones and the class's own connectors
+  included. Not padded: the space round a box is a cost (§3), as increment 2 found. A frame - a box
+  that holds another component's whole - is no obstacle, and which components are frames is decided on
+  the boxes the fault report judges by (what the icon draws, else the Placement box), so the router and
+  the report agree.
 - **Ports**: each connector's point and facing from `PortOf`, as now. A connector is reached through a
-  corridor along its facing, out of its own component's padding, so a line leaves and enters on the
-  connector's side. A port with no facing (the component's centre) lifts its component's obstacle for
-  that connection.
+  lead along its facing, out of any box it is on or inside, so a line leaves and enters on the
+  connector's side. A port with no facing (the component's centre) is left straight out by the nearer
+  edge, and the line goes round the rest of the component, since the report excuses only the segment
+  at that end. A connector component (a bus, a plug, the class's own port) is no obstacle to its lines.
 - **Fixed lines**: every Line the edit is not allowed to change, as segments of their nets (§4).
 - **Bounds**: the union of the coordinate system, the components and the fixed lines, plus a margin of
   a few grid steps, so a route can go round the outside but not far.
@@ -89,8 +94,11 @@ Built once per class, in `DiagramGeometry.Router`, from what it already builds:
 Interior points go on the class's grid: the `coordinateSystem`'s `grid` where it declares one, else 2,
 the usual convention (decision 3) and what 13 of the 16 declarations in MSL 4.1.0 say. A line's two end points stay exactly on their
 connectors, which are often off the grid (`step.y` is at x=-69), joined to the first grid point along
-the facing. Where a canvas is large enough that the grid would exceed a cell cap (to be measured, §8),
-the step is doubled until it does not.
+the facing. Where a canvas is large enough that the grid would exceed a cell cap
+(`GridSearch.CellCap`, 40,000 points), the step is doubled until it does not. The connectors, the
+other lines' corners and the components' edges are added as lines of the grid, and those count too:
+past `TotalCellCap` (160,000 points) the step doubles again while that still helps, so a diagram of
+hundreds of components cannot grow the search's arrays without bound.
 
 ### 3. The search
 
@@ -100,18 +108,19 @@ A\* over (grid point, direction), so a bend is a step with a cost:
 |------|------|-----|
 | Length | 1 per grid step | Shortest |
 | A bend | a few steps | Fewer bends read better than a little length |
-| Inside an obstacle | not allowed | A line through a component is the worst fault |
+| Inside an obstacle | not allowed, bar a connector's lead | A line through a component is the worst fault |
 | Along another net's segment | not allowed | It reads as a connection that is not there |
 | Crossing another net's segment | a few steps | Crossings are sometimes needed, never free |
 | Along its own net's segment | a tenth of a step | Fan-outs share a trunk (§4) |
-| Next to an obstacle | a little | Lines keep off component edges where there is room |
+| On a component's edge, a grid step from it, two | three, one, a quarter of a step | Lines keep off component edges where there is room, and still get through where components are packed |
 | Above the forward path, for a line running right to left | a little | Feedback goes below, as the `diagrams` guidance asks |
 
 The neighbour order is fixed and going straight on wins a tie, so the same diagram gives the same
 text every time. The heuristic is the Manhattan distance plus one bend when the ends need one.
 
-Where no path exists - a connector boxed in - the line falls back to `DiagramGeometry.Route` as it is
-today, and the answer says which connections did.
+Where no path exists - a connector boxed in - the search is tried again with the facings let go (a
+lead out of a box by its nearer edge, never across it), then clear of components only, and last the
+line falls back to `DiagramGeometry.Route` as it was, and the answer says which connections did.
 
 ### 4. Nets
 
@@ -130,28 +139,31 @@ only connections given a `DiagramConnection.Net`).
 
 ### 5. Order, and routing again where lines collide
 
-The lines the edit may change are routed shortest first against the fixed ones. Then, for a few rounds,
-each changeable line that crosses or runs close to another is ripped up and routed again with the cost
-of the cells it was competing for raised - the negotiated-congestion method of chip routing
-(McMurchie and Ebeling's PathFinder). It stops when a round changes nothing or after the last round.
-Fixed lines never move; a line the edit did not touch is never in the changeable set.
+The lines the edit may change are routed shortest first against the fixed ones. Then, for up to three
+rounds, each changeable line that crosses another net's line is routed again against all the others,
+and the new route is kept only where it crosses fewer and lies along no more of them
+(`GridSearch.Untangle`). It stops when a round changes nothing. This is simpler than the
+negotiated-congestion method of chip routing (McMurchie and Ebeling's PathFinder) the note first
+planned, and increment 5 says why it is enough. Fixed lines never move; a line the edit did not touch
+is never in the changeable set.
 
 ### 6. Separation
 
 Because no segment may lie on another net's, two nets that share a channel are at least one grid step
-apart. Centring a lone segment in a wide channel and spreading a crowded one
-(the nudging of Wybrow et al.) are left for an increment, done if the images still look crowded.
+apart. Then each segment between bends is moved to the middle of its channel, or out to two grid steps
+from the near side where the other is open, and lines sharing a channel spread across it - the
+nudging of Wybrow et al., as `Nudger` (increment 6).
 
 ### 7. The tool surface
 
 | Change | What it does |
 |--------|--------------|
-| `add_connection` | **Done (increment 2).** Routes the new line with the new router, every other line fixed. Unchanged contract, plus a note when the line fell back |
-| `set_component_placement` | **Done (increment 4).** `LineReshaper` keeps the moved component's lines' routes, as now. A kept route that then breaks a rule - runs through a component or along another net's line - is routed again (decision 1). The answer names the lines that were. A line that broke the same rule before the move is left as it was: the move did not do that |
+| `add_connection` | **Done (increment 2).** Routes the new line with the new router, every other line fixed. Unchanged contract, plus a note when the line fell back, or when it still runs through a component or along another line |
+| `set_component_placement` | **Done (increment 4).** `LineReshaper` keeps the moved component's lines' routes, as now. A kept route that then breaks a rule - runs through a component or along another net's line - is routed again (decision 1). The answer names the lines that were, and any rule one still breaks. A line that broke the same rule before the move is left as it was: the move did not do that. Another connection's line the component now sits on is left as written - only the moved component's lines change - and the answer names it, with route_connections to mend it |
 | New operation `route_connections{portA?, portB?, name?}` | **Done (increment 4).** Routes again one connection, or every connection ending on one component, as named. Given nothing, it routes again only the class's lines that break a rule (decision 2): a line through a component or on another net's line, or one with no points. A line that breaks none is left as written, whoever drew it. Nested connects, smoothed Lines and Lines written with an expression stay as they are, and the answer says so. The answer lists every line it changed and any rule a changed line still breaks |
-| New operation `set_connection_points{portA, portB, points}` | **Done (increment 4).** Writes a line's points as given, so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). A line that then breaks a rule is written all the same, and the answer gives the report's faults for it: the agent may be part-way through |
+| New operation `set_connection_points{portA, portB, points}` | **Done (increment 4).** Writes a line's points as given, so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). A line that then breaks a rule is written all the same, and the answer gives the report's faults for it: the agent may be part-way through. A connect written twice has both lines set; a nested one is set, and the answer says its one line is every index's and the report does not judge it; a `Line` not written as `Line(...)` is refused |
 | The layout view | **Done (increment 1).** `routeFaults`: a line through a component (naming it), a line on another net's line (naming it), an end off its connector, a diagonal segment, and a connect between placed components with no Line. Built from the diagram the image draws, so the agent can measure a diagram rather than eyeball it |
-| `mlqt_get_diagram_image` | **Done (increments 2 and 3).** A connect with no Line is drawn with the new router over the whole diagram, shortest first, so the picture is what `route_connections` would write. Branch dots (§4) |
+| `mlqt_get_diagram_image` | **Done (increments 2 and 3).** A connect with no Line is drawn with the new router over the whole diagram, shortest first, so the picture is what `route_connections` would write: the class's own connects a tool would write are routed first, by themselves, and only then the lines no tool writes (a nested connect, points written as an expression, a base's). Branch dots (§4) |
 
 `points` is a new field on the operation schema, so `ToolNamingTests` and the surface tests move with it,
 and the `diagrams` and `editing` guidance topics say when to use each operation. The connect-time
@@ -163,7 +175,8 @@ A 200x200 canvas on a grid of 2 is about 10,000 points, four directions each; on
 a millisecond, and a class of 200 connections with a few rounds of §5 is still short of anything an
 agent would notice. The invariant from the checking work holds here too: nothing may scale with the
 size of the library, only with the size of the diagram, and the router keeps building each component
-once (B392). Measure on the largest diagrams in MSL before choosing the cell cap of §2.
+once (B392). The caps of §2 bound one search. On MSL the slowest class routes its 23 connects in about
+0.4 s, and the whole library in under a minute.
 
 ## Testing
 
@@ -172,9 +185,11 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
   the first segment along the facing; no two nets' segments overlapping; the same input twice gives the
   same text.
 - **The probe** as a fixture: after `add_connection` for each of its connects, the layout view
-  reports no fault. `RouteFaultsTests.TheRouteTodaysRouterWrites_ThroughAComponent_IsFound` holds
-  that the report finds the probe's line through `fb` on today's router; when the router lands, that
-  test turns into this one.
+  reports no fault (`RouteFaultsTests.TheProbe_RoutedConnectByConnect_HasNoFault`).
+- **The router and the report agree**: what the router draws, the report does not call a fault -
+  frames judged on the same boxes, a centre port that does not lift its component, a lead with the
+  facings let go that leaves by the nearer edge (`RouteConnectionsTests`, `GridSearchTests`), and the
+  image drawing what `route_connections` writes.
 - **`DiagramRoutingTests`**: the shape tests (no line back over itself, an L where one fits) still hold
   and stay. Those that assert exact points are reviewed one by one; a changed point is accepted only
   when the new route is no worse by the properties above.
@@ -286,6 +301,37 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
    crossings (1,054) and faults (17) unchanged; no time to speak of. Rendered with MSL's lines taken out,
    LimPID and CauerLowPassOPV read as before, with drops in the middle of their gaps rather than against
    an icon's edge.
+
+**A review of the whole branch** (2026-12-05) found the router and the report disagreeing, and a
+few gaps in the tools; each is fixed and has a test:
+- The router judged frames on the union of what an icon draws and its Placement box, the report on
+  what it draws: a machine drawn in the lower part of its box, with a small component in the empty
+  upper part, was a frame to the router and a wall to the report, so `route_connections` drew the same
+  line through it every time.
+- A port at its component's centre lifted the whole component, so a line bent and ran on inside it;
+  the report excuses only the segment at that end. And with the facings let go, a lead ran either way
+  along its row, straight across its own component. Both now leave by the nearer edge, the report's
+  rule.
+- Untangling could trade a crossing for a line lying along another, since the router's last try
+  ignores the other lines; a new route must lie along no more lines than the old.
+- Routes were written rounded to whole units (2.5 to 2), onto lines they had been kept off; they are
+  written as found.
+- The image routed nested connects together with the class's own, so it could draw those otherwise
+  than `route_connections` wrote them.
+- `set_connection_points` threw on a null point; `add_connection` said nothing of a line left along
+  another; a move onto another connection's line said nothing of it.
+
+**Measured on MSL 4.1.0** after the fixes: routed one by one, 9 faults (8 through a component, 1 on
+another line) where there were 13; `route_connections` given nothing routes again 28 lines, an end
+off its connector 149 to 148; each class routed whole, 13 faults where there were 17, crossings 1,068
+(1,054), close runs 252 (225), hugs 722 (712) - a component with a centre port is now in the way of
+the other lines too, where it had been lifted for its own.
+
+Two things the review raised are left as they are, on purpose. A hand-drawn segment a few tenths off
+level is not "along" to either the router or the report, so they agree, and making both tolerant is
+work for when a corpus shows it matters. The elements of an array connector are one net, so lines to
+`x[1]` and `x[2]` share a trunk and a branch dot: the router draws every element at the array's one
+connector, and the report holds the same.
 
 ## Not in scope
 

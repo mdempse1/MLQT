@@ -59,7 +59,7 @@ internal static class DiagramImage
         // One router for every connection, own and inherited, seeded with the components just built
         // for the picture: routing used to build each endpoint's component again per connection (B392).
         var router = new DiagramGeometry.Router(libraries, node.Id, code, components);
-        var connections = Connections(libraries, node.Id, router, code, CoordinateMap.Identity);
+        var connections = Connections(libraries, node.Id, router, code, CoordinateMap.Identity, own: true);
 
         // A base's connect lines are drawn where its DiagramMap puts it, as its components are
         // (B436): the routed ones already are, since they end on the mapped components; the route a
@@ -68,7 +68,7 @@ internal static class DiagramImage
         foreach (var baseNode in bases)
             if (baseNode.Definition.ModelicaCode is { Length: > 0 } baseCode)
                 connections.AddRange(Connections(
-                    libraries, node.Id, router, baseCode, maps.GetValueOrDefault(baseNode.Id, CoordinateMap.Identity)));
+                    libraries, node.Id, router, baseCode, maps.GetValueOrDefault(baseNode.Id, CoordinateMap.Identity), own: false));
         var diagramLayer = InheritedDiagram(libraries, node);
 
         if (components.Count == 0 && connections.Count == 0 && diagramLayer is not { HasGraphics: true })
@@ -488,9 +488,10 @@ internal static class DiagramImage
     /// one of its bases - an inherited connection names the same components the class has.</param>
     /// <param name="map">Where <paramref name="source"/>'s coordinates go in the class being drawn:
     /// the identity for the class itself, a base's <c>DiagramMap</c> for a mapped base (B436).</param>
+    /// <param name="own">Whether <paramref name="source"/> is the class itself, whose lines the tools write.</param>
     private static List<DiagramConnection> Connections(
         ILibraryDataService libraries, string classId, DiagramGeometry.Router router, string source,
-        CoordinateMap map)
+        CoordinateMap map, bool own)
     {
         var composition = ModelicaParserHelper.Parse(source)?.class_definition()?.FirstOrDefault()
             ?.class_specifier()?.long_class_specifier()?.composition();
@@ -517,9 +518,20 @@ internal static class DiagramImage
 
         // The rest routed together, as route_connections would write them: shortest first, as a person
         // lays out a fan-out, the near connection's line the trunk the far ones share, then untangled
-        // where one crosses another (Design/connection-routing.md §4 and §5).
-        var routes = router.RouteTogether([.. unannotated.Select(i => (clauses[i].Clause.PortA, clauses[i].Clause.PortB))]);
-        foreach (var (i, route) in unannotated.Zip(routes))
+        // where one crosses another and nudged (Design/connection-routing.md §4 to §6). The class's own
+        // connects the tools would write go first, by themselves, so the picture draws them as
+        // route_connections writes them; then those no tool writes - a nested connect, a line whose
+        // points are an expression, a base's - round them.
+        var (routable, pictureOnly) = (new List<int>(), new List<int>());
+        foreach (var i in unannotated)
+            (own && ConnectionLineAnnotator.IsRoutable(source, clauses[i].Equation, clauses[i].Clause) ? routable : pictureOnly).Add(i);
+        var order = routable.Concat(pictureOnly).ToList();
+        IReadOnlyList<IReadOnlyList<DiagramGeometry.Pt>?> routes =
+        [
+            .. router.RouteTogether([.. routable.Select(i => (clauses[i].Clause.PortA, clauses[i].Clause.PortB))]),
+            .. router.RouteTogether([.. pictureOnly.Select(i => (clauses[i].Clause.PortA, clauses[i].Clause.PortB))]),
+        ];
+        foreach (var (i, route) in order.Zip(routes))
         {
             var clause = clauses[i].Clause;
             if (route is not { Count: >= 2 })

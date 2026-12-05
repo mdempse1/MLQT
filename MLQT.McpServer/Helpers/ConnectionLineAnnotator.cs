@@ -174,6 +174,17 @@ internal static class ConnectionLineAnnotator
         return newCode;
     }
 
+    /// <summary>
+    /// Whether a connect's line is one the tools route and write: a direct connect - not inside a
+    /// <c>for</c>, <c>if</c> or <c>when</c> - whose Line, if it has one, has no points or literal ones.
+    /// The image routes these together first, as <c>route_connections</c> would write them, and only
+    /// then the lines it draws that no tool would write.
+    /// </summary>
+    internal static bool IsRoutable(string code, modelicaParser.EquationContext equation, ConnectClause clause)
+        => !clause.IsNested
+           && (equation.comment()?.annotation() is not { } annotation || FindLineArgument(annotation) is not { } line
+               || PointsOf(code, line).Kind != PointsKind.Other);
+
     private enum PointsKind
     {
         /// <summary>The Line has no <c>points</c>: there is nothing drawn to keep.</summary>
@@ -297,7 +308,12 @@ internal static class ConnectionLineAnnotator
     private static string Write(Pt p, DrawnPoint? was) =>
         $"{{{(was is not null && was.Value.X == p.X ? was.X : K(p.X))},{(was is not null && was.Value.Y == p.Y ? was.Y : K(p.Y))}}}";
 
-    private static string K(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+    private static string K(double v)
+    {
+        if (v == 0)
+            v = 0; // -0 is written 0
+        return v.ToString("0.######", CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// The connect joining <paramref name="portA"/> and <paramref name="portB"/>, either way round. White
@@ -368,9 +384,17 @@ internal static class ConnectionLineAnnotator
         return classCode;
     }
 
+    // Null when the Line already has these points, however its numbers are written: {-10, 0} or -10.0
+    // is the route, and rewriting it would report a line changed that did not move.
     private static (int Start, int Length, string Text)? PlanEdit(
         string code, modelicaParser.EquationContext equation, IReadOnlyList<Pt> route, Func<string?> color)
-        => PlanEdit(code, equation, Points(route), color);
+        => equation.comment()?.annotation() is { } annotation && FindLineArgument(annotation) is { } line
+           && PointsOf(code, line) is (PointsKind.Literal, { } drawn) && drawn.Points.SequenceEqual(route, SamePoint)
+            ? null
+            : PlanEdit(code, equation, Points(route), color);
+
+    private static readonly IEqualityComparer<Pt> SamePoint = EqualityComparer<Pt>.Create(
+        (p, q) => Math.Abs(p.X - q.X) < 1e-6 && Math.Abs(p.Y - q.Y) < 1e-6, _ => 0);
 
     private static (int Start, int Length, string Text)? PlanEdit(
         string code, modelicaParser.EquationContext equation, string points, Func<string?> color)
@@ -443,37 +467,55 @@ internal static class ConnectionLineAnnotator
     private static string BuildLine(string points, string? color)
         => color is null ? $"Line({points})" : $"Line({points}, color={color})";
 
-    // A route's points, in whole units, which is what the router works in.
+    // A route's points as the router found them. On the grid they are whole units; a connector placed
+    // off them (-8.75 on a scaled icon), a grid the class declares finer than 1, or a segment centred
+    // between two such things is written as it is. Rounding those moved a segment onto a line it had
+    // been kept off, joined two bends, and wrote a line the picture did not draw.
     private static string Points(IReadOnlyList<Pt> route) =>
-        $"points={{{string.Join(",", route.Select(p => $"{{{R(p.X)},{R(p.Y)}}}"))}}}";
-
-    // Points an agent gave, as it gave them: a fine-tuned route may sit off the whole units.
-    private static string ExactPoints(IReadOnlyList<Pt> points) =>
-        $"points={{{string.Join(",", points.Select(p => $"{{{K(p.X)},{K(p.Y)}}}"))}}}";
+        $"points={{{string.Join(",", route.Select(p => $"{{{K(p.X)},{K(p.Y)}}}"))}}}";
 
     /// <summary>
     /// Write <paramref name="points"/> as the line of <c>connect(portA, portB)</c>: the
     /// <c>points</c> of the Line it has, keeping its colour, thickness and the rest, or a new Line
-    /// coloured by its connectors. Null, with <paramref name="error"/>, when the class has no such
-    /// connect. The class unchanged when the line already has these points.
+    /// coloured by its connectors. A connect written twice has both its lines set, as add_connection
+    /// draws both. Null, with <paramref name="error"/>, when the class has no such connect, or its Line
+    /// is written some way other than <c>Line(...)</c>, which has no points to set. The class unchanged
+    /// when the line already has these points. <paramref name="nested"/> says the connect is inside a
+    /// <c>for</c>, <c>if</c> or <c>when</c>, where one line is every index's or branch's.
     /// </summary>
     public static string? SetPoints(
         ILibraryDataService libraries, string classId, string classCode, string portA, string portB,
-        IReadOnlyList<Pt> points, out string? error)
+        IReadOnlyList<Pt> points, out string? error, out bool nested)
     {
         error = null;
         var match = Joining(portA, portB);
-        var found = ConnectClauses.WithEquations(Composition(classCode)).FirstOrDefault(c => match(c.Clause));
-        if (found.Clause is null)
+        var found = ConnectClauses.WithEquations(Composition(classCode)).Where(c => match(c.Clause)).ToList();
+        nested = found.Count > 0 && found.All(c => c.Clause.IsNested);
+        if (found.Count == 0)
         {
             error = $"'{classId}' has no connect({portA}, {portB}).";
             return null;
         }
 
-        var edit = PlanEdit(classCode, found.Equation, ExactPoints(points),
-            () => ConnectorColor.Resolve(libraries, classId, found.Clause.PortA)
-                  ?? ConnectorColor.Resolve(libraries, classId, found.Clause.PortB));
-        return edit is var (start, length, text) ? classCode[..start] + text + classCode[(start + length)..] : classCode;
+        var edits = new List<(int Start, int Length, string Text)>();
+        foreach (var (equation, clause) in found)
+        {
+            if (equation.comment()?.annotation() is { } annotation
+                && (annotation.class_modification() is null
+                    || FindLineArgument(annotation) is { } line
+                       && line.element_modification_or_replaceable()?.element_modification()?.modification()?.class_modification() is null))
+            {
+                error = $"connect({clause.PortA}, {clause.PortB})'s Line is not written as Line(...), so it has no points to set: change it with a replace.";
+                return null;
+            }
+            if (PlanEdit(classCode, equation, points,
+                    () => ConnectorColor.Resolve(libraries, classId, clause.PortA)
+                          ?? ConnectorColor.Resolve(libraries, classId, clause.PortB)) is { } edit)
+                edits.Add(edit);
+        }
+        foreach (var (start, length, text) in edits.OrderByDescending(e => e.Start))
+            classCode = classCode[..start] + text + classCode[(start + length)..];
+        return classCode;
     }
 
     /// <summary>What <see cref="RouteAgain"/> did: the lines it changed, those with no way round the
@@ -581,5 +623,4 @@ internal static class ConnectionLineAnnotator
         => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
             ?.class_specifier()?.long_class_specifier()?.composition();
 
-    private static string R(double v) => Math.Round(v).ToString(CultureInfo.InvariantCulture);
 }
