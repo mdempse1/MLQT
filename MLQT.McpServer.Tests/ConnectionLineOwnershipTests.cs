@@ -1,4 +1,5 @@
 using MLQT.McpServer.Dtos;
+using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Tools;
 
 namespace MLQT.McpServer.Tests;
@@ -323,10 +324,30 @@ public class ConnectionLineOwnershipTests
         var (_, diagram) = LoadSmall(host,
             "connect(source1.y, sink2.u) annotation (Line(points={{11,0},{20,0},{20,-40},{39,-40}}));");
 
-        ToolAssert.Ok<StructureEditResult>(await diagram.SetComponentPlacement("D.Sys", "sink2", 40, -50, 60, -30, rotation: 180));
+        var moved = ToolAssert.Ok<StructureEditResult>(await diagram.SetComponentPlacement("D.Sys", "sink2", 40, -50, 60, -30, rotation: 180));
 
         Assert.Contains("{61,-40}}", SmallSource(host));
-        Assert.Contains("{11,0},{20,0}", SmallSource(host));
+        // The kept route then ran back across sink2 to reach it, so it was routed again (decision 1 of
+        // Design/connection-routing.md), and the answer says which line.
+        Assert.Contains("Routed again", moved.Note);
+        Assert.Contains("connect(source1.y, sink2.u)", moved.Note);
+        Assert.Empty(RouteFaults.Find(host.Libraries, "D.Sys", SmallSource(host)));
+    }
+
+    [Fact]
+    public async Task AMovedLine_ThatCrossedAComponentBeforeTheMove_IsLeftAsTheAuthorDrewIt()
+    {
+        // The line runs up through the sinks and back down; moving sink2 does not cause that, so the move
+        // keeps the route, as it keeps any other, and only its end follows.
+        using var host = new TestHost();
+        var (_, diagram) = LoadSmall(host,
+            "connect(source1.y, sink2.u) annotation (Line(points={{11,0},{50,0},{50,40},{30,40},{30,-40},{39,-40}}));");
+
+        var moved = ToolAssert.Ok<StructureEditResult>(await diagram.SetComponentPlacement("D.Sys", "sink2", 40, -60, 60, -40));
+
+        Assert.Contains("{50,40},{30,40}", SmallSource(host));
+        Assert.Contains("{39,-50}}", SmallSource(host));
+        Assert.Null(moved.Note);
     }
 
     [Fact]

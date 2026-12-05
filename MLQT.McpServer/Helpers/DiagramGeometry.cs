@@ -191,6 +191,27 @@ internal static class DiagramGeometry
         /// <summary>The connections <see cref="Route"/> found no way through for, and routed ignoring what is in the way.</summary>
         internal List<(string PortA, string PortB)> FellBack { get; } = [];
 
+        /// <summary>
+        /// Take these connections' written lines out of the way: they are about to be routed again
+        /// together, and each old line would otherwise stand in the way of the others' new ones. A line
+        /// is back in the way once <see cref="Route"/> has routed it.
+        /// </summary>
+        internal void Release(IEnumerable<(string PortA, string PortB)> connects)
+        {
+            foreach (var (portA, portB) in connects)
+                _released.Add(ConnectKey(portA, portB));
+        }
+
+        /// <summary>
+        /// How far apart a connection's ends are, across and up: the order a net's lines are routed in,
+        /// shortest first, so the later ones find its trunk laid (§4). An end not placed is last.
+        /// </summary>
+        internal double Span(string portA, string portB)
+            => Port(portA) is { } a && Port(portB) is { } b
+                ? Math.Abs(a.Point.X - b.Point.X) + Math.Abs(a.Point.Y - b.Point.Y)
+                : double.MaxValue;
+
+        private readonly HashSet<string> _released = new(StringComparer.Ordinal);
         private readonly List<(string Key, GridSearch.Wire Wire)> _routed = [];
         private List<(string Key, GridSearch.Wire Wire)>? _written;
         private List<(string PortA, string PortB)>? _connects;
@@ -242,7 +263,9 @@ internal static class DiagramGeometry
                                     [.. line.Points.Select(p => map.Point(p)).Select(p => new Pt(p[0], p[1]))])));
                 }
             }
-            return _written.Where(w => !_routed.Any(r => r.Key == w.Key && w.Key.Length > 0)).Concat(_routed);
+            return _written
+                .Where(w => w.Key.Length == 0 || (!_released.Contains(w.Key) && !_routed.Any(r => r.Key == w.Key)))
+                .Concat(_routed);
         }
 
         // Which connections are joined, the bases' connects counted.

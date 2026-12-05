@@ -165,13 +165,157 @@ public sealed class DiagramTools
         // this component moved; one it has not is routed. Every other line is left as written.
         newClassCode = ConnectionLineAnnotator.FollowMove(_libraries, classId, ctx.ClassCode, newClassCode, componentName);
 
+        // A kept route that now runs through a component or along another net's line is routed again
+        // (decision 1 of Design/connection-routing.md); one that broke a rule before the move as well is
+        // left as it was, since the move did not do that.
+        var onIt = ConnectionLineAnnotator.EndingOn(componentName);
+        var broken = ConnectionLineAnnotator.Breaking(
+            RouteFaults.Find(_libraries, classId, newClassCode),
+            already: RouteFaults.Find(_libraries, classId, ctx.ClassCode), moved: onIt);
+        newClassCode = ConnectionLineAnnotator.RouteAgain(_libraries, classId, newClassCode, broken, withoutPoints: false, out var outcome);
+        string? note = null;
+        if (outcome.Changed.Count > 0)
+            note = $"Routed again, because after the move its line ran through a component or along another connection's line: " +
+                   $"{string.Join(", ", outcome.Changed)}.";
+        if (outcome.FellBack.Count > 0)
+            note = (note is null ? "" : note + " ") + $"No way round the components was found for {string.Join(", ", outcome.FellBack)}, " +
+                   "so its line is drawn without regard to them.";
+
         var result = await ClassBodyEditor.ApplyAsync(
             _libraries, _resources, _session, ctx, newClassCode, preview, $"set placement in '{classId}'");
         if (result is ToolError)
             return result;
         var r = (ClassEditResult)result;
-        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, null);
+        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, note);
     }
+
+    /// <summary>
+    /// <c>route_connections</c>: route again one connection (<paramref name="portA"/> and
+    /// <paramref name="portB"/>), or every connection ending on the component <paramref name="name"/>,
+    /// whatever their lines are now; or, given neither, only the lines that break a rule - through a
+    /// component, along another net's line, or with no points (decision 2). A line that breaks none is
+    /// left as written, whoever drew it.
+    /// </summary>
+    internal async Task<object> RouteConnections(string classId, string? portA, string? portB, string? name, bool preview = false)
+    {
+        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "route connections") is { } readOnlyClass)
+            return readOnlyClass;
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        if (error is not null)
+            return error;
+
+        Func<ConnectClause, bool> chosen;
+        string asked;
+        var connects = ConnectClauses.In(Composition(ctx!.ClassCode));
+        if (!string.IsNullOrWhiteSpace(portA) || !string.IsNullOrWhiteSpace(portB))
+        {
+            if (string.IsNullOrWhiteSpace(portA) || string.IsNullOrWhiteSpace(portB))
+                return new ToolError("route_connections takes both portA and portB to name a connection, or name to name a component, or nothing.");
+            if (!string.IsNullOrWhiteSpace(name))
+                return new ToolError("route_connections takes either portA and portB or name, not both.");
+            chosen = ConnectionLineAnnotator.Joining(portA.Trim(), portB.Trim());
+            if (!connects.Any(chosen))
+                return new ToolError($"'{classId}' has no connect({portA.Trim()}, {portB.Trim()}).");
+            asked = $"connect({portA.Trim()}, {portB.Trim()})";
+        }
+        else if (!string.IsNullOrWhiteSpace(name))
+        {
+            if (ModelicaNav.FindComponent(ctx.ClassCode, name.Trim()) is null)
+                return new ToolError($"'{classId}' has no component named '{name.Trim()}'.");
+            chosen = ConnectionLineAnnotator.EndingOn(name.Trim());
+            if (!connects.Any(chosen))
+                return new ToolError($"'{classId}' has no connect with an end on '{name.Trim()}'.");
+            asked = $"the connections of '{name.Trim()}'";
+        }
+        else
+        {
+            chosen = ConnectionLineAnnotator.Breaking(RouteFaults.Find(_libraries, classId, ctx.ClassCode));
+            asked = "every line";
+        }
+
+        var newClassCode = ConnectionLineAnnotator.RouteAgain(
+            _libraries, classId, ctx.ClassCode, chosen, withoutPoints: asked == "every line", out var outcome);
+
+        var notes = new List<string>();
+        notes.Add(outcome.Changed.Count > 0
+            ? $"Routed again: {string.Join(", ", outcome.Changed)}."
+            : asked == "every line"
+                ? "No line runs through a component, along another connection's line or without points, so none was routed again."
+                : $"The router draws {asked} as they are already drawn, so nothing changed.");
+        if (outcome.FellBack.Count > 0)
+            notes.Add($"No way round the components was found for {string.Join(", ", outcome.FellBack)}, so its line is drawn " +
+                      "without regard to them: move a component to open a way, or set its points with set_connection_points.");
+        if (outcome.LeftAlone.Count > 0)
+            notes.Add($"Left as written: {string.Join("; ", outcome.LeftAlone)}.");
+        if (newClassCode != ctx.ClassCode
+            && RouteFaults.Find(_libraries, classId, newClassCode)
+                .Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList() is { Count: > 0 } left)
+            notes.Add($"Still to mend by hand: {string.Join("; ", left.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        var note = string.Join(" ", notes);
+
+        if (newClassCode == ctx.ClassCode)
+            return new StructureEditResult(classId, ctx.FilePath, preview, Changed: false, 0, null, note);
+        var result = await ClassBodyEditor.ApplyAsync(
+            _libraries, _resources, _session, ctx, newClassCode, preview, $"route connections in '{classId}'");
+        if (result is ToolError)
+            return result;
+        var r = (ClassEditResult)result;
+        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, note);
+    }
+
+    /// <summary>
+    /// <c>set_connection_points</c>: write a connection's line as the agent gives it, so a route can be
+    /// fine-tuned without a text replace. Only <c>points</c> changes; the colour, thickness and the rest
+    /// of the Line stay. Whatever the fault report then finds wrong with the line - an end off its
+    /// connector, a diagonal, a segment through a component or along another line - is said, not refused:
+    /// the agent may be part-way through.
+    /// </summary>
+    internal async Task<object> SetConnectionPoints(string classId, string portA, string portB, IReadOnlyList<double[]> points, bool preview = false)
+    {
+        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "set a connection's points") is { } readOnlyClass)
+            return readOnlyClass;
+        if (points.Count < 2)
+            return new ToolError("points needs at least two points, each [x, y].");
+        if (points.FirstOrDefault(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v))) is { } bad)
+            return new ToolError($"Each point is [x, y], two numbers; one is [{string.Join(", ", bad ?? [])}].");
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        if (error is not null)
+            return error;
+
+        var (a, b) = (portA.Trim(), portB.Trim());
+        var newClassCode = ConnectionLineAnnotator.SetPoints(
+            _libraries, classId, ctx!.ClassCode, a, b, [.. points.Select(p => new DiagramGeometry.Pt(p[0], p[1]))], out var missing);
+        if (newClassCode is null)
+            return new ToolError(missing!);
+
+        var joining = ConnectionLineAnnotator.Joining(a, b);
+        var faults = RouteFaults.Find(_libraries, classId, newClassCode)
+            .Where(f => joining(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, [])) || f.Other is { } other && OtherIs(other, a, b))
+            .ToList();
+        var note = faults.Count == 0
+            ? null
+            : $"Written, but the line breaks a rule: {string.Join("; ", faults.Select(f => f.Detail))}.";
+
+        if (newClassCode == ctx.ClassCode)
+            return new StructureEditResult(classId, ctx.FilePath, preview, Changed: false, 0, null,
+                note ?? "The line already has these points.");
+        var result = await ClassBodyEditor.ApplyAsync(
+            _libraries, _resources, _session, ctx, newClassCode, preview, $"set connection points in '{classId}'");
+        if (result is ToolError)
+            return result;
+        var r = (ClassEditResult)result;
+        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, note);
+
+        static bool OtherIs(string other, string a, string b)
+            => string.Equals(Squeeze(other), Squeeze($"connect({a},{b})"), StringComparison.Ordinal)
+               || string.Equals(Squeeze(other), Squeeze($"connect({b},{a})"), StringComparison.Ordinal);
+
+        static string Squeeze(string s) => string.Concat(s.Where(c => !char.IsWhiteSpace(c)));
+    }
+
+    private static global::modelicaParser.CompositionContext? Composition(string code)
+        => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+            ?.class_specifier()?.long_class_specifier()?.composition();
 
     private static int ToInt(double value) => (int)Math.Round(value);
 

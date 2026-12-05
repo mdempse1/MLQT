@@ -352,7 +352,13 @@ again with the router (`GridSearch`) and judges the result, writing `route-fault
 faults by kind beside the hand-drawn ones, how many fell back and why (asked of the search with the
 other lines, then the components, taken away), and the slowest classes. **Run it after changing
 `GridSearch` or what `Router.Route` gives it.** On 2026-12-05: none fell back, 15 faults against 191,
-46 s, the slowest class 443 ms.
+46 s, the slowest class 443 ms; with fan-out trunks (increment 3), 13 faults.
+
+`MendingEveryClass_ChangesOnlyBrokenLines_AndIsWrittenOut` is `route_connections` given nothing over
+every class with a fault, writing `route-faults-mended.txt`: how many lines it changed and the faults
+by kind before and after. **Run it after changing `ConnectionLineAnnotator.RouteAgain` or `Breaking`.**
+On 2026-12-05: 29 lines routed again across MSL, none fell back; throughComponent 26 to 2,
+onAnotherLine 7 to 0, noLine 4 to 0, and every other line untouched.
 
 ## "Where is the time actually going?" — `dotnet-trace`
 

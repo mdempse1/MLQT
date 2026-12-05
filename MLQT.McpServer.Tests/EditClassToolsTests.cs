@@ -324,7 +324,9 @@ public class EditClassToolsTests
         Assert.Contains("replace", err.Error);
     }
 
-    public static TheoryData<string> AllOperations => [.. EditClassTools.Operations.Keys];
+    // route_connections needs nothing: given no fields it mends every line that breaks a rule.
+    public static TheoryData<string> AllOperations =>
+        [.. EditClassTools.Operations.Where(o => !o.Value.All(f => f.EndsWith('?'))).Select(o => o.Key)];
 
     [Theory]
     [MemberData(nameof(AllOperations))]

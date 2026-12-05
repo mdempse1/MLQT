@@ -228,4 +228,80 @@ public class RouteFaultCorpusTests
 
         Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
     }
+
+    /// <summary>
+    /// <c>route_connections</c> given nothing (decision 2), over the same diagrams: how many of an
+    /// author's lines it would change - only those breaking a rule - and what is left after it. Written
+    /// to <c>route-faults-mended.txt</c>.
+    /// </summary>
+    [Fact]
+    public async Task MendingEveryClass_ChangesOnlyBrokenLines_AndIsWrittenOut()
+    {
+        var roots = Environment.GetEnvironmentVariable(Variable);
+        if (string.IsNullOrWhiteSpace(roots))
+            return;
+
+        using var host = new TestHost();
+        foreach (var root in roots.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            await host.Libraries.AddLibraryFromDirectoryAsync(root);
+
+        var before = new Dictionary<string, int>(StringComparer.Ordinal);
+        var after = new Dictionary<string, int>(StringComparer.Ordinal);
+        var samples = new List<string>();
+        var failures = new List<string>();
+        int classes = 0, changed = 0, fellBack = 0, leftAlone = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        foreach (var node in host.Libraries.CombinedGraph.ModelNodes
+                     .Where(n => !n.IsExternalStub && n.Definition.ModelicaCode?.Contains("connect", StringComparison.Ordinal) == true)
+                     .OrderBy(n => n.Id, StringComparer.Ordinal))
+        {
+            var code = node.Definition.ModelicaCode!;
+            try
+            {
+                var faults = RouteFaults.Find(host.Libraries, node.Id, code);
+                if (faults.Count == 0)
+                    continue;
+                classes++;
+                foreach (var fault in faults)
+                    before[fault.Kind] = before.GetValueOrDefault(fault.Kind) + 1;
+
+                var mended = ConnectionLineAnnotator.RouteAgain(host.Libraries, node.Id, code,
+                    ConnectionLineAnnotator.Breaking(faults), withoutPoints: true, out var outcome);
+                changed += outcome.Changed.Count;
+                fellBack += outcome.FellBack.Count;
+                leftAlone += outcome.LeftAlone.Count;
+                foreach (var fault in RouteFaults.Find(host.Libraries, node.Id, mended))
+                {
+                    after[fault.Kind] = after.GetValueOrDefault(fault.Kind) + 1;
+                    if (fault.Kind is RouteFaults.ThroughComponent or RouteFaults.OnAnotherLine or RouteFaults.NoLine)
+                        samples.Add($"{node.Id}: connect({fault.PortA}, {fault.PortB}) - {fault.Detail}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{node.Id}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        var report = new List<string>
+        {
+            $"{classes} classes with a fault; {changed} lines routed again, {fellBack} fell back, {leftAlone} left as written, in {clock.Elapsed.TotalSeconds:0.0} s",
+            "kind: before -> after",
+        };
+        foreach (var kind in before.Keys.Union(after.Keys).Order(StringComparer.Ordinal))
+            report.Add($"{kind}: {before.GetValueOrDefault(kind)} -> {after.GetValueOrDefault(kind)}");
+        report.Add($"exceptions: {failures.Count}");
+        report.Add(string.Empty);
+        report.Add("--- a rule still broken ---");
+        report.AddRange(samples.Take(SamplesPerKind * 2));
+        report.Add(string.Empty);
+        report.AddRange(failures);
+
+        var path = Path.Combine(AppContext.BaseDirectory, "route-faults-mended.txt");
+        await File.WriteAllLinesAsync(path, report);
+        TestContext.Current.SendDiagnosticMessage($"Mended faults written to {path}");
+
+        Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
+    }
 }

@@ -372,7 +372,8 @@ public sealed class GuidanceTools
               (RealOutput->RealInput is fine; a signal port to a physical Pin is not), and ports of
               different dimensions (a scalar to a vector: subscript it, u[1], or loop); remove_connection
               {portA, portB}, by the ports as listed, nested ones too; set_component_placement{name, x1, y1,
-              x2, y2, rotation?}; set_class_description{description}; set_component_description{name,
+              x2, y2, rotation?}; route_connections{portA?, portB?, name?} and set_connection_points{portA,
+              portB, points} (see the 'diagrams' topic); set_class_description{description}; set_component_description{name,
               description}; set_class_documentation{info?, revisions?} (the HTML help); suppress_rule{ruleId,
               component?, reason?} (the finding's own ruleId - see the style topic); accept_spelling{word, reason?}; correct_spelling{word, newWord}. The add
               operations take an optional comment, placed as a // line above the element.
@@ -453,17 +454,27 @@ public sealed class GuidanceTools
             you add them, so a connection added before a component is placed may cross it: add the
             connections after placing. add_connection routes only the connection it adds. set_component_placement
             brings the lines ending on the moved component with it, keeping their route: only the end on
-            it moves, plus as few bends as keep the line orthogonal. Every other Line is left as written,
-            so a route you adjust stays. No need to remove and re-add a connection after a move.
+            it moves, plus as few bends as keep the line orthogonal - unless the kept route would then run
+            through a component or along another connection's line, when that line is routed again and the
+            answer names it. Every other Line is left as written, so a route you adjust stays. No need to
+            remove and re-add a connection after a move.
+            To route lines again without moving anything, use route_connections: {portA, portB} routes that
+            connection, {name} every connection of that component, and {} only the lines that run through a
+            component, lie on another connection's line or have no line - every sound line, yours or the
+            library's, stays as written. It routes a fan-out shortest first, so its lines share a trunk, and
+            its answer lists each line it changed and any rule still broken. To fine-tune one line, use
+            set_connection_points{portA, portB, points:[[x,y],...]} rather than a replace: it changes only
+            the points, keeping the colour and thickness, and says if the line then breaks a rule.
             Because the move rewrites those Lines, a replace of one of them later in the same mlqt_edit_class
             call no longer finds its text and the call fails whole: put that replace first, or in a call of
             its own after the move. A connect inside a for/if/when equation is left as you wrote it, Line or no Line.
             Modelica diagrams use horizontal and vertical segments, not diagonals; if a route looks wrong in
-            the image, the fix is almost always to move a component rather than to hand-write points.
+            the image, the fix is almost always to move a component, then route_connections, rather than to
+            hand-write points.
             Check the lines with mlqt_get_class's layout view: its routeFaults lists each line that runs
             through a component (naming it), lies on another connection's line, ends off its connector,
-            has a diagonal, or is missing - with coordinates. Fix those; an empty list means every line is
-            sound. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
+            has a diagonal, or is missing - with coordinates. route_connections with no fields mends the
+            first, second and last kinds; an empty list means every line is sound. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
             shortest connection first and the others follow its trunk. The image marks with a dot each
             point where a fan-out's lines part; the dot is the picture's only, nothing is written for it.
 

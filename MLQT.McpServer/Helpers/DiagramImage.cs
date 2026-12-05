@@ -517,7 +517,7 @@ internal static class DiagramImage
 
         // The rest routed shortest first, as a person lays out a fan-out: the near connection's line
         // is the trunk the far ones share (Design/connection-routing.md §4). Ties keep the text's order.
-        foreach (var i in unannotated.OrderBy(i => Span(router, clauses[i].Clause)).ThenBy(i => i))
+        foreach (var i in unannotated.OrderBy(i => router.Span(clauses[i].Clause.PortA, clauses[i].Clause.PortB)).ThenBy(i => i))
         {
             var clause = clauses[i].Clause;
             if (router.Route(clause.PortA, clause.PortB) is not { Count: >= 2 } route)
@@ -530,12 +530,6 @@ internal static class DiagramImage
         }
 
         return [.. drawn.OfType<DiagramConnection>()];
-
-        // How far apart a connection's ends are, along the axes; one with an end not placed, last.
-        static double Span(DiagramGeometry.Router router, ConnectClause clause)
-            => router.Port(clause.PortA) is { } a && router.Port(clause.PortB) is { } b
-                ? Math.Abs(a.Point.X - b.Point.X) + Math.Abs(a.Point.Y - b.Point.Y)
-                : double.MaxValue;
     }
 
     /// <summary>The <c>Line(points=…, color=…)</c> the connect already carries, or null - also when

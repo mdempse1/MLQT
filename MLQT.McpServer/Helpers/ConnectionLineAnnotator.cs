@@ -3,6 +3,7 @@ using ModelicaParser;
 using ModelicaParser.DataTypes;
 using ModelicaParser.Helpers;
 using ModelicaParser.Visitors;
+using MLQT.McpServer.Dtos;
 using MLQT.Services.Interfaces;
 using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
 
@@ -359,13 +360,17 @@ internal static class ConnectionLineAnnotator
 
     private static (int Start, int Length, string Text)? PlanEdit(
         string code, modelicaParser.EquationContext equation, IReadOnlyList<Pt> route, Func<string?> color)
+        => PlanEdit(code, equation, Points(route), color);
+
+    private static (int Start, int Length, string Text)? PlanEdit(
+        string code, modelicaParser.EquationContext equation, string points, Func<string?> color)
     {
         var annotation = equation.comment()?.annotation();
         if (annotation is null)
         {
             // No annotation yet: append one after the connect clause (before the terminating ';').
             var after = equation.Stop.StopIndex + 1;
-            return (after, 0, $" annotation ({BuildLine(route, color())})");
+            return (after, 0, $" annotation ({BuildLine(points, color())})");
         }
 
         var classMod = annotation.class_modification();
@@ -373,10 +378,10 @@ internal static class ConnectionLineAnnotator
             return null;
 
         if (FindLineArgument(annotation) is { } existing)
-            return PlanPoints(code, existing, Points(route));
+            return PlanPoints(code, existing, points);
 
         // Annotation present but no Line: add one as an argument.
-        var line = BuildLine(route, color());
+        var line = BuildLine(points, color());
         if (classMod.argument_list() is { } list && list.argument().Length > 0)
             return (classMod.Stop.StartIndex, 0, $", {line}"); // before the closing ')'
         return (classMod.Start.StartIndex + 1, 0, line);       // empty 'annotation ()'
@@ -425,14 +430,146 @@ internal static class ConnectionLineAnnotator
         return null;
     }
 
-    private static string BuildLine(IReadOnlyList<Pt> route, string? color)
-    {
-        var points = Points(route);
-        return color is null ? $"Line({points})" : $"Line({points}, color={color})";
-    }
+    private static string BuildLine(string points, string? color)
+        => color is null ? $"Line({points})" : $"Line({points}, color={color})";
 
+    // A route's points, in whole units, which is what the router works in.
     private static string Points(IReadOnlyList<Pt> route) =>
         $"points={{{string.Join(",", route.Select(p => $"{{{R(p.X)},{R(p.Y)}}}"))}}}";
+
+    // Points an agent gave, as it gave them: a fine-tuned route may sit off the whole units.
+    private static string ExactPoints(IReadOnlyList<Pt> points) =>
+        $"points={{{string.Join(",", points.Select(p => $"{{{K(p.X)},{K(p.Y)}}}"))}}}";
+
+    /// <summary>
+    /// Write <paramref name="points"/> as the line of <c>connect(portA, portB)</c>: the
+    /// <c>points</c> of the Line it has, keeping its colour, thickness and the rest, or a new Line
+    /// coloured by its connectors. Null, with <paramref name="error"/>, when the class has no such
+    /// connect. The class unchanged when the line already has these points.
+    /// </summary>
+    public static string? SetPoints(
+        ILibraryDataService libraries, string classId, string classCode, string portA, string portB,
+        IReadOnlyList<Pt> points, out string? error)
+    {
+        error = null;
+        var match = Joining(portA, portB);
+        var found = ConnectClauses.WithEquations(Composition(classCode)).FirstOrDefault(c => match(c.Clause));
+        if (found.Clause is null)
+        {
+            error = $"'{classId}' has no connect({portA}, {portB}).";
+            return null;
+        }
+
+        var edit = PlanEdit(classCode, found.Equation, ExactPoints(points),
+            () => ConnectorColor.Resolve(libraries, classId, found.Clause.PortA)
+                  ?? ConnectorColor.Resolve(libraries, classId, found.Clause.PortB));
+        return edit is var (start, length, text) ? classCode[..start] + text + classCode[(start + length)..] : classCode;
+    }
+
+    /// <summary>What <see cref="RouteAgain"/> did: the lines it changed, those with no way round the
+    /// components, and those it left as written, each with why.</summary>
+    public sealed record RouteAgainOutcome(
+        IReadOnlyList<string> Changed, IReadOnlyList<string> FellBack, IReadOnlyList<string> LeftAlone);
+
+    /// <summary>
+    /// Route again the connects <paramref name="chosen"/> picks (<c>route_connections</c>, and a moved
+    /// component's lines that broke a rule): shortest first, so a fan-out's later lines find its trunk,
+    /// each against every line not being routed, and with the old lines of those being routed out of
+    /// the way. Only a line's <c>points</c> change. A connect inside a <c>for</c>, <c>if</c> or
+    /// <c>when</c>, a Line whose points are not numbers and a smoothed Line are the author's, and are
+    /// left as written.
+    /// </summary>
+    /// <param name="withoutPoints">Also route a direct connect whose Line has no points, chosen or not.</param>
+    public static string RouteAgain(
+        ILibraryDataService libraries, string classId, string classCode, Func<ConnectClause, bool> chosen,
+        bool withoutPoints, out RouteAgainOutcome outcome)
+    {
+        var router = new DiagramGeometry.Router(libraries, classId, classCode);
+        var picked = new List<(modelicaParser.EquationContext Equation, ConnectClause Clause, int Order)>();
+        var leftAlone = new List<string>();
+        var order = 0;
+        foreach (var (equation, clause) in ConnectClauses.WithEquations(Composition(classCode)))
+        {
+            order++;
+            var line = equation.comment()?.annotation() is { } annotation ? FindLineArgument(annotation) : null;
+            var kind = line is null ? PointsKind.None : PointsOf(classCode, line).Kind;
+            var unpointed = withoutPoints && line is not null && kind == PointsKind.None && !clause.IsNested;
+            if (!chosen(clause) && !unpointed)
+                continue;
+
+            var name = Name(clause);
+            if (clause.IsNested)
+                leftAlone.Add($"{name}: it is inside a for, if or when, where one line is drawn for every index or branch");
+            else if (kind == PointsKind.Other)
+                leftAlone.Add($"{name}: its points are not written as numbers");
+            else if (line is not null && classCode[line.Start.StartIndex..(line.Stop.StopIndex + 1)].Contains("Bezier", StringComparison.Ordinal))
+                leftAlone.Add($"{name}: it is smoothed");
+            else
+                picked.Add((equation, clause, order));
+        }
+
+        router.Release(picked.Select(p => (p.Clause.PortA, p.Clause.PortB)));
+        var edits = new List<(int Start, int Length, string Text)>();
+        var changed = new List<string>();
+        foreach (var (equation, clause, _) in picked.OrderBy(p => router.Span(p.Clause.PortA, p.Clause.PortB)).ThenBy(p => p.Order))
+        {
+            if (router.Route(clause.PortA, clause.PortB) is not { Count: >= 2 } route)
+            {
+                leftAlone.Add($"{Name(clause)}: a component it ends on is not placed");
+                continue;
+            }
+            var edit = PlanEdit(classCode, equation, route,
+                () => ConnectorColor.Resolve(libraries, classId, clause.PortA) ?? ConnectorColor.Resolve(libraries, classId, clause.PortB));
+            if (edit is { } e)
+            {
+                edits.Add(e);
+                changed.Add(Name(clause));
+            }
+        }
+
+        outcome = new RouteAgainOutcome(changed, [.. router.FellBack.Select(f => $"connect({f.PortA}, {f.PortB})")], leftAlone);
+        foreach (var (start, length, text) in edits.OrderByDescending(e => e.Start))
+            classCode = classCode[..start] + text + classCode[(start + length)..];
+        return classCode;
+
+        static string Name(ConnectClause c) => $"connect({c.PortA}, {c.PortB})";
+    }
+
+    /// <summary>
+    /// The connects whose lines break a rule <c>route_connections</c> mends: one through a component,
+    /// one along another net's line, or a connect between placed components with no Line (decision 2).
+    /// A fault in <paramref name="already"/> - the same connect, kind and other party before an edit -
+    /// is not counted, so a move mends what it broke and leaves alone what was there.
+    /// </summary>
+    /// <param name="moved">With a moved component's lines: a line along another is mended on the moved
+    /// side, whichever of the two the report names, since that is the line whose route changed. Without
+    /// it, the line the report names - the later of the two - is the one routed again.</param>
+    public static Func<ConnectClause, bool> Breaking(
+        IReadOnlyList<RouteFault> faults, IReadOnlyList<RouteFault>? already = null, Func<ConnectClause, bool>? moved = null)
+    {
+        var tests = new List<Func<ConnectClause, bool>>();
+        foreach (var fault in faults)
+        {
+            if (fault.Kind is not (RouteFaults.ThroughComponent or RouteFaults.OnAnotherLine or RouteFaults.NoLine))
+                continue;
+            if (already?.Any(f => f.PortA == fault.PortA && f.PortB == fault.PortB && f.Kind == fault.Kind && f.Other == fault.Other) == true)
+                continue;
+            tests.Add(Joining(fault.PortA, fault.PortB));
+            if (moved is not null && fault.Kind == RouteFaults.OnAnotherLine && ConnectNamed(fault.Other) is var (a, b))
+                tests.Add(Joining(a, b));
+        }
+        return c => (moved is null || moved(c)) && tests.Any(t => t(c));
+
+        // "connect(a, b)", as the report names the other line. A port's own text has no ", " in it: a
+        // clause's ports are read without their white space.
+        static (string, string)? ConnectNamed(string? other)
+            => other is not null && other.StartsWith("connect(", StringComparison.Ordinal) && other.EndsWith(')')
+               && other["connect(".Length..^1].Split(", ") is [var a, var b] ? (a, b) : null;
+    }
+
+    private static global::modelicaParser.CompositionContext? Composition(string code)
+        => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+            ?.class_specifier()?.long_class_specifier()?.composition();
 
     private static string R(double v) => Math.Round(v).ToString(CultureInfo.InvariantCulture);
 }

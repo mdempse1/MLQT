@@ -1,8 +1,10 @@
 # Connection routing — design note
 
-**Status: increments 1 to 3 done (B534)** - the route-fault report (`RouteFaults`, in the layout
-view), the grid router (`GridSearch`) behind `add_connection` and the image, and nets: fan-outs share
-a trunk, and the image dots a branch. The two new operations, rip-up and nudging are not started. This is the design for routing the connection lines the MCP server
+**Status: increments 1 to 4 done (B534)** - the route-fault report (`RouteFaults`, in the layout
+view), the grid router (`GridSearch`) behind `add_connection` and the image, nets (fan-outs share a
+trunk, and the image dots a branch), and the two new operations, `route_connections` and
+`set_connection_points`, with a move routing again a kept line it broke. Rip-up and nudging are not
+started. This is the design for routing the connection lines the MCP server
 writes so that they avoid components and each other, which agents report as their main complaint about
 the diagram tools: the routes the server draws are not a usable starting point, so they re-draw them
 by hand. Written 2026-12-05, from a reading of the router and a probe model built through the MCP
@@ -145,9 +147,9 @@ apart. Centring a lone segment in a wide channel and spreading a crowded one
 | Change | What it does |
 |--------|--------------|
 | `add_connection` | **Done (increment 2).** Routes the new line with the new router, every other line fixed. Unchanged contract, plus a note when the line fell back |
-| `set_component_placement` | `LineReshaper` keeps the moved component's lines' routes, as now. A kept route that then breaks a rule - runs through a component or along another net's line - is routed again (decision 1). The answer names the lines that were |
-| New operation `route_connections{portA?, portB?, name?}` | Routes again one connection, or every connection ending on one component, as named. Given nothing, it routes again only the class's lines that break a rule (decision 2): a line through a component or on another net's line, or one with no points. A line that breaks none is left as written, whoever drew it. Nested connects and Lines written with an expression stay as they are, as today. The answer lists every line it changed |
-| New operation `set_connection_points{portA, portB, points}` | Writes a line's points so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). Says if the ends are not on the connectors, or if a segment is diagonal |
+| `set_component_placement` | **Done (increment 4).** `LineReshaper` keeps the moved component's lines' routes, as now. A kept route that then breaks a rule - runs through a component or along another net's line - is routed again (decision 1). The answer names the lines that were. A line that broke the same rule before the move is left as it was: the move did not do that |
+| New operation `route_connections{portA?, portB?, name?}` | **Done (increment 4).** Routes again one connection, or every connection ending on one component, as named. Given nothing, it routes again only the class's lines that break a rule (decision 2): a line through a component or on another net's line, or one with no points. A line that breaks none is left as written, whoever drew it. Nested connects, smoothed Lines and Lines written with an expression stay as they are, and the answer says so. The answer lists every line it changed and any rule a changed line still breaks |
+| New operation `set_connection_points{portA, portB, points}` | **Done (increment 4).** Writes a line's points as given, so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). A line that then breaks a rule is written all the same, and the answer gives the report's faults for it: the agent may be part-way through |
 | The layout view | **Done (increment 1).** `routeFaults`: a line through a component (naming it), a line on another net's line (naming it), an end off its connector, a diagonal segment, and a connect between placed components with no Line. Built from the diagram the image draws, so the agent can measure a diagram rather than eyeball it |
 | `mlqt_get_diagram_image` | **Done (increments 2 and 3).** A connect with no Line is drawn with the new router over the whole diagram, shortest first, so the picture is what `route_connections` would write. Branch dots (§4) |
 
@@ -241,7 +243,18 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
 
    `add_connection` routes one connect, so it shares a trunk with lines already written but cannot
    choose the order; the order is `route_connections`' (increment 4).
-4. **`route_connections` and `set_connection_points`**, with the guidance. Size S.
+4. **`route_connections` and `set_connection_points`**, with the guidance. Size S. **Done**: both in
+   `DiagramTools`, over `ConnectionLineAnnotator.RouteAgain` (shortest first, with the lines being routed
+   released from each other's way by `Router.Release`) and `SetPoints`; which lines break a rule is
+   `ConnectionLineAnnotator.Breaking`, over the fault report, and `set_component_placement` asks it with
+   the report from before the move (decision 1). `RouteConnectionsTests`, and the move's cases in
+   `ConnectionLineOwnershipTests`.
+
+   **Measured on MSL 4.1.0** (`RouteFaultCorpusTests.MendingEveryClass_...`): `route_connections`
+   given nothing, over each of the 98 classes with a fault, routes again 29 lines of the 9,525 and
+   leaves every other as MSL drew it. None falls back. Through a component 26 to 2 (both leads out of a
+   terminal box drawn over its machine), on another line 7 to 0, no line 4 to 0; the ends off their
+   connectors and the diagonals are not its to mend.
 5. **Routing again where lines collide** (§5). Size S.
 6. If the images still look crowded: centring and nudging (§6). Size S to M.
 
