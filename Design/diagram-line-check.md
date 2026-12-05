@@ -207,13 +207,22 @@ All taken by the user on 2026-12-05:
 - **Increment 2.** `ConnectorLocator.CanSee` and `IsReplaceable`, and the report's ends: a component
   MLQT cannot see is neither in the way nor judged at its ends, and an end on a replaceable
   component's connector or on a recovered class's guessed port is not judged. MSL's 197 faults are
-  unchanged by it, since nothing there is unloaded or replaceable at a line's end. **Not done**: the
-  corpus run with a library left unloaded; the unit tests hold each case instead.
+  unchanged by it, since nothing there is unloaded or replaceable at a line's end. **The corpus run
+  with a library left unloaded** (Buildings without MSL, 2026-12-05) found two gaps, both fixed: 3,501
+  findings appeared only with MSL unloaded. A component whose own class loads but whose base does not
+  (a Buildings class extending an MSL interface) drew as a box with no icon, so `CanSee` now asks
+  `ClassCompleteness` too. And a port whose connector member or its type is not loaded had no box to
+  land on, so the line read as ending off it (`ConnectorLocator.IsPortUnknown`). After both, Buildings
+  alone reports 546 findings, every one among the 744 it reports with MSL loaded, and PlanarMechanics
+  none either way. A spot check against the pictures then found lines drawn along a component's edge
+  a fraction of a unit inside it, which Buildings does at every volume placed 0.2 off the grid,
+  reported as through it. A line is now through a component only more than one unit inside its box,
+  the tolerance an end already has. That took 155 findings off Buildings and 4 off MSL, all slivers.
 - **Increment 3.** `DiagramLineAnalyzer` and the four rules, category `Diagrams` in the catalogue and
   the settings dialog, with `Check*` switches in the settings file and `mlqt_style_settings`.
   `CrossToolParityTests` holds the CLI/MCP path and the desktop app's service to the same findings.
-  Over MSL (2026-12-05) it reports 185 findings in 98 classes - the report's 193 faults of the four
-  kinds, 26 lines through components being 18 connects. The corpus test measured 46 s for it, which
+  Over MSL (2026-12-05) it reported 185 findings in 98 classes - the report's 193 faults of the four
+  kinds, 26 lines through components being 18 connects - and 181 after increment 2's edge tolerance. The corpus test measured 46 s for it, which
   was mostly the test host's workstation GC on a GC-bound analysis: after the cache it takes 9.3 s
   there and 0.9 s with `DOTNET_gcServer=1`, and `mlqt check`, on server GC (B281), took 6.7 s before
   the trace and 1.9 s after.
@@ -223,10 +232,12 @@ All taken by the user on 2026-12-05:
 
 - **`ElementPath` is the connect's two ports, normalised and sorted (`b.n, c.p`)**, not
   `connect(a.p,b.n)`: the form `MLQT.Connection.Duplicate` already uses for a connect, so the two rules
-  name one connect alike, and either way round is one connect. The `Discriminator` is the component,
-  the other connect's pair, or the port.
+  name one connect alike, and either way round is one connect. The `Discriminator` is the component
+  or the port, and none for a line along others.
 - **One finding per connect and kind**, with every place in the message, rather than one per fault: a
   line through one component in two segments, or with three diagonal segments, is one thing to mend.
+  A line along others is one finding naming them all, with no `Discriminator`: first built one per
+  pair, Buildings' room model, a trunk of heat-port lines, gave 554 findings on its own.
 - **Suppression is on the class**, except for a base's line through a component the class declares,
   which is on the component's declaration (`ElementPath` its name). A `connect` equation cannot carry
   an annotation, and Code Review's **Suppress** already writes a class waiver for an `ElementPath` that

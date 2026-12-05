@@ -46,6 +46,12 @@ public sealed class DiagramTypeCache
     /// </summary>
     internal ClassElementResolver.InterfaceCache Interfaces { get; } = new();
 
+    private ClassCompleteness? _completeness;
+
+    /// <summary>Whether a class and every base it names are loaded and readable, for the run.</summary>
+    internal ClassCompleteness Completeness(DirectedGraph graph)
+        => LazyInitializer.EnsureInitialized(ref _completeness, () => new ClassCompleteness(graph, Ancestors));
+
     private readonly ConcurrentDictionary<string, IReadOnlyList<ConnectorLocator.SourceConnect>> _connects = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string Id, DiagramLayer Layer), IReadOnlyDictionary<string, ComponentPlacement>> _ownPlacements = new();
 

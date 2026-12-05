@@ -139,16 +139,17 @@ public static class DiagramLineFaults
         // Where an end of a line counts as on its connector: anywhere on the connector as drawn, and
         // for a member of a connector component - a bus's signal, one of a plug's pins - or a
         // connector whose place is only guessed, anywhere on the component. Null where nobody can
-        // judge the end: a component not placed, one MLQT cannot see (not loaded, or encrypted with no
-        // icon recovered), a connector of an encrypted component whose place is not recovered, and a
-        // replaceable component's, which a redeclaration decides (B535's "cannot tell").
+        // judge the end: a component not placed, one MLQT cannot see (not loaded, a base of it not
+        // loaded, or encrypted with no icon recovered), a connector of an encrypted component whose
+        // place is not recovered, a connector whose class is not loaded, and a replaceable component's,
+        // which a redeclaration decides (B535's "cannot tell").
         double[]? Landing(string port)
         {
             var root = Root(port);
             if (!placed.TryGetValue(root, out var placement) || !locator.CanSee(root) || locator.IsReplaceable(root))
                 return null;
             var connector = locator.ConnectorBox(port);
-            if (connector is null && IsRecovered(root))
+            if (connector is null && (IsRecovered(root) || locator.IsPortUnknown(port)))
                 return null;
             return connector is null || locator.IsConnector(root) ? Union(connector, placement.Box) : connector;
         }
@@ -220,7 +221,7 @@ public static class DiagramLineFaults
 
                 foreach (var (name, box) in boxes)
                 {
-                    if (frames.Contains(name) || !Crosses(p, q, box))
+                    if (frames.Contains(name) || !Crosses(p, q, Inset(box)))
                         continue;
                     var isEnd = name == startRoot || name == endRoot;
                     if (!isEnd && netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
@@ -268,7 +269,7 @@ public static class DiagramLineFaults
                     || netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
                     continue;
                 for (var i = 0; i + 1 < otherPoints.Count; i++)
-                    if (Crosses(otherPoints[i], otherPoints[i + 1], box))
+                    if (Crosses(otherPoints[i], otherPoints[i + 1], Inset(box)))
                     {
                         faults.Add(new DiagramLineFault(otherA, otherB, ThroughComponent, name,
                             $"the line inherited from '{baseId}' runs from {P(otherPoints[i])} to {P(otherPoints[i + 1])} through '{name}', " +
@@ -332,6 +333,15 @@ public static class DiagramLineFaults
     private static bool On(DiagramPoint p, double[] box)
         => p.X >= box[0] - EndTolerance && p.X <= box[2] + EndTolerance
            && p.Y >= box[1] - EndTolerance && p.Y <= box[3] + EndTolerance;
+
+    // A box less a unit at each edge, or a quarter of its size if that is less: a line drawn along a
+    // component's edge within a unit of it - Buildings draws a volume's port line 0.2 inside the
+    // volume's top edge - reads as along the edge, as an end within a unit reads as on its connector.
+    private static double[] Inset(double[] box)
+    {
+        var (mx, my) = (Math.Min(EndTolerance, (box[2] - box[0]) / 4), Math.Min(EndTolerance, (box[3] - box[1]) / 4));
+        return [box[0] + mx, box[1] + my, box[2] - mx, box[3] - my];
+    }
 
     private static string Box(double[] box) => $"{{{P(new DiagramPoint(box[0], box[1]))},{P(new DiagramPoint(box[2], box[3]))}}}";
 

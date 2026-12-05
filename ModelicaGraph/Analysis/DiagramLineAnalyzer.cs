@@ -24,7 +24,9 @@ namespace ModelicaGraph.Analysis;
 /// found in the message: a line through one component in two segments, or with three diagonal
 /// segments, is one thing to mend. Its <c>ElementPath</c> is the connect's two ports, normalised and in
 /// order, as <c>MLQT.Connection.Duplicate</c> names one, and its <c>Discriminator</c> what else it is
-/// about - the component, the other connect, the port. A base class's line through a component the
+/// about - the component it runs through, or the port it ends off; a line along others is one finding
+/// naming them all in its message, with none, since a trunk of N lines would otherwise be N squared
+/// findings. A base class's line through a component the
 /// class declares is the exception: the class can only move the component, so the finding is the
 /// component's, at its declaration, where an <c>__MLQT(suppress=...)</c> on it waives it.</para>
 /// </remarks>
@@ -94,7 +96,10 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
         var faults = DiagramLineFaults.Find(graph, model.Id, code, types)
             .Where(f => RuleOf.TryGetValue(f.Kind, out var rule) && enabled.Contains(rule));
 
-        foreach (var group in faults.GroupBy(f => (f.Kind, Pair: Pair(f.PortA, f.PortB), f.Other, f.InheritedFrom)))
+        // A line along others is one finding however many it runs along: Buildings' room model draws a
+        // trunk of twenty heat-port lines, and a finding per pair was 554 findings for one diagram.
+        foreach (var group in faults.GroupBy(f => (f.Kind, Pair: Pair(f.PortA, f.PortB),
+                     Other: f.Kind == DiagramLineFaults.OnAnotherLine && f.InheritedFrom is null ? null : f.Other, f.InheritedFrom)))
         {
             var first = group.First();
             var inherited = first.InheritedFrom is not null;
@@ -106,7 +111,7 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
                 ElementPath = inherited ? first.Other : group.Key.Pair,
                 Discriminator = inherited
                     ? group.Key.Pair
-                    : first.Other is { } other ? Normalised(other) : null,
+                    : group.Key.Other is { } other ? Normalised(other) : null,
                 Message = $"connect({first.PortA}, {first.PortB}): {where}",
                 LineNumber = first.Line,
             };

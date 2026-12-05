@@ -190,10 +190,46 @@ public sealed class ConnectorLocator
             return known;
         if (EffectiveComponentType(componentName) is not { } type)
             return _canSee[componentName] = false;
-        return _canSee[componentName] = !type.IsExternalStub || Component(componentName) is { Icon.HasGraphics: true };
+        // A recovered class is seen when its icon was recovered. Any other is seen only when it is
+        // complete - every base it names loaded, and theirs: a bus whose icon class is in a library not
+        // loaded draws who knows what inside its Placement box.
+        return _canSee[componentName] = type.IsExternalStub
+            ? Component(componentName) is { Icon.HasGraphics: true }
+            : Completeness().IsComplete(type);
+    }
+
+    private ClassCompleteness Completeness()
+        => _completeness ??= _types?.Completeness(_graph) ?? new ClassCompleteness(_graph, new TypeResolver.AncestorCache());
+
+    private ClassCompleteness? _completeness;
+
+    /// <summary>
+    /// Whether the connector <paramref name="portRef"/> ends on is one MLQT cannot place: its
+    /// component's class has no member of that name, or the member's class is not loaded - a
+    /// <c>RealInput</c> from a library left out. Its box is then unknown, and so is whether a line
+    /// ends on it (B535's "cannot tell"). False for a port that is a component itself.
+    /// </summary>
+    public bool IsPortUnknown(string portRef)
+    {
+        var segments = ModelicaName.Segments(portRef);
+        if (segments.Count < 2)
+            return false;
+        var key = Bare(segments[0]) + "." + Bare(segments[1]);
+        if (_portUnknown.TryGetValue(key, out var known))
+            return known;
+        if (EffectiveComponentType(Bare(segments[0])) is not { } type)
+            return _portUnknown[key] = true;
+        var name = Bare(segments[1]);
+        var member = ClassElementResolver
+            .Collect(_graph, type, includeProtected: false, includeInherited: true, _types?.Interfaces)
+            .FirstOrDefault(m => m.Element.Kind == ClassElementKind.Component
+                                 && string.Equals(m.Element.Name, name, StringComparison.Ordinal));
+        return _portUnknown[key] = member is null
+            || TypeResolver.Resolve(_graph, member.OwnerId, member.Element.Type, member.OwnerImports, _types?.Ancestors) is null;
     }
 
     private readonly Dictionary<string, bool> _canSee = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _portUnknown = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether the component <paramref name="componentName"/> is declared <c>replaceable</c>: its

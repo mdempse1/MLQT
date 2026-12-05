@@ -457,24 +457,38 @@ finding, because Modelica allows one. Several things are left alone because MLQT
 them:
 
 - a `connect` inside a `for`, `if` or `when`, and a `Line` whose points are an expression
-- a component whose class is not loaded, does not resolve, or is encrypted with no recovered icon:
-  lines through it and lines ending on it are not judged
+- a component whose class is not loaded, does not resolve, is encrypted with no recovered icon, or
+  extends a class that is not loaded: lines through it and lines ending on it are not judged
+- where a line ends on a connector whose class is not loaded, or that MLQT cannot find on its
+  component
 - where a line ends on a connector of a `replaceable` component, whose connectors are whatever a
   redeclaration makes them
 
+So checking a library with one of the libraries it uses left unloaded adds no finding: it can only
+take some away. A line is through a component only where it runs more than one unit inside the
+component's icon, as an end is off its connector only more than one unit outside it. A line drawn
+along the edge of a component, a fraction of a unit inside, reads as along the edge.
+
 Each rule gives one finding for each `connect`, on the `connect`'s line, however many places on that
-line are wrong; the message lists them, in diagram coordinates. A base class's lines are the base
+line are wrong; the message lists them, in diagram coordinates. A line along several others is one
+finding naming them all, and it goes on the later of each pair of `connect`s, so a trunk of lines
+drawn on top of each other is a finding for each line after the first. A base class's lines are the base
 class's findings, reported when it is checked. The exception is a base class's line through a
 component the extending class declares. The extending class can only move that component, so the
 finding is on the component's declaration, and an `__MLQT(suppress="...")` on that declaration waives
 it. Anything else is waived on the class, since a `connect` cannot carry an annotation of its own.
 
-Over the Modelica Standard Library 4.1.0 the rules report 185 findings in 98 classes: 149 lines off
-their connectors (132 of them the transformers' lines to `core`, drawn to the edge of its icon rather
-than to its connectors at the corners), 18 through a component, 13 along another line and 5 diagonal.
-A library that draws lines to an icon's edge on purpose can turn `MLQT.Diagram.LineEndOffConnector`
-off and keep the others. Over MSL the four rules add about 2 seconds to a check that otherwise takes
-about 3.
+![Screenshot: The Code Review tab showing a class with one finding from each MLQT.Diagram rule: a line through a component, a line along another connection's line, a line ending off its connector and a diagonal line, each on its connect equation.](Images/settings-reference-9.png)
+
+Over the Modelica Standard Library 4.1.0 the rules report 181 findings: 149 lines off their
+connectors (132 of them the transformers' lines to `core`, drawn to the edge of its icon rather than
+to its connectors at the corners), 14 through a component, 13 along another line and 5 diagonal.
+Over Buildings, with MSL loaded, they report 744: 338 along another line, mostly control diagrams
+that run several signal lines down one shared vertical, 322 through a component, 82 off their
+connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 546, every one of them
+among the 744. A library that draws lines to an icon's edge on purpose can turn
+`MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four rules add about 2
+seconds to a check that otherwise takes about 3.
 
 ⊘ **What counts as obsolete, and who is told.** A class is obsolete when it carries the `obsolete`
 annotation itself — a short class such as `type OldAngle = Real(...) annotation(obsolete="...")`

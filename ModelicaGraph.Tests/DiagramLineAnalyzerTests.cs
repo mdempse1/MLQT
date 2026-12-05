@@ -94,6 +94,21 @@ public class DiagramLineAnalyzerTests
             "  connect(b.n, c.p) annotation(Line(points={{-30,0},{-20,0},{-20,20},{20,20},{20,0},{30,0}}));")));
     }
 
+    // 'a' is drawn at {{-10,-5},{10,5}}, its icon's extent. A line within a unit of its edge runs along
+    // the edge - Buildings draws a volume's port line 0.2 inside the volume - and one further in, through.
+    [Theory]
+    [InlineData(4.5, false)]
+    [InlineData(-4.2, false)]
+    [InlineData(3.5, true)]
+    public void ALineWithinAUnitOfAComponentsEdge_RunsAlongIt_NotThroughIt(double y, bool through)
+    {
+        var at = y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var findings = Check(Model(Parts,
+            $"  connect(b.n, c.p) annotation(Line(points={{{{-30,0}},{{-20,0}},{{-20,{at}}},{{20,{at}}},{{20,0}},{{30,0}}}}));"));
+
+        Assert.Equal(through, findings.Any(f => f.RuleId == RuleIds.LineThroughComponent && f.Discriminator == "a"));
+    }
+
     [Fact]
     public void ALineAlongAnotherConnectionsLine_IsReported_NamingTheOther()
     {
@@ -104,8 +119,36 @@ public class DiagramLineAnalyzerTests
             """), RuleIds.LineAlongAnotherLine));
 
         Assert.Equal("b.p, c.n", finding.ElementPath);
-        Assert.Equal("b.n, c.p", finding.Discriminator);
+        Assert.Null(finding.Discriminator);
+        Assert.Contains("connect(b.n, c.p)", finding.Message);
         Assert.Equal(7, finding.LineNumber);
+    }
+
+    [Fact]
+    public void ALineAlongSeveralOthers_IsOneFinding_NamingThemAll()
+    {
+        // b.p - c.n runs along y=20 with the two lines written before it, which are not joined to it or
+        // to each other: one finding for it, not one per line.
+        var parts = """
+              D.Two a annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Two c annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+              D.Two d annotation(Placement(transformation(extent={{-50,50},{-30,70}})));
+              D.Two e annotation(Placement(transformation(extent={{30,50},{50,70}})));
+            """;
+        var findings = Check(Model(parts,
+            """
+              connect(b.n, c.p) annotation(Line(points={{-30,0},{-20,0},{-20,20},{20,20},{20,0},{30,0}}));
+              connect(d.n, e.p) annotation(Line(points={{-30,60},{-24,60},{-24,20},{24,20},{24,60},{30,60}}));
+              connect(b.p, c.n) annotation(Line(points={{-50,0},{-60,0},{-60,20},{60,20},{60,0},{50,0}}));
+            """), RuleIds.LineAlongAnotherLine);
+
+        var along = Assert.Single(findings, f => f.ElementPath == "b.p, c.n");
+        Assert.Contains("connect(b.n, c.p)", along.Message);
+        Assert.Contains("connect(d.n, e.p)", along.Message);
+        // An overlap is the later connect's, so the first line written has none: one of two is enough
+        // to move.
+        Assert.Equal(["b.p, c.n", "d.n, e.p"], findings.Select(f => f.ElementPath!).Order(StringComparer.Ordinal));
     }
 
     [Fact]
