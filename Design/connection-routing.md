@@ -1,7 +1,8 @@
 # Connection routing — design note
 
-**Status: increment 1 done (B534)** - the route-fault report (`RouteFaults`, in the layout view).
-The router itself is not started. This is the design for routing the connection lines the MCP server
+**Status: increments 1 and 2 done (B534)** - the route-fault report (`RouteFaults`, in the layout
+view), and the grid router (`GridSearch`) behind `add_connection` and the image. Nets as trunks, branch
+dots, the two new operations, rip-up and nudging are not started. This is the design for routing the connection lines the MCP server
 writes so that they avoid components and each other, which agents report as their main complaint about
 the diagram tools: the routes the server draws are not a usable starting point, so they re-draw them
 by hand. Written 2026-12-05, from a reading of the router and a probe model built through the MCP
@@ -139,7 +140,7 @@ apart. Centring a lone segment in a wide channel and spreading a crowded one
 
 | Change | What it does |
 |--------|--------------|
-| `add_connection` | Routes the new line with the new router, every other line fixed. Unchanged contract |
+| `add_connection` | **Done (increment 2).** Routes the new line with the new router, every other line fixed. Unchanged contract, plus a note when the line fell back |
 | `set_component_placement` | `LineReshaper` keeps the moved component's lines' routes, as now. A kept route that then breaks a rule - runs through a component or along another net's line - is routed again (decision 1). The answer names the lines that were |
 | New operation `route_connections{portA?, portB?, name?}` | Routes again one connection, or every connection ending on one component, as named. Given nothing, it routes again only the class's lines that break a rule (decision 2): a line through a component or on another net's line, or one with no points. A line that breaks none is left as written, whoever drew it. Nested connects and Lines written with an expression stay as they are, as today. The answer lists every line it changed |
 | New operation `set_connection_points{portA, portB, points}` | Writes a line's points so an agent can fine-tune a route without a text `replace`; keeps its colour and thickness (`PlanPoints`). Says if the ends are not on the connectors, or if a segment is diagonal |
@@ -204,7 +205,29 @@ once (B392). Measure on the largest diagrams in MSL before choosing the cell cap
    whole placement written with one, so the image drew such lines wrong too. `DiagramGeometry.Number`
    now reads every real literal.
 2. **The grid router** (§1 to §3) behind `add_connection` and the image, falling back to today's route.
-   Size M.
+   **Done**: `MLQT.McpServer/Helpers/GridSearch.cs`, driven by `DiagramGeometry.Router.Route`;
+   `GridSearchTests` (the properties over seeded layouts, and the cases), and the probe as a fixture in
+   `RouteFaultsTests`. `add_connection`'s answer names a line that fell back.
+
+   **Measured on MSL 4.1.0** (`RouteFaultCorpusTests.TheRoutersLines_...`): every one of the 9,525
+   connects of the 1,006 classes routed again, one after another as the annotator does, against the
+   class's other lines, and judged by the report. 0 fall back; the report finds 15 faults (13 through a
+   component, 2 on another line) against 191 in MSL's own lines; 46 s in all, the slowest class 443 ms
+   for 23 connects. The 13 are leads: a line leaving a connector the way it faces, through a component
+   the connector sits inside or on the far side of.
+
+   What the corpus changed from §1 to §3, each from a run that fell back on a fifth of MSL's connects:
+   - **Only a component's box is a wall.** Padding it by a grid step, as §1 had it, shut MSL's packed
+     diagrams; the padding is now a cost (more on the edge itself, less a step away), and the box's own
+     edges are grid lines, so no step can jump a box thinner than the grid.
+   - **A connector component is lifted whole** for its own lines - the class's own ports sit at their
+     component's centre, and a line could not leave one.
+   - **A lead may leave any box the connector is inside**, not only its own component's: a terminal box
+     is drawn over its machine.
+   - **Three tries before the fallback**: as designed; then with the facings let go (a facing guessed from
+     the nearest edge of an icon can point into what sits beside it), a lead leaving a box the connector
+     is inside along either axis; then clear of components only, since a line along another is a lesser
+     fault than one through a component. Only then today's route.
 3. **Nets**: trunks for fan-outs and the image's branch dots (§4). Size S to M.
 4. **`route_connections` and `set_connection_points`**, with the guidance. Size S.
 5. **Routing again where lines collide** (§5). Size S.

@@ -347,6 +347,13 @@ On 2026-12-05, MSL 4.1.0 (1,006 classes, 9,525 connects of their own): 98 classe
 throughComponent 26, endOffConnector 149 (132 of them the transformers' lines to `core`), onAnotherLine
 7, diagonal 5, noLine 4, every one read and real. `Design/connection-routing.md` has the history.
 
+The same file's `TheRoutersLines_OverTheSameDiagrams_AreWrittenOut` routes every one of those connects
+again with the router (`GridSearch`) and judges the result, writing `route-faults-routed.txt`: the
+faults by kind beside the hand-drawn ones, how many fell back and why (asked of the search with the
+other lines, then the components, taken away), and the slowest classes. **Run it after changing
+`GridSearch` or what `Router.Route` gives it.** On 2026-12-05: none fell back, 15 faults against 191,
+46 s, the slowest class 443 ms.
+
 ## "Where is the time actually going?" — `dotnet-trace`
 
 `mlqt check --timings` says which *phase* a run spent its time in, and the application log keeps the

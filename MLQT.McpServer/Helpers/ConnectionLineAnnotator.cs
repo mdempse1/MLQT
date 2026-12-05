@@ -31,10 +31,19 @@ internal static class ConnectionLineAnnotator
     /// </summary>
     public static string Annotate(
         ILibraryDataService libraries, string classId, string classCode, Func<ConnectClause, bool> touches)
+        => Annotate(libraries, classId, classCode, touches, out _);
+
+    /// <inheritdoc cref="Annotate(ILibraryDataService, string, string, Func{ConnectClause, bool})"/>
+    /// <param name="fellBack">The connections no route round the components was found for, whose lines
+    /// were drawn ignoring them (<see cref="DiagramGeometry.Router.FellBack"/>) - for the answer to name.</param>
+    public static string Annotate(
+        ILibraryDataService libraries, string classId, string classCode, Func<ConnectClause, bool> touches,
+        out IReadOnlyList<(string PortA, string PortB)> fellBack)
     {
         // One router for the whole class: each component is built once, not once per connection
         // ending on it (B392).
         var router = new DiagramGeometry.Router(libraries, classId, classCode);
+        fellBack = router.FellBack;
         return Annotate(
             classCode,
             router.Route,

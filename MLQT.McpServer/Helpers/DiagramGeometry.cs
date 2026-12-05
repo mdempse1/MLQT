@@ -11,7 +11,8 @@ namespace MLQT.McpServer.Helpers;
 /// <summary>
 /// Computes an orthogonal (horizontal/vertical only) route for a <c>connect(a, b)</c> line that starts and
 /// ends at the actual connector positions on each component, leaving each connector in the direction of the
-/// edge it sits on. A connector is where mlqt_get_diagram_image draws it - its icon-layer Placement inside the
+/// edge it sits on, round the other components and off other nets' lines (<see cref="GridSearch"/>, B534;
+/// <see cref="Route(Pt, Facing, Pt, Facing)"/> is the fallback that ignores them). A connector is where mlqt_get_diagram_image draws it - its icon-layer Placement inside the
 /// component's type, mapped through the component's own Placement by <see cref="DiagramSvgRenderer.PortOf"/>;
 /// when the type has no positioned connector, the connector is inferred to sit on the left (an input) or
 /// right (an output) edge, else the component centre. If neither endpoint's component is positioned there is nothing to draw (null).
@@ -131,7 +132,16 @@ internal static class DiagramGeometry
         /// <summary>How many components this router has built itself, for the test that holds B392.</summary>
         internal int ComponentsBuilt { get; private set; }
 
-        /// <inheritdoc cref="RouteConnection"/>
+        /// <summary>
+        /// The route for <c>connect(portA, portB)</c>, or null when an end's component is not placed:
+        /// round the class's components and along no other net's line (<see cref="GridSearch"/>, B534),
+        /// or, where there is no way through, the route that ignores them.
+        /// </summary>
+        /// <remarks>
+        /// Every Line the class and its bases draw is in the way, bar this connection's own; so is every
+        /// line this router has already routed, so a picture of several unannotated connects - or an
+        /// edit adding several - does not draw them on top of each other.
+        /// </remarks>
         public IReadOnlyList<Pt>? Route(string portA, string portB)
         {
             var a = Locate(portA);
@@ -139,7 +149,134 @@ internal static class DiagramGeometry
             if (a is null || b is null)
                 return null;
 
-            return DiagramGeometry.Route(a.Value.Point, a.Value.Facing, b.Value.Point, b.Value.Facing);
+            var key = ConnectKey(portA, portB);
+            var (endA, endB, net, obstacles, wires, grid) = Search(portA, a.Value, portB, b.Value);
+            // Then with the facings let go, then clear of components alone - a line along another is a
+            // lesser fault than one through a component - and only then ignoring both.
+            var route = GridSearch.Route(endA, endB, net, obstacles, wires, grid)
+                        ?? GridSearch.Route(endA, endB, net, obstacles, wires, grid, keepFacings: false)
+                        ?? GridSearch.Route(endA, endB, net, obstacles, [], grid, keepFacings: false);
+            if (route is null)
+            {
+                FellBack.Add((portA, portB));
+                route = DiagramGeometry.Route(a.Value.Point, a.Value.Facing, b.Value.Point, b.Value.Facing);
+            }
+
+            _routed.RemoveAll(d => d.Key == key);
+            _routed.Add((key, new GridSearch.Wire(net, route)));
+            return route;
+        }
+
+        /// <summary>
+        /// What <see cref="Route"/> would give the search for <c>connect(portA, portB)</c> now, or null
+        /// when an end is not placed - for a test that asks why a connection found no way through.
+        /// </summary>
+        internal (GridSearch.End A, GridSearch.End B, string Net, IReadOnlyList<GridSearch.Obstacle> Obstacles,
+            IReadOnlyList<GridSearch.Wire> Wires, double Grid)? SearchFor(string portA, string portB)
+            => Locate(portA) is { } a && Locate(portB) is { } b ? Search(portA, a, portB, b) : null;
+
+        private (GridSearch.End A, GridSearch.End B, string Net, IReadOnlyList<GridSearch.Obstacle> Obstacles,
+            IReadOnlyList<GridSearch.Wire> Wires, double Grid) Search(
+            string portA, (Pt Point, Facing Facing) a, string portB, (Pt Point, Facing Facing) b)
+        {
+            var key = ConnectKey(portA, portB);
+            var wires = Drawn().Where(d => d.Key != key).Select(d => d.Wire).ToList();
+            return (End(portA, a), End(portB, b), Nets().Of(portA), Obstacles(), wires, Grid());
+        }
+
+        /// <summary>The connections <see cref="Route"/> found no way through for, and routed ignoring what is in the way.</summary>
+        internal List<(string PortA, string PortB)> FellBack { get; } = [];
+
+        private readonly List<(string Key, GridSearch.Wire Wire)> _routed = [];
+        private List<(string Key, GridSearch.Wire Wire)>? _written;
+        private List<(string PortA, string PortB)>? _connects;
+        private RouteFaults.Nets? _nets;
+        private List<GridSearch.Obstacle>? _obstacles;
+        private double? _grid;
+        private readonly Dictionary<string, bool> _isConnector = new(StringComparer.Ordinal);
+
+        // A connector component - a bus, a plug, the class's own port - is no obstacle to its own lines,
+        // and a port at a component's centre lifts that component.
+        private GridSearch.End End(string portRef, (Pt Point, Facing Facing) at)
+        {
+            var root = Bare(Segment(portRef, 0));
+            return new GridSearch.End(at.Point, at.Facing, root, Lift: at.Facing.IsNone || IsConnectorCached(root));
+        }
+
+        private bool IsConnectorCached(string name)
+            => _isConnector.TryGetValue(name, out var known) ? known : _isConnector[name] = IsConnector(name);
+
+        // Each placed component, as what its icon draws and its Placement box both, bar the frames
+        // drawn round others; a connector component's own lines lift it in End.
+        private List<GridSearch.Obstacle> Obstacles()
+        {
+            if (_obstacles is not null)
+                return _obstacles;
+            var boxes = PlacementsOf()
+                .OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => (Name: p.Key, Box: DrawnBox(p.Key) is { } drawn ? Union(drawn, p.Value.Box) : p.Value.Box))
+                .ToList();
+            var frames = RouteFaults.Frames(boxes);
+            return _obstacles = [.. boxes.Where(b => !frames.Contains(b.Name)).Select(b => new GridSearch.Obstacle(b.Name, b.Box))];
+
+            static double[] Union(double[] a, double[] b)
+                => [Math.Min(a[0], b[0]), Math.Min(a[1], b[1]), Math.Max(a[2], b[2]), Math.Max(a[3], b[3])];
+        }
+
+        // The lines drawn now: those the class and its bases write, then those routed here.
+        private IEnumerable<(string Key, GridSearch.Wire Wire)> Drawn()
+        {
+            if (_written is null)
+            {
+                _written = [];
+                foreach (var (code, map, own) in Sources())
+                {
+                    foreach (var (equation, clause) in ConnectClauses.WithEquations(Composition(code)))
+                        if (DiagramImage.FromAnnotation(code, equation) is { } line)
+                            _written.Add((own ? ConnectKey(clause.PortA, clause.PortB) : string.Empty,
+                                new GridSearch.Wire(Nets().Of(clause.PortA),
+                                    [.. line.Points.Select(p => map.Point(p)).Select(p => new Pt(p[0], p[1]))])));
+                }
+            }
+            return _written.Where(w => !_routed.Any(r => r.Key == w.Key && w.Key.Length > 0)).Concat(_routed);
+        }
+
+        // Which connections are joined, the bases' connects counted.
+        private RouteFaults.Nets Nets()
+        {
+            if (_nets is not null)
+                return _nets;
+            _connects = [];
+            foreach (var (code, _, _) in Sources())
+                _connects.AddRange(ConnectClauses.WithEquations(Composition(code)).Select(c => (c.Clause.PortA, c.Clause.PortB)));
+            return _nets = new RouteFaults.Nets(_connects, IsConnectorCached);
+        }
+
+        // The class's own text, then each base's with the map that puts it on the class's diagram.
+        private IEnumerable<(string Code, CoordinateMap Map, bool Own)> Sources()
+        {
+            yield return (_classCode, CoordinateMap.Identity, true);
+            if (_libraries.GetModelById(_classId) is not { } node)
+                yield break;
+            var maps = BaseMaps(_libraries, node, Layer.Diagram);
+            foreach (var baseNode in ClassElementResolver.BaseClasses(_libraries.CombinedGraph, node))
+                if (baseNode.Definition.ModelicaCode is { Length: > 0 } code)
+                    yield return (code, maps.GetValueOrDefault(baseNode.Id, CoordinateMap.Identity), false);
+        }
+
+        // The grid the diagram declares, else 2 (decision 3).
+        private double Grid() => _grid ??= DiagramGrid(_classCode) ?? 2;
+
+        private static global::modelicaParser.CompositionContext? Composition(string code)
+            => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+                ?.class_specifier()?.long_class_specifier()?.composition();
+
+        private static string ConnectKey(string portA, string portB)
+        {
+            var (a, b) = (Compact(portA), Compact(portB));
+            return string.CompareOrdinal(a, b) <= 0 ? $"{a}|{b}" : $"{b}|{a}";
+
+            static string Compact(string port) => string.Concat(port.Where(ch => !char.IsWhiteSpace(ch)));
         }
 
         /// <summary>
@@ -787,6 +924,31 @@ internal static class DiagramGeometry
 
             return declaration[(open + 1)..];   // unbalanced; take what there is
         }
+    }
+
+    private static readonly Regex DiagramCoordinateSystem = new(@"\bDiagram\s*\(\s*coordinateSystem\s*\(", RegexOptions.Compiled);
+    private static readonly Regex GridRegex = new(@"\bgrid\s*=\s*\{\s*" + Number + @"\s*,\s*" + Number + @"\s*\}", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The grid step the class's Diagram declares in its <c>coordinateSystem</c> - the smaller of its
+    /// two, where they differ - or null where it declares none, or none above nought.
+    /// </summary>
+    internal static double? DiagramGrid(string classCode)
+    {
+        if (DiagramCoordinateSystem.Match(classCode) is not { Success: true } open)
+            return null;
+
+        // The coordinateSystem's own arguments, matched by depth, so the Diagram's graphics' grid-less
+        // text after it is not read.
+        var (from, depth) = (open.Index + open.Length, 1);
+        var to = from;
+        for (; to < classCode.Length && depth > 0; to++)
+            depth += classCode[to] switch { '(' => 1, ')' => -1, _ => 0 };
+
+        if (GridRegex.Match(classCode[from..to]) is not { Success: true } grid)
+            return null;
+        var step = Math.Min(Num(grid.Groups[1].Value), Num(grid.Groups[2].Value));
+        return step > 0 ? step : null;
     }
 
     private static string? ComponentTypeText(string classCode, string componentName)

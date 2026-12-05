@@ -1,0 +1,329 @@
+using Facing = MLQT.McpServer.Helpers.DiagramGeometry.Facing;
+using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+
+namespace MLQT.McpServer.Helpers;
+
+/// <summary>
+/// The connection route that goes round components and other connections' lines: an A* search over
+/// (grid point, heading) on the class's grid, where a bend costs a few steps (B534,
+/// <c>Design/connection-routing.md</c> §1 to §3).
+/// </summary>
+/// <remarks>
+/// <para><b>What it may not do.</b> Pass through a component's box padded by a grid step, except along
+/// the lead out of its own connector - which is how a connector drawn inside its icon, a Feedback
+/// block's lower input, is reached. Run along another net's line, or bend on one, or touch one of its
+/// corners: each reads as a connection that is not there. What it avoids where it can: crossing another
+/// net's line, hugging a component, bends off the grid, and a feedback line above the forward path.</para>
+///
+/// <para><b>The grid is the class's</b>, with the two connectors' own coordinates and the other lines'
+/// corners added as lines of it, so a connector off the grid (<c>step.y</c> at x=-69) is reached straight
+/// and a crossing always falls on a point. A canvas too big for the cell cap doubles the step until it is
+/// not. Neighbours are tried straight on first and ties go to the first found, so the same diagram gives
+/// the same route every time.</para>
+///
+/// <para>Null where there is no way through - a connector boxed in - and the caller falls back to the
+/// route that ignores obstacles.</para>
+/// </remarks>
+internal static class GridSearch
+{
+    /// <summary>A component the line keeps out of: its name, and the box it is drawn in.</summary>
+    internal sealed record Obstacle(string Name, double[] Box);
+
+    /// <summary>One end of the line: the connector's point and facing, and the component it is on.</summary>
+    /// <param name="Lift">The component is no obstacle to this line at all: a connector component - a
+    /// bus, a plug, one of the class's own ports - which lines run into, or a component whose port is
+    /// its centre.</param>
+    internal readonly record struct End(Pt Point, Facing Facing, string? Component, bool Lift = false);
+
+    /// <summary>A line already drawn, and the net it is on.</summary>
+    internal sealed record Wire(string Net, IReadOnlyList<Pt> Points);
+
+    // Costs, in grid steps. A bend is worth four steps of length; crossing another line three.
+    internal const double BendCost = 4;
+    internal const double CrossCost = 3;
+    internal const double OffGridBendCost = 2;
+    internal const double EdgeCost = 3;
+    internal const double PadCost = 1;
+    internal const double NearCost = 0.25;
+    internal const double AboveCost = 0.5;
+
+    /// <summary>The most grid points a search runs over before the step is doubled.</summary>
+    internal const int CellCap = 40_000;
+
+    private const double Epsilon = 1e-6;
+
+    // Headings: 0 right, 1 up, 2 left, 3 down.
+    private static readonly (int Dx, int Dy)[] Steps = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+    /// <summary>The route from <paramref name="a"/> to <paramref name="b"/>, or null where there is none.</summary>
+    /// <param name="net">The net the line is on: lines of its own net may be run along.</param>
+    /// <param name="grid">The class's grid step; interior points go on it.</param>
+    /// <param name="keepFacings">Leave and arrive along the ends' facings. Off, a line may leave or
+    /// arrive any way - the second try where a facing, guessed from the nearest edge of an icon, points
+    /// into what sits beside it, as a machine's terminal box's points into the machine.</param>
+    public static IReadOnlyList<Pt>? Route(
+        End a, End b, string net, IReadOnlyList<Obstacle> obstacles, IReadOnlyList<Wire> wires, double grid,
+        bool keepFacings = true)
+    {
+        if (grid <= 0)
+            grid = 2;
+        obstacles = [.. obstacles.Where(o => !(a.Lift && o.Name == a.Component) && !(b.Lift && o.Name == b.Component))];
+        // A quarter turn leaves -7.999999999999999 where -8 is meant.
+        a = a with { Point = new Pt(Math.Round(a.Point.X, 6), Math.Round(a.Point.Y, 6)) };
+        b = b with { Point = new Pt(Math.Round(b.Point.X, 6), Math.Round(b.Point.Y, 6)) };
+        var others = wires.Where(w => w.Net != net && w.Points.Count >= 2).ToList();
+
+        // Bounds: the usual coordinate system, everything drawn, a margin to go round the outside.
+        var (x1, y1, x2, y2) = (-100.0, -100.0, 100.0, 100.0);
+        void Take(double x, double y) => (x1, y1, x2, y2) = (Math.Min(x1, x), Math.Min(y1, y), Math.Max(x2, x), Math.Max(y2, y));
+        foreach (var o in obstacles)
+        {
+            Take(o.Box[0], o.Box[1]);
+            Take(o.Box[2], o.Box[3]);
+        }
+        foreach (var p in others.SelectMany(w => w.Points).Append(a.Point).Append(b.Point))
+            Take(p.X, p.Y);
+
+        var step = grid;
+        var margin = 5 * grid;
+        while (Count(x1 - margin, x2 + margin, step) * Count(y1 - margin, y2 + margin, step) > CellCap)
+            step *= 2;
+        // The components' edges are lines of the grid too, so no step can jump a box thinner than it.
+        var xs = Axis(x1 - margin, x2 + margin, step,
+            [a.Point.X, b.Point.X, .. others.SelectMany(w => w.Points).Select(p => p.X), .. obstacles.SelectMany(o => new[] { o.Box[0], o.Box[2] })]);
+        var ys = Axis(y1 - margin, y2 + margin, step,
+            [a.Point.Y, b.Point.Y, .. others.SelectMany(w => w.Points).Select(p => p.Y), .. obstacles.SelectMany(o => new[] { o.Box[1], o.Box[3] })]);
+        int nx = xs.Length, ny = ys.Length;
+        int Node(int ix, int iy) => iy * nx + ix;
+
+        var (ax, ay) = (Index(xs, a.Point.X), Index(ys, a.Point.Y));
+        var (bx, by) = (Index(xs, b.Point.X), Index(ys, b.Point.Y));
+        var (start, goal) = (Node(ax, ay), Node(bx, by));
+        if (start == goal)
+            return [a.Point, b.Point];
+
+        // What each point is: inside a component, on its edge, close to it, on another net's line or one
+        // of its corners. Inside is forbidden, and so is a step through the inside between two points
+        // that are not; the rest costs, so a line keeps off components where there is room and still
+        // gets through where they are packed.
+        var blocked = new bool[nx * ny];
+        var stepBlockedX = new bool[nx * ny]; // the step from (ix,iy) to (ix+1,iy) goes through a component
+        var stepBlockedY = new bool[nx * ny];
+        var penalty = new double[nx * ny];
+        foreach (var o in obstacles)
+            Mark(o);
+        blocked[start] = blocked[goal] = false;
+
+        var corner = new bool[nx * ny];
+        var crossing = new bool[nx * ny];
+        var alongX = new bool[nx * ny]; // the step from (ix,iy) to (ix+1,iy) lies on another net's line
+        var alongY = new bool[nx * ny]; // the step from (ix,iy) to (ix,iy+1) does
+        foreach (var w in others)
+        {
+            foreach (var p in w.Points)
+                corner[Node(Index(xs, p.X), Index(ys, p.Y))] = true;
+            for (var i = 0; i + 1 < w.Points.Count; i++)
+            {
+                var (p, q) = (w.Points[i], w.Points[i + 1]);
+                if (Math.Abs(p.Y - q.Y) < Epsilon)
+                {
+                    var (iy, lo, hi) = (Index(ys, p.Y), Index(xs, Math.Min(p.X, q.X)), Index(xs, Math.Max(p.X, q.X)));
+                    for (var ix = lo; ix < hi; ix++)
+                        alongX[Node(ix, iy)] = true;
+                    for (var ix = lo + 1; ix < hi; ix++)
+                        crossing[Node(ix, iy)] = true;
+                }
+                else if (Math.Abs(p.X - q.X) < Epsilon)
+                {
+                    var (ix, lo, hi) = (Index(xs, p.X), Index(ys, Math.Min(p.Y, q.Y)), Index(ys, Math.Max(p.Y, q.Y)));
+                    for (var iy = lo; iy < hi; iy++)
+                        alongY[Node(ix, iy)] = true;
+                    for (var iy = lo + 1; iy < hi; iy++)
+                        crossing[Node(ix, iy)] = true;
+                }
+            }
+        }
+        corner[goal] = crossing[goal] = false;
+
+        // A feedback line - from an output facing right to an end on its left - keeps below the forward path.
+        var feedbackTop = double.PositiveInfinity;
+        if ((Heading(a.Facing) == 0 && b.Point.X < a.Point.X - Epsilon) || (Heading(b.Facing) == 0 && a.Point.X < b.Point.X - Epsilon))
+            feedbackTop = Math.Max(a.Point.Y, b.Point.Y);
+
+        // A* over (point, heading). The first step leaves along the start's facing; the last arrives
+        // against the goal's.
+        var startHeading = keepFacings ? Heading(a.Facing) : -1;
+        var goalHeading = keepFacings && Heading(b.Facing) is var h and >= 0 ? (h + 2) % 4 : -1;
+        var states = nx * ny * 4;
+        var cost = new double[states];
+        Array.Fill(cost, double.PositiveInfinity);
+        var parent = new int[states];
+        var queue = new PriorityQueue<int, (double F, long Order)>();
+        long order = 0;
+        double Estimate(int n) => (Math.Abs(xs[n % nx] - b.Point.X) + Math.Abs(ys[n / nx] - b.Point.Y)) / grid;
+
+        foreach (var d in startHeading >= 0 ? [startHeading] : new[] { 0, 1, 2, 3 })
+        {
+            cost[start * 4 + d] = 0;
+            parent[start * 4 + d] = -1;
+            queue.Enqueue(start * 4 + d, (Estimate(start), order++));
+        }
+
+        var done = new bool[states];
+        var found = -1;
+        while (queue.TryDequeue(out var state, out _))
+        {
+            if (done[state])
+                continue;
+            done[state] = true;
+            var (n, d) = (state / 4, state % 4);
+            if (n == goal)
+            {
+                if (goalHeading < 0 || d == goalHeading)
+                {
+                    found = state;
+                    break;
+                }
+                continue; // arrived the wrong way: it may not go on through its own connector
+            }
+
+            var (ix, iy) = (n % nx, n / nx);
+            // Straight on first, then each turn; never back. Not turning at the start, nor on a line.
+            foreach (var nd in (n == start && startHeading >= 0) || crossing[n] ? [d] : new[] { d, (d + 1) % 4, (d + 3) % 4 })
+            {
+                var (jx, jy) = (ix + Steps[nd].Dx, iy + Steps[nd].Dy);
+                if (jx < 0 || jy < 0 || jx >= nx || jy >= ny)
+                    continue;
+                var m = Node(jx, jy);
+                if (blocked[m] || (corner[m] && m != goal))
+                    continue;
+                var low = nd % 2 == 0 ? Node(Math.Min(ix, jx), iy) : Node(ix, Math.Min(iy, jy));
+                if (nd % 2 == 0 ? alongX[low] || stepBlockedX[low] : alongY[low] || stepBlockedY[low])
+                    continue;
+
+                var length = nd % 2 == 0 ? Math.Abs(xs[jx] - xs[ix]) : Math.Abs(ys[jy] - ys[iy]);
+                var c = cost[state] + length / grid;
+                if (nd != d)
+                    c += BendCost + (OnGrid(xs[ix], grid) && OnGrid(ys[iy], grid) ? 0 : OffGridBendCost);
+                c += penalty[m] * length / grid;
+                if (crossing[m])
+                    c += CrossCost;
+                if (nd % 2 == 0 && ys[iy] > feedbackTop + Epsilon)
+                    c += AboveCost * length / grid;
+
+                var next = m * 4 + nd;
+                if (c < cost[next] - Epsilon)
+                {
+                    cost[next] = c;
+                    parent[next] = state;
+                    queue.Enqueue(next, (c + Estimate(m), order++));
+                }
+            }
+        }
+
+        if (found < 0)
+            return null;
+
+        // Back from the goal, keeping the points where the heading changes.
+        var path = new List<Pt> { b.Point };
+        for (var s = found; parent[s] >= 0; s = parent[s])
+            if (parent[s] % 4 != s % 4)
+                path.Add(new Pt(xs[parent[s] / 4 % nx], ys[parent[s] / 4 / nx]));
+        path.Add(a.Point);
+        path.Reverse();
+        return path;
+
+        // Marks what one component does to the points round it, and the steps through it.
+        void Mark(Obstacle o)
+        {
+            var box = o.Box;
+            if (box[2] - box[0] < Epsilon || box[3] - box[1] < Epsilon)
+                return;
+            // An end's lead may leave a component it is on, or one it is inside - a terminal box drawn
+            // over its machine.
+            var (leadA, leadB) = (Leaves(a, o, keepFacings), Leaves(b, o, keepFacings));
+            bool Lead(double x, double y) => (leadA && OnLead(a, x, y, keepFacings)) || (leadB && OnLead(b, x, y, keepFacings));
+            bool Inside(double x, double y)
+                => x > box[0] + Epsilon && x < box[2] - Epsilon && y > box[1] + Epsilon && y < box[3] - Epsilon;
+
+            var reach = 2 * grid;
+            var (lo, hi) = (First(xs, box[0] - reach - Epsilon), First(ys, box[1] - reach - Epsilon));
+            for (var ix = lo; ix < nx && xs[ix] <= box[2] + reach + Epsilon; ix++)
+            for (var iy = hi; iy < ny && ys[iy] <= box[3] + reach + Epsilon; iy++)
+            {
+                var (x, y) = (xs[ix], ys[iy]);
+                var n = Node(ix, iy);
+                if (Inside(x, y))
+                {
+                    if (!Lead(x, y))
+                        blocked[n] = true;
+                }
+                else if (!Lead(x, y))
+                {
+                    var off = Math.Max(Math.Max(box[0] - x, x - box[2]), Math.Max(box[1] - y, y - box[3]));
+                    penalty[n] = Math.Max(penalty[n], off < Epsilon ? EdgeCost : off < grid - Epsilon ? PadCost : off < reach - Epsilon ? NearCost : 0);
+                }
+
+                if (ix + 1 < nx && Inside((x + xs[ix + 1]) / 2, y) && !(Lead(x, y) && Lead(xs[ix + 1], y)))
+                    stepBlockedX[n] = true;
+                if (iy + 1 < ny && Inside(x, (y + ys[iy + 1]) / 2) && !(Lead(x, y) && Lead(x, ys[iy + 1])))
+                    stepBlockedY[n] = true;
+            }
+        }
+    }
+
+    // Whether an end's lead may run through a component: its own, or one its connector is inside or on.
+    // With the facings let go, only one it is inside or on: a lead every way through its own component
+    // would be a line through it.
+    private static bool Leaves(End end, Obstacle o, bool keepFacings)
+        => (keepFacings && !end.Facing.IsNone && end.Component == o.Name)
+           || ((keepFacings ? !end.Facing.IsNone : true)
+               && end.Point.X >= o.Box[0] - Epsilon && end.Point.X <= o.Box[2] + Epsilon
+               && end.Point.Y >= o.Box[1] - Epsilon && end.Point.Y <= o.Box[3] + Epsilon);
+
+    // The lead out of an end: the ray from the connector along its facing, or with the facings let
+    // go, along either axis either way - out of a box it is inside by the shortest way there is.
+    private static bool OnLead(End end, double x, double y, bool keepFacings)
+    {
+        var (dx, dy) = (x - end.Point.X, y - end.Point.Y);
+        if (!keepFacings)
+            return Math.Abs(dx) < Epsilon || Math.Abs(dy) < Epsilon;
+        if (end.Facing.IsNone)
+            return false;
+        return end.Facing.Dy == 0
+            ? Math.Abs(dy) < Epsilon && dx * end.Facing.Dx >= -Epsilon
+            : Math.Abs(dx) < Epsilon && dy * end.Facing.Dy >= -Epsilon;
+    }
+
+    // The heading a facing points along: 0 right, 1 up, 2 left, 3 down, -1 for none.
+    private static int Heading(Facing f)
+        => f.IsNone ? -1 : Math.Abs(f.Dx) >= Math.Abs(f.Dy) ? (f.Dx > 0 ? 0 : 2) : (f.Dy > 0 ? 1 : 3);
+
+    private static double Count(double lo, double hi, double step) => Math.Floor(hi / step) - Math.Ceiling(lo / step) + 1;
+
+    // The grid lines between lo and hi, with the given coordinates added, sorted and without repeats.
+    private static double[] Axis(double lo, double hi, double step, IEnumerable<double> extra)
+    {
+        var values = new SortedSet<double>();
+        for (var k = Math.Ceiling(lo / step); k * step <= hi + Epsilon; k++)
+            values.Add(Math.Round(k * step, 6));
+        foreach (var v in extra)
+            values.Add(Math.Round(v, 6));
+        return [.. values];
+    }
+
+    private static int Index(double[] axis, double v)
+    {
+        var at = Array.BinarySearch(axis, Math.Round(v, 6));
+        return at >= 0 ? at : Math.Clamp(~at, 0, axis.Length - 1);
+    }
+
+    // The first index whose coordinate is at least v.
+    private static int First(double[] axis, double v)
+    {
+        var at = Array.BinarySearch(axis, v);
+        return at >= 0 ? at : ~at;
+    }
+
+    private static bool OnGrid(double v, double grid) => Math.Abs(v / grid - Math.Round(v / grid)) < Epsilon;
+}

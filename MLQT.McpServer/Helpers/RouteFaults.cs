@@ -251,7 +251,7 @@ internal static class RouteFaults
     /// state graph's parallel branch holds its steps. A line inside one is inside a frame, not
     /// through a component.
     /// </summary>
-    private static HashSet<string> Frames(IReadOnlyList<(string Name, double[] Box)> boxes)
+    internal static HashSet<string> Frames(IReadOnlyList<(string Name, double[] Box)> boxes)
     {
         var frames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, outer) in boxes)

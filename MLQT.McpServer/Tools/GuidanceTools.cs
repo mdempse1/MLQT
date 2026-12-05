@@ -447,8 +447,11 @@ public sealed class GuidanceTools
               that is where every electrical and mechanical library in Modelica draws them.
 
             Connections. mlqt_edit_class's add_connection and set_component_placement route the line for
-            you, orthogonally, from the real connector positions — so position the components first and the
-            wiring follows. add_connection routes only the connection it adds. set_component_placement
+            you, orthogonally, from the real connector positions, round the other components and off the
+            other connections' lines, with its bends on the diagram's grid — so position the components first
+            and the wiring follows. If no way round is found the answer says so. Lines are routed in the order
+            you add them, so a connection added before a component is placed may cross it: add the
+            connections after placing. add_connection routes only the connection it adds. set_component_placement
             brings the lines ending on the moved component with it, keeping their route: only the end on
             it moves, plus as few bends as keep the line orthogonal. Every other Line is left as written,
             so a route you adjust stays. No need to remove and re-add a connection after a move.

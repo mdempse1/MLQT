@@ -95,4 +95,137 @@ public class RouteFaultCorpusTests
         Assert.True(classes > 0, $"{Variable} gave no class with a connect to judge");
         Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
     }
+
+    /// <summary>
+    /// The router (<see cref="GridSearch"/>, B534) against the same diagrams: every one of a class's own
+    /// connects routed again, one after another as the annotator does, and the result judged by the same
+    /// report. Written to <c>route-faults-routed.txt</c>: the faults by kind beside the hand-drawn
+    /// lines', the connects that fell back to the route ignoring obstacles, and the time taken - the
+    /// slowest classes named, since nothing may scale with the library rather than the diagram.
+    /// </summary>
+    [Fact]
+    public async Task TheRoutersLines_OverTheSameDiagrams_AreWrittenOut()
+    {
+        var roots = Environment.GetEnvironmentVariable(Variable);
+        if (string.IsNullOrWhiteSpace(roots))
+            return;
+
+        using var host = new TestHost();
+        foreach (var root in roots.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            await host.Libraries.AddLibraryFromDirectoryAsync(root);
+
+        var drawn = new Dictionary<string, int>(StringComparer.Ordinal);
+        var routed = new Dictionary<string, int>(StringComparer.Ordinal);
+        var samples = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var times = new List<(string Id, double Ms, int Connects)>();
+        var failures = new List<string>();
+        var reasons = new Dictionary<string, int>(StringComparer.Ordinal);
+        var reasonSamples = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        int classes = 0, connects = 0, fellBack = 0;
+
+        foreach (var node in host.Libraries.CombinedGraph.ModelNodes
+                     .Where(n => !n.IsExternalStub && n.Definition.ModelicaCode?.Contains("connect", StringComparison.Ordinal) == true)
+                     .OrderBy(n => n.Id, StringComparer.Ordinal))
+        {
+            var code = node.Definition.ModelicaCode!;
+            var composition = ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+                ?.class_specifier()?.long_class_specifier()?.composition();
+            var own = ConnectClauses.WithEquations(composition).Count(c => !c.Clause.IsNested);
+            if (own == 0)
+                continue;
+            classes++;
+            connects += own;
+
+            try
+            {
+                foreach (var fault in RouteFaults.Find(host.Libraries, node.Id, code))
+                    drawn[fault.Kind] = drawn.GetValueOrDefault(fault.Kind) + 1;
+
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var router = new DiagramGeometry.Router(host.Libraries, node.Id, code);
+                // Why a connection found no way through, asked before it is routed: what the search
+                // finds with the other lines taken away, and with the components taken away.
+                IReadOnlyList<DiagramGeometry.Pt>? RouteAndAsk(string portA, string portB)
+                {
+                    var inputs = router.SearchFor(portA, portB);
+                    var before = router.FellBack.Count;
+                    var route = router.Route(portA, portB);
+                    if (router.FellBack.Count > before && inputs is { } s)
+                    {
+                        var withoutLines = GridSearch.Route(s.A, s.B, s.Net, s.Obstacles, [], s.Grid) is not null;
+                        var withoutBoxes = GridSearch.Route(s.A, s.B, s.Net, [], s.Wires, s.Grid) is not null;
+                        var why = (withoutLines, withoutBoxes) switch
+                        {
+                            (true, true) => "lines or components",
+                            (true, false) => "other lines",
+                            (false, true) => "components",
+                            _ => "both together, or the ends' facings",
+                        };
+                        reasons[why] = reasons.GetValueOrDefault(why) + 1;
+                        if (!reasonSamples.TryGetValue(why, out var list))
+                            reasonSamples[why] = list = [];
+                        list.Add($"{node.Id}: connect({portA}, {portB}) from {s.A.Point} facing {s.A.Facing} on {s.A.Component ?? "-"} to {s.B.Point} facing {s.B.Facing} on {s.B.Component ?? "-"}");
+                    }
+                    return route;
+                }
+                var again = ConnectionLineAnnotator.Annotate(code, RouteAndAsk, (_, _) => null);
+                clock.Stop();
+                times.Add((node.Id, clock.Elapsed.TotalMilliseconds, own));
+                fellBack += router.FellBack.Count;
+
+                foreach (var fault in RouteFaults.Find(host.Libraries, node.Id, again))
+                {
+                    // A fault on a line that fell back is the fallback's, not the search's.
+                    var kind = router.FellBack.Any(f => (f.PortA, f.PortB) == (fault.PortA, fault.PortB))
+                        ? fault.Kind + " (fell back)"
+                        : fault.Kind;
+                    routed[kind] = routed.GetValueOrDefault(kind) + 1;
+                    if (!samples.TryGetValue(kind, out var list))
+                        samples[kind] = list = [];
+                    list.Add($"{node.Id}: connect({fault.PortA}, {fault.PortB}) - {fault.Detail}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{node.Id}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        var report = new List<string>
+        {
+            $"{classes} classes with {connects} connects of their own, routed again in {times.Sum(t => t.Ms) / 1000:0.0} s; {fellBack} connects fell back",
+            "kind: hand-drawn -> routed",
+        };
+        foreach (var kind in drawn.Keys.Union(routed.Keys).Order(StringComparer.Ordinal))
+            report.Add($"{kind}: {drawn.GetValueOrDefault(kind)} -> {routed.GetValueOrDefault(kind)}");
+        report.Add($"exceptions: {failures.Count}");
+        report.Add("fell back because of:");
+        foreach (var (why, count) in reasons.OrderByDescending(r => r.Value))
+            report.Add($"  {why}: {count}");
+        foreach (var (why, list) in reasonSamples.OrderBy(r => r.Key, StringComparer.Ordinal))
+        {
+            report.Add(string.Empty);
+            report.Add($"--- fell back: {why} ---");
+            var step = Math.Max(1, list.Count / SamplesPerKind);
+            report.AddRange(list.Where((_, i) => i % step == 0).Take(SamplesPerKind));
+        }
+        report.Add(string.Empty);
+        report.Add("--- slowest ---");
+        report.AddRange(times.OrderByDescending(t => t.Ms).Take(10).Select(t => $"{t.Id}: {t.Ms:0} ms for {t.Connects} connects"));
+        foreach (var (kind, list) in samples.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            report.Add(string.Empty);
+            report.Add($"--- {kind} ---");
+            var step = Math.Max(1, list.Count / SamplesPerKind);
+            report.AddRange(list.Where((_, i) => i % step == 0).Take(SamplesPerKind));
+        }
+        report.Add(string.Empty);
+        report.AddRange(failures);
+
+        var path = Path.Combine(AppContext.BaseDirectory, "route-faults-routed.txt");
+        await File.WriteAllLinesAsync(path, report);
+        TestContext.Current.SendDiagnosticMessage($"Routed faults written to {path}");
+
+        Assert.True(failures.Count == 0, $"{failures.Count} classes threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(10))}");
+    }
 }

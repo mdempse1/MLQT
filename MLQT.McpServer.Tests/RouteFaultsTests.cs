@@ -323,12 +323,13 @@ public class RouteFaultsTests
     }
 
     [Fact]
-    public void TheRouteTodaysRouterWrites_ThroughAComponent_IsFound()
+    public void TheRouteThatIgnoresComponents_ThroughOne_IsFound_AndTheRoutersIsClear()
     {
         // The probe of Design/connection-routing.md: a source above a feedback block, wired to the
-        // block after it. Routed on its own, the line comes down half way between the two connectors -
-        // through the feedback block - and runs along its output. The report has to find exactly that,
-        // or it cannot be the router's oracle.
+        // block after it. Routed between its two connectors alone - the router before B534, and its
+        // fallback now - the line comes down half way between them, through the feedback block. The
+        // report has to find exactly that, or it cannot be the router's oracle; the router's own line
+        // must give it nothing to find.
         const string body = """
               Src c annotation (Placement(transformation(extent={{-90,50},{-70,70}})));
               Two fb annotation (Placement(transformation(extent={{-60,-10},{-40,10}})));
@@ -338,12 +339,68 @@ public class RouteFaultsTests
             """;
         using var host = Load(body);
         var code = host.Libraries.GetModelById("F.M")!.Definition.ModelicaCode!;
+        var router = new DiagramGeometry.Router(host.Libraries, "F.M", code);
+
+        var ignoring = ConnectionLineAnnotator.Annotate(code,
+            (a, b) => router.Port(a) is { } pa && router.Port(b) is { } pb
+                ? DiagramGeometry.Route(pa.Point, pa.Facing, pb.Point, pb.Facing)
+                : null,
+            (_, _) => null);
+        Assert.Contains(RouteFaults.Find(host.Libraries, "F.M", ignoring),
+            f => f.Kind == RouteFaults.ThroughComponent && f.Other == "fb");
+
         var routed = ConnectionLineAnnotator.Annotate(host.Libraries, "F.M", code, _ => true);
         Assert.Contains("Line(points=", routed);
+        Assert.Empty(RouteFaults.Find(host.Libraries, "F.M", routed));
+    }
 
-        var faults = RouteFaults.Find(host.Libraries, "F.M", routed);
+    /// <summary>
+    /// The probe of the design note as a fixture: a chain with a source above it, a fan-out, and a
+    /// feedback into an input inside a block below. Every connect routed by the annotator, as
+    /// add_connection routes them one after another, leaves the report nothing to find.
+    /// </summary>
+    [Fact]
+    public void TheProbe_RoutedConnectByConnect_HasNoFault()
+    {
+        const string body = """
+              Src s annotation (Placement(transformation(extent={{-90,-10},{-70,10}})));
+              Two a annotation (Placement(transformation(extent={{-50,-10},{-30,10}})));
+              Two b annotation (Placement(transformation(extent={{-10,-10},{10,10}})));
+              Snk k annotation (Placement(transformation(extent={{30,-10},{50,10}})));
+              Fb f annotation (Placement(transformation(extent={{-50,-50},{-30,-30}})));
+              Src c annotation (Placement(transformation(extent={{-90,40},{-70,60}})));
+            equation
+              connect(s.y, a.u);
+              connect(a.y, b.u);
+              connect(b.y, k.u);
+              connect(b.y, f.u2);
+              connect(c.y, k.u);
+            """;
+        using var host = Load(body);
+        var code = host.Libraries.GetModelById("F.M")!.Definition.ModelicaCode!;
+        foreach (var (portA, portB) in new[] { ("s.y", "a.u"), ("a.y", "b.u"), ("b.y", "k.u"), ("b.y", "f.u2"), ("c.y", "k.u") })
+            code = ConnectionLineAnnotator.Annotate(host.Libraries, "F.M", code, ConnectionLineAnnotator.Joining(portA, portB));
 
-        Assert.Contains(faults, f => f.Kind == RouteFaults.ThroughComponent && f.Other == "fb");
+        Assert.Equal(5, code.Split("Line(points=").Length - 1);
+        Assert.Empty(RouteFaults.Find(host.Libraries, "F.M", code));
+    }
+
+    [Fact]
+    public async Task AConnectionWithNoWayRound_IsDrawnAnyway_AndTheAnswerSaysSo()
+    {
+        // src walled in by a closed ring of components: along their edges is allowed, through is not.
+        using var host = Load(Pair + """
+              Snk left annotation (Placement(transformation(extent={{-70,-30},{-68,30}})));
+              Snk right annotation (Placement(transformation(extent={{-32,-30},{-30,30}})));
+              Snk top annotation (Placement(transformation(extent={{-70,28},{-30,30}})));
+              Snk bottom annotation (Placement(transformation(extent={{-70,-30},{-30,-28}})));
+            """);
+        var edit = new StructureEditTools(host.Libraries, host.Resources, host.Session);
+
+        var result = ToolAssert.Ok<StructureEditResult>(await edit.AddConnection("F.M", "src.y", "snk.u"));
+
+        Assert.Contains("connect(src.y, snk.u) annotation (Line(points=", host.Libraries.GetModelById("F.M")!.Definition.ModelicaCode);
+        Assert.Contains("No route round the other components was found for connect(src.y, snk.u)", result.Note);
     }
 
     [Fact]

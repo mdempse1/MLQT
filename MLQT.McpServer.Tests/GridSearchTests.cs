@@ -1,0 +1,182 @@
+using MLQT.McpServer.Helpers;
+using Xunit;
+using End = MLQT.McpServer.Helpers.GridSearch.End;
+using Facing = MLQT.McpServer.Helpers.DiagramGeometry.Facing;
+using Obstacle = MLQT.McpServer.Helpers.GridSearch.Obstacle;
+using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using Wire = MLQT.McpServer.Helpers.GridSearch.Wire;
+
+namespace MLQT.McpServer.Tests;
+
+/// <summary>
+/// The route that goes round components and other nets' lines (B534, <c>Design/connection-routing.md</c>
+/// §1 to §3), on its own: given boxes, lines and two ends, what it draws. Each property is stated once
+/// over generated layouts, and the cases that taught it are stated alone.
+/// </summary>
+public class GridSearchTests
+{
+    private static readonly Facing Right = new(1, 0);
+    private static readonly Facing Left = new(-1, 0);
+    private static readonly Facing Down = new(0, -1);
+
+    // A 20x20 block at x..x+20, y-10..y+10: its output at (x+21, y) facing right, its input at (x-1, y) facing left.
+    private static Obstacle Block(string name, double x, double y) => new(name, [x, y - 10, x + 20, y + 10]);
+    private static End Out(string name, double x, double y) => new(new Pt(x + 21, y), Right, name);
+    private static End In(string name, double x, double y) => new(new Pt(x - 1, y), Left, name);
+
+    [Fact]
+    public void ConnectorsInLineWithNothingBetween_AreJoinedStraight()
+    {
+        var route = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", [Block("a", -60, 0), Block("b", 20, 0)], [], 2);
+
+        Assert.Equal([new Pt(-39, 0), new Pt(19, 0)], route);
+    }
+
+    [Fact]
+    public void AComponentInTheWay_IsGoneRound()
+    {
+        var blocks = new[] { Block("a", -60, 0), Block("mid", -20, 0), Block("b", 20, 0) };
+
+        var route = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [], 2)!;
+
+        Assert.DoesNotContain(Segments(route), s => RouteFaults.Crosses(s.P, s.Q, blocks[1].Box));
+        Assert.Equal(new Pt(-39, 0), route[0]);
+        Assert.Equal(new Pt(19, 0), route[^1]);
+        Assert.Equal(6, route.Count); // out, up or down round mid, back, in: four bends
+    }
+
+    [Fact]
+    public void AnotherNetsLine_IsNotRunAlong_ButItsOwnNetsIs()
+    {
+        var blocks = new[] { Block("a", -60, 0), Block("b", 20, 0) };
+        var trunk = new Wire("other", [new Pt(-30, 0), new Pt(10, 0)]);
+
+        var apart = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [trunk], 2)!;
+        var shared = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [trunk with { Net = "n" }], 2)!;
+
+        Assert.Null(RouteFaults.Overlap(apart, trunk.Points));
+        Assert.Equal([new Pt(-39, 0), new Pt(19, 0)], shared);
+    }
+
+    [Fact]
+    public void AnotherNetsLine_IsCrossed_WhereThereIsNoWayRound_ButNeverBentOn()
+    {
+        // A wall of another net's line from far below to far above: the route has to cross it.
+        var wall = new Wire("other", [new Pt(0, -200), new Pt(0, 200)]);
+        var blocks = new[] { Block("a", -60, 0), Block("b", 20, 0) };
+
+        var route = GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", blocks, [wall], 2)!;
+
+        Assert.Equal([new Pt(-39, 0), new Pt(19, 0)], route);
+        Assert.DoesNotContain(route.Skip(1).SkipLast(1), p => p.X == 0);
+    }
+
+    [Fact]
+    public void AConnectorInsideItsIcon_IsReachedAlongItsFacing()
+    {
+        // As a Feedback block's lower input: at (0,-8) inside its box, facing down.
+        var fb = new Obstacle("fb", [-10, -10, 10, 10]);
+        var src = Block("src", 30, -40);
+        var end = new End(new Pt(0, -8), Down, "fb");
+
+        var route = GridSearch.Route(Out("src", 30, -40), end, "n", [fb, src], [], 2)!;
+
+        Assert.Equal(new Pt(0, -8), route[^1]);
+        Assert.Equal(route[^1].X, route[^2].X); // arrives straight up its lead
+        Assert.True(route[^2].Y < -10);
+    }
+
+    [Fact]
+    public void AConnectorBoxedIn_HasNoRoute()
+    {
+        // A closed ring of components round the source: along their edges is allowed, through is not.
+        Obstacle[] ring =
+        [
+            Block("a", -60, 0), Block("b", 20, 0),
+            new("left", [-80, -30, -78, 30]), new("right", [-30, -30, -28, 30]),
+            new("top", [-80, 28, -28, 30]), new("bottom", [-80, -30, -28, -28]),
+        ];
+
+        Assert.Null(GridSearch.Route(Out("a", -60, 0), In("b", 20, 0), "n", ring, [], 2));
+    }
+
+    [Fact]
+    public void EndsOffTheGrid_StayWhereTheyAre_AndTheBendsGoOnIt()
+    {
+        var a = new End(new Pt(-69, 3), Right, null);
+        var b = new End(new Pt(23, -17), Left, null);
+
+        var route = GridSearch.Route(a, b, "n", [], [], 2)!;
+
+        Assert.Equal(a.Point, route[0]);
+        Assert.Equal(b.Point, route[^1]);
+        Assert.All(route.Skip(1).SkipLast(1), p => Assert.True(p.X % 2 == 0, $"{p} is off the grid"));
+    }
+
+    [Fact]
+    public void AFeedbackLine_GoesBelowTheForwardPath()
+    {
+        // From an output on the right back to an input on the left: down and round, not up and over.
+        var blocks = new[] { Block("a", -60, 0), Block("b", 20, 0) };
+
+        var route = GridSearch.Route(Out("b", 20, 0), In("a", -60, 0), "n", blocks, [], 2)!;
+
+        Assert.All(route, p => Assert.True(p.Y <= 0, $"{p} is above the forward path"));
+    }
+
+    /// <summary>
+    /// The properties §Testing states, over seeded layouts: blocks on a 10 grid, each output wired to
+    /// an input to its right or left, each line routed against those before it, all of separate nets.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void OverGeneratedLayouts_EveryRouteKeepsTheRules(int seed)
+    {
+        var random = new Random(seed);
+        var cells = Enumerable.Range(0, 5).SelectMany(i => Enumerable.Range(0, 4).Select(j => (X: -100 + 40 * i, Y: -60 + 40 * j)))
+            .OrderBy(_ => random.Next()).Take(9).ToList();
+        var blocks = cells.Select((c, i) => Block($"b{i}", c.X, c.Y)).ToList();
+
+        var wires = new List<Wire>();
+        var routed = 0;
+        for (var k = 0; k < 8; k++)
+        {
+            var (from, to) = (random.Next(cells.Count), random.Next(cells.Count));
+            if (from == to)
+                continue;
+            var a = Out($"b{from}", cells[from].X, cells[from].Y);
+            var b = In($"b{to}", cells[to].X, cells[to].Y);
+
+            var route = GridSearch.Route(a, b, $"n{k}", blocks, wires, 2);
+            Assert.Equal(route, GridSearch.Route(a, b, $"n{k}", blocks, wires, 2)); // the same twice
+            if (route is null)
+                continue;
+            routed++;
+
+            Assert.Equal(a.Point, route[0]);
+            Assert.Equal(b.Point, route[^1]);
+            Assert.True(route[1].X > route[0].X && route[1].Y == route[0].Y, "it leaves along the output's facing");
+            Assert.True(route[^2].X < route[^1].X && route[^2].Y == route[^1].Y, "it enters along the input's facing");
+            foreach (var (p, q) in Segments(route))
+            {
+                Assert.True(p.X == q.X || p.Y == q.Y, $"{p} to {q} is diagonal");
+                Assert.DoesNotContain(blocks, o => RouteFaults.Crosses(p, q, o.Box));
+            }
+            Assert.DoesNotContain(wires, w => RouteFaults.Overlap(route, w.Points) is not null);
+
+            wires.Add(new Wire($"n{k}", route));
+        }
+
+        Assert.True(routed > 0);
+    }
+
+    private static IEnumerable<(Pt P, Pt Q)> Segments(IReadOnlyList<Pt> route)
+        => route.Zip(route.Skip(1), (p, q) => (p, q));
+}
