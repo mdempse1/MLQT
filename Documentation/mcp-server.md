@@ -381,7 +381,10 @@ Where the expression is past what MLQT evaluates, the connector **is** drawn: sh
 switched off is a smaller lie than hiding one that is switched on.
 
 `mlqt_get_class`'s elements view also reports what an instance is given that is not a value. `arraySubscripts`
-are a component's dimensions as written (`Real[2] x[3]` is `[3, 2]`, the declaration's first);
+are a component's dimensions as written (`Real[2] x[3]` is `[3, 2]`, the declaration's first), and
+are null for a scalar. The interface view gives them on every parameter, connector, public component
+and function argument, and the layout view on every component, so `RealInput u[nin]` reads as a
+vector of ports and `Resistor r[3]` as an array of components;
 `redeclarations` lists each `redeclare` its modification makes, keyed by the path to the element it
 replaces (`Medium`, or `b.Medium` for `b(redeclare package Medium = Water)`), with the replacing type;
 and a nested type alias such as `type Torque = Real(unit = "N.m")` reports `Real` as its `type` and the

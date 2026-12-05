@@ -60,7 +60,8 @@ public sealed class DiagramTools
                     placement is null ? null : [.. placement.Extent.Select(ToInt)],
                     placement is null or { Rotation: 0 } ? null : ToInt(placement.Rotation),
                     m.InheritedFrom,
-                    RedeclaredTo(node, m));
+                    RedeclaredTo(node, m),
+                    m.Element.ArraySubscripts);
             })
             .ToList();
 

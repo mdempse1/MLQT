@@ -68,13 +68,14 @@ public sealed class ViewTools
             if (isConnector)
                 connectors.Add(new ConnectorView(
                     e.Name, e.Type, e.Causality, e.Connection, typeIsConnector, e.Description,
-                    m.InheritedFrom, Unit: null, e.Condition));
+                    m.InheritedFrom, Unit: null, e.Condition, e.ArraySubscripts));
             else if (e.Variability is "parameter" or "constant")
                 parameters.Add(new ParameterView(
                     e.Name, e.Type, e.Variability, e.DefaultValue, e.TypeModification,
-                    e.Description, m.InheritedFrom, ModifiedIn: m.ModifiedIn));
+                    e.Description, m.InheritedFrom, ModifiedIn: m.ModifiedIn, ArraySubscripts: e.ArraySubscripts));
             else
-                members.Add(new MemberView(e.Name, e.Type, e.Description, m.InheritedFrom));
+                members.Add(new MemberView(e.Name, e.Type, e.Description, m.InheritedFrom,
+                    ArraySubscripts: e.ArraySubscripts));
         }
 
         FunctionSignatureView? signature = null;
@@ -82,7 +83,8 @@ public sealed class ViewTools
         {
             ParameterView ToArg(ResolvedElement m) =>
                 new(m.Element.Name, m.Element.Type, m.Element.Variability, m.Element.DefaultValue,
-                    m.Element.TypeModification, m.Element.Description, m.InheritedFrom, ModifiedIn: m.ModifiedIn);
+                    m.Element.TypeModification, m.Element.Description, m.InheritedFrom, ModifiedIn: m.ModifiedIn,
+                    ArraySubscripts: m.Element.ArraySubscripts);
             var comps = merged.Where(m => m.Element.Kind == ClassElementKind.Component).ToList();
             signature = new FunctionSignatureView(
                 comps.Where(m => m.Element.Causality == "input").Select(ToArg).ToList(),

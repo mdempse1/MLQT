@@ -272,6 +272,8 @@ public sealed class GuidanceTools
             - 'interface': the PUBLIC interface — settable parameters (name/type/default/description),
               connectors (with causality input/output and flow/stream), extends base classes, and for a
               function its input/output signature. The best first read to learn how to USE a class.
+              An array carries arraySubscripts, its dimensions as written ('[nin]', '[:]', '[3, 2]');
+              a member without it is a scalar.
               Members INHERITED via extends are merged in and each marked with its base class in
               inheritedFrom (e.g. Integrator's u/y connectors come from Interfaces.SISO); pass
               includeInherited=false for own declarations only. Parameter defaults reflect extends-clause

@@ -113,6 +113,62 @@ public class ViewToolsTests
         Assert.Null(plain.TypeModification);
     }
 
+    // Arrays in every part of an interface: a vector port inherited from a base, a parameter sized by
+    // another, a matrix written on the type and the name at once, and a function's array arguments.
+    private const string ArrayPackage = """
+        within;
+        package A "a"
+          connector RealInput = input Real "a signal in";
+          partial block MIMO "many in"
+            parameter Integer nin = 1 "how many inputs";
+            RealInput u[nin] "the inputs";
+          end MIMO;
+          block Mixer "mixes"
+            extends MIMO(nin = 3);
+            parameter Real gains[nin] = ones(nin) "a gain each";
+            parameter Real k = 1 "a scalar";
+            output Real y "the sum";
+            Real[2] table[3] "a matrix";
+          equation
+            y = gains * u;
+          end Mixer;
+          function scale "scales"
+            input Real x[:] "the vector";
+            input Real factor "a scalar";
+            output Real result[size(x, 1)] "the scaled vector";
+          algorithm
+            result := factor * x;
+          end scale;
+        end A;
+        """;
+
+    [Fact]
+    public void Interface_ReportsDimensions()
+    {
+        // An agent told only "u: RealInput" connects it as a scalar, and one told "gains: Real" sets it
+        // to a number. The elements view has said `[nin]` since the dimensions were first read; the
+        // interface view, which is the one an agent reads to USE a class, dropped them.
+        using var host = new TestHost();
+        var tools = LoadContent(host, ArrayPackage);
+        var view = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("A.Mixer"));
+
+        var u = view.Connectors.Single(c => c.Name == "u");
+        Assert.Equal("[nin]", u.ArraySubscripts);      // as written, in the base that declared it
+        Assert.Equal("A.MIMO", u.InheritedFrom);
+        Assert.Null(view.Connectors.Single(c => c.Name == "y").ArraySubscripts);
+
+        Assert.Equal("[nin]", view.Parameters.Single(p => p.Name == "gains").ArraySubscripts);
+        Assert.Null(view.Parameters.Single(p => p.Name == "k").ArraySubscripts);
+        Assert.Null(view.Parameters.Single(p => p.Name == "nin").ArraySubscripts);
+
+        Assert.Equal("[3, 2]", view.PublicComponents.Single(m => m.Name == "table").ArraySubscripts);
+
+        var signature = ToolAssert.Ok<ClassInterfaceView>(tools.GetClassInterface("A.scale")).FunctionSignature!;
+        Assert.Equal("[:]", signature.Inputs.Single(i => i.Name == "x").ArraySubscripts);
+        Assert.Null(signature.Inputs.Single(i => i.Name == "factor").ArraySubscripts);
+        Assert.Equal("[size(x, 1)]", Assert.Single(signature.Outputs).ArraySubscripts);
+    }
+
     // What a static unit check reads off an instance: its dimensions, what it redeclares, and the
     // base and unit a nested type alias names.
     private const string RedeclaringPackage = """

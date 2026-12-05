@@ -23,6 +23,8 @@ public sealed record ClassInterfaceView(
 /// it comes from, or null if declared in the class itself. Default is the value it takes, and ModifiedIn
 /// the class whose modification set it (null when it is the declaration's own); TypeModification
 /// is any modification written on its type (e.g. "(min=0)"), which is a constraint, not a value.
+/// ArraySubscripts are its dimensions as written (<c>Real[2] x[3]</c> is <c>[3, 2]</c>), null for a
+/// scalar: without them a vector parameter or argument read as a scalar.
 ///
 /// <para>Unit is only ever set for a class recovered from documentation, where the vendor's table
 /// states it and there is no type to read it from. For a class read from source the unit lives in
@@ -36,9 +38,12 @@ public sealed record ParameterView(
     string? Description,
     string? InheritedFrom,
     string? Unit = null,
-    string? ModifiedIn = null);
+    string? ModifiedIn = null,
+    string? ArraySubscripts = null);
 
-/// <summary>A connector member (physical connector, or a causal signal port).</summary>
+/// <summary>A connector member (physical connector, or a causal signal port). ArraySubscripts are its
+/// dimensions as written, null for a scalar: <c>RealInput u[n]</c> is a vector of ports, connected
+/// element by element (<c>u[1]</c>) or whole to another <c>[n]</c>.</summary>
 public sealed record ConnectorView(
     string Name,
     string? Type,
@@ -48,15 +53,18 @@ public sealed record ConnectorView(
     string? Description,
     string? InheritedFrom,
     string? Unit = null,
-    string? Condition = null);
+    string? Condition = null,
+    string? ArraySubscripts = null);
 
-/// <summary>A public component that is neither a parameter nor a connector (e.g. a record field).</summary>
+/// <summary>A public component that is neither a parameter nor a connector (e.g. a record field).
+/// ArraySubscripts are its dimensions as written, null for a scalar.</summary>
 public sealed record MemberView(
     string Name,
     string? Type,
     string? Description,
     string? InheritedFrom,
-    string? Unit = null);
+    string? Unit = null,
+    string? ArraySubscripts = null);
 
 /// <summary>A function's inputs and outputs, in declaration order.</summary>
 public sealed record FunctionSignatureView(
@@ -158,11 +166,12 @@ public sealed record InterfaceSearchResult(int Total, int Count, IReadOnlyList<I
 /// RedeclaredTo is the class a redeclaration makes it in this class - an extends clause's
 /// <c>redeclare</c>, or a replaceable class redeclared - which is the class the diagram draws: its id,
 /// or the name as the redeclaration wrote it when that class is not loaded. Null when nothing
-/// redeclares it.
+/// redeclares it. ArraySubscripts are the component's dimensions as written, null for a scalar: an
+/// array of components is one box on a diagram, and its connections name an element (<c>r[1].p</c>).
 /// </summary>
 public sealed record DiagramComponent(
     string Name, string? Type, IReadOnlyList<int>? Extent, int? Rotation, string? InheritedFrom = null,
-    string? RedeclaredTo = null);
+    string? RedeclaredTo = null, string? ArraySubscripts = null);
 
 /// <summary>The diagram layout of a class: its components' placements plus its connections.</summary>
 public sealed record DiagramLayoutResult(

@@ -63,6 +63,20 @@ public class DiagramToolsTests
         Assert.Null(layout.Connections[0].Within);
         Assert.Equal("a[i]", layout.Connections[1].PortA);
         Assert.Equal(new[] { "for i in 2:3" }, layout.Connections[1].Within);
+
+        // ...and the components the loop wires are arrays: without their dimensions, `a[i]` named an
+        // element of a component the layout gave as a scalar.
+        Assert.Equal("[3]", layout.Components.Single(c => c.Name == "a").ArraySubscripts);
+    }
+
+    [Fact]
+    public void GetLayout_AScalarComponentHasNoDimensions()
+    {
+        using var host = new TestHost();
+        var (tools, _) = Load(host);
+
+        var layout = ToolAssert.Ok<DiagramLayoutResult>(tools.GetDiagramLayout("D.M"));
+        Assert.All(layout.Components, c => Assert.Null(c.ArraySubscripts));
     }
 
     [Fact]
