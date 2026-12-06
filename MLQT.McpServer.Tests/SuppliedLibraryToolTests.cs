@@ -297,7 +297,8 @@ public class SuppliedLibraryToolTests : IAsyncLifetime
     /// check (<see cref="CheckScope"/>) rather than as one that may not be edited.
     /// </summary>
     private static bool IsACheck(string name) =>
-        name is "mlqt_check" or "StyleTools.CheckClass" or "SpellingTools.SpellCheck" or "ViewTools.ValidateClassReferences";
+        name is "mlqt_check" or "StyleTools.CheckClass" or "SpellingTools.SpellCheck" or "ViewTools.ValidateClassReferences"
+            or "ResourceTools.ResourceWarningsOf";
 
     private List<string> SuppliedSources() =>
         [.. _host.Libraries.CombinedGraph.ModelNodes

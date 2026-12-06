@@ -40,7 +40,7 @@ public sealed class AnalysisFacadeTools
         _style = new StyleTools(libraries, codeReview, repositories, customDictionary, dictionaryManager, session, baselineStatus);
         _spelling = new SpellingTools(libraries, repositories, customDictionary, dictionaryManager, resources, session);
         _views = new ViewTools(libraries, repositories);
-        _resources = new ResourceTools(libraries, resources, session);
+        _resources = new ResourceTools(libraries, resources, session, repositories);
         _dependencies = new DependencyTools(libraries, impact, resources, session);
         _vcs = new VcsTools(libraries, repositories, impact, session);
     }
@@ -50,7 +50,7 @@ public sealed class AnalysisFacadeTools
                  "loaded; reference and read-only libraries are never checked), or source text that is not in a file (source). checks picks what to run, default " +
                  "['style']: 'style' (the repository's style rules), 'spelling' (descriptions and documentation, " +
                  "with suggestions for each word flagged), 'references' (type names that do not resolve) and " +
-                 "'resources' (files the loaded libraries refer to that are missing). Each check answers as its " +
+                 "'resources' (files the target refers to that are missing). Each check answers as its " +
                  "own tool would; one that does not apply to the target says so in its place. settings " +
                  "overrides the style rules for this call only. limit and offset page references and resources. " +
                  "Where the repository has a committed baseline, each style finding has a status (New, " +
@@ -102,7 +102,14 @@ public sealed class AnalysisFacadeTools
                 ? new ToolError("References are checked in loaded classes, not in source text; give classId or libraryId.")
                 : _views.ValidateClassReferences(classId, libraryId, limit, offset);
         if (wanted.Contains("resources"))
-            resources = await AnalyseFirstAsync() ?? _resources.GetResourceWarnings(limit, offset);
+        {
+            // The target is checked before the analysis, which can be slow, so a refusal costs nothing.
+            resources = hasSource
+                ? new ToolError("Resources are checked in loaded classes, not in source text; give classId or libraryId.")
+                : _resources.Scope(classId, libraryId).Refused
+                  ?? await AnalyseFirstAsync()
+                  ?? _resources.ResourceWarningsOf(classId, libraryId, limit, offset);
+        }
 
         return new CheckFacadeResult(style, spelling, suggestions, references, resources);
     }
