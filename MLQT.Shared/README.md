@@ -146,7 +146,7 @@ that `Layout/MainLayout.razor` hosts.
 
 | Folder / file | Holds |
 |---------------|-------|
-| `Dialogs/` | The VCS dialogs (commit, merge, rebase, branch, revert, history, pull request) and the rest; a VCS dialog records what it did in a `VcsDialogOutcome` rather than firing `VcsFilesChanged` itself |
+| `Dialogs/` | The VCS dialogs (commit, merge, rebase, branch, revert, history, pull request) and the rest; a VCS dialog records what it did in a `VcsDialogOutcome`, and the library browser reloads and fires `VcsFilesChanged` through `AfterVcsDialogAsync`, never over unresolved conflicts. Two paths fire it directly, each after reloading: the history dialog's checkout, and the browser after a branch switch that succeeded, which `SwitchBranchAsync` has already reloaded |
 | `Helpers/` | `MonitorPause`, `VcsPipelineQueue`, `VcsStatusHelper`, `ExternalCheckSession`, `ChangeMarker` |
 | `Theming/` | `CustomPalette` (the user's custom colours, for `MlqtTheme.BuildTheme`) and `ThemePresets`. `MlqtTheme` itself, and the stylesheets, font and `ProgressDialog`, are in `MLQT.UI.Theme` |
 | `MlqtServiceCollectionExtensions.cs` | `AddMlqtCore()`, the service registrations every host calls |
