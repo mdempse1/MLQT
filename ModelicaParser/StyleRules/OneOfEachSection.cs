@@ -123,10 +123,8 @@ public class OneOfEachSection : VisitorWithModelNameTracking
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 initial equation section", RuleIds.OneOfEachSection);
             }
-            if (tracker.InitialAlgorithmSection == 1 && !_allowEquationAndAlgorithm)
-            {
-                AddFinding(context.Start.Line, "This class contains both an initial algorithm and an initial equation section", RuleIds.DontMixEquationAndAlgorithm);
-            }
+            if (tracker.InitialAlgorithmSection > 0)
+                ReportInitialMix(context, tracker);
             tracker.InitialEquationSection++;
         }
         else
@@ -135,10 +133,8 @@ public class OneOfEachSection : VisitorWithModelNameTracking
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 equation section", RuleIds.OneOfEachSection);
             }
-            if (tracker.AlgorithmSection == 1 && !_allowEquationAndAlgorithm)
-            {
-                AddFinding(context.Start.Line, "This class contains both an algorithm and an equation section", RuleIds.DontMixEquationAndAlgorithm);
-            }
+            if (tracker.AlgorithmSection > 0)
+                ReportMix(context, tracker);
             tracker.EquationSection++;
         }
     }
@@ -151,10 +147,8 @@ public class OneOfEachSection : VisitorWithModelNameTracking
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 initial algorithm section", RuleIds.OneOfEachSection);
             }
-            if (tracker.InitialEquationSection == 1 && !_allowEquationAndAlgorithm)
-            {
-                AddFinding(context.Start.Line, "This class contains both an initial algorithm and an initial equation section", RuleIds.DontMixEquationAndAlgorithm);
-            }
+            if (tracker.InitialEquationSection > 0)
+                ReportInitialMix(context, tracker);
             tracker.InitialAlgorithmSection++;
         }
         else
@@ -163,11 +157,28 @@ public class OneOfEachSection : VisitorWithModelNameTracking
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 algorithm section", RuleIds.OneOfEachSection);
             }
-            if (tracker.EquationSection == 1 && !_allowEquationAndAlgorithm)
-            {
-                AddFinding(context.Start.Line, "This class contains both an algorithm and an equation section", RuleIds.DontMixEquationAndAlgorithm);
-            }
+            if (tracker.EquationSection > 0)
+                ReportMix(context, tracker);
             tracker.AlgorithmSection++;
         }
+    }
+
+    // Once a class, whichever kind came first and however many of it there were. Asked as "exactly one
+    // of the other kind so far", which missed `algorithm; algorithm; equation`, and reported
+    // `equation; algorithm; equation` twice.
+    private void ReportMix(modelicaParser.CompositionContext context, SectionTracker tracker)
+    {
+        if (_allowEquationAndAlgorithm || tracker.MixReported)
+            return;
+        tracker.MixReported = true;
+        AddFinding(context.Start.Line, "This class contains both an algorithm and an equation section", RuleIds.DontMixEquationAndAlgorithm);
+    }
+
+    private void ReportInitialMix(modelicaParser.CompositionContext context, SectionTracker tracker)
+    {
+        if (_allowEquationAndAlgorithm || tracker.InitialMixReported)
+            return;
+        tracker.InitialMixReported = true;
+        AddFinding(context.Start.Line, "This class contains both an initial algorithm and an initial equation section", RuleIds.DontMixEquationAndAlgorithm);
     }
 }
