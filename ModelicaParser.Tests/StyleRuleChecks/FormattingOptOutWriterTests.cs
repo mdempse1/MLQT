@@ -127,6 +127,16 @@ public class FormattingOptOutWriterTests
     }
 
     [Fact]
+    public void RemovingAnMlqtWithACommentBeforeIt_KeepsTheComment_AndTakesTheComma()
+    {
+        var source = "model M\n  annotation(Icon(graphics={Line(points={{0,0},{1,1}})}), /* keep */ __MLQT(format=false));\nend M;\n";
+
+        var result = Remove(source);
+
+        Assert.Equal("model M\n  annotation(Icon(graphics={Line(points={{0,0},{1,1}})}) /* keep */);\nend M;\n", result);
+    }
+
+    [Fact]
     public void RemovingTheFirstOfSeveralAnnotationArguments_LeavesNoLeadingComma()
     {
         var source = "model M\n  annotation(__MLQT(format=false), Icon(graphics={Line(points={{0,0},{1,1}})}));\nend M;\n";

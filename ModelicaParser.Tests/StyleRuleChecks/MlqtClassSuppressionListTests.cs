@@ -161,20 +161,42 @@ public class MlqtClassSuppressionListTests
     }
 
     [Fact]
-    public void ARemovalThatWouldBreakTheFile_IsRefused_AndTheFileIsUnchanged()
+    public void ACommentBeforeTheLastArgument_IsKept_AndItsCommaGoes()
     {
-        // A comment after the comma before the last __MLQT argument stands between that argument and
-        // the comma, so the splice finds no comma to take with it and leaves `reason="why", /* c */ )`
-        // - a dangling comma, and a syntax error. The result is re-parsed before it is handed back,
-        // so the user's file is never written with it.
+        // The comment stands between the comma and the argument. A scan back from the argument for
+        // its comma found the comment instead, left `reason="why", /* c */ )` - a dangling comma - and
+        // the re-parse refused the change, so the list could not be cleared at all.
         const string code = "model Foo\n  annotation(__MLQT(format=false, reason=\"why\", /* c */ suppress=\"A\"));\nend Foo;";
-        Assert.Empty(ModelicaParserHelper.ParseWithErrors(code).errors);
 
-        Assert.False(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
-            code, null, [], null, out var result, out var error));
+        Assert.True(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error), error);
 
-        Assert.Equal(code, result);
-        Assert.Equal("the change would have left the file unparseable, so it was not made", error);
+        Assert.Equal("model Foo\n  annotation(__MLQT(format=false, reason=\"why\" /* c */));\nend Foo;", result);
+    }
+
+    [Fact]
+    public void ALineCommentBeforeTheLastArgument_KeepsItsLineBreak()
+    {
+        // A `//` comment runs to the end of its line: trimming the line break would comment out the
+        // closing brackets.
+        const string code = "model Foo\n  annotation(__MLQT(format=false, reason=\"why\", // the waiver\n    suppress=\"A\"));\nend Foo;";
+
+        Assert.True(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error), error);
+
+        Assert.Equal("model Foo\n  annotation(__MLQT(format=false, reason=\"why\" // the waiver\n));\nend Foo;", result);
+        Assert.Empty(ModelicaParserHelper.ParseWithErrors(result).errors);
+    }
+
+    [Fact]
+    public void ACommentAfterTheFirstArgumentsComma_IsKept()
+    {
+        const string code = "model Foo\n  annotation(__MLQT(suppress=\"A\", /* c */ format=false));\nend Foo;";
+
+        Assert.True(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error), error);
+
+        Assert.Equal("model Foo\n  annotation(__MLQT(/* c */ format=false));\nend Foo;", result);
     }
 
     [Fact]
