@@ -9,6 +9,7 @@ using ModelicaGraph;
 using ModelicaGraph.DataTypes;
 using ModelicaParser.Comparison;
 using Moq;
+using MudBlazor;
 using RevisionControl;
 using Xunit;
 
@@ -270,20 +271,32 @@ public class LibraryBrowserChangeMarkerTests : MlqtComponentTestBase
     /// <para>A retry cannot click twice: bUnit throws before dispatching, when it finds no handler,
     /// so a failed attempt has done nothing. Each attempt finds the chip afresh.</para>
     ///
-    /// <para>The wait is inside the attempt too. bUnit records the failed click on the renderer as well as
-    /// throwing it, and rethrows it from the next thing that asks the renderer - the retry's wait for the
-    /// chip, which stood before the <c>try</c>. So the retry never ran: the Windows runner failed the
-    /// same way on 2026-11-27, at the wait, with the exception this loop is here to catch.</para>
+    /// <para><b>Nothing but the click is retried, and the wait comes once, before it.</b> bUnit 2.9 records
+    /// a failed click on the renderer (<c>BunitRenderer.HandleException</c>), and every wait started
+    /// while it is recorded fails at once with it - <c>WaitForHelper</c> awaits
+    /// <c>renderer.UnhandledException</c>, which stays completed. Only a dispatch clears it: the next
+    /// click's <c>DispatchEventAsync</c> calls <c>ResetUnhandledException</c> before dispatching. With
+    /// each attempt's wait before its <c>try</c> (until 2026-11-27) the retry's wait threw uncaught.
+    /// With it inside the <c>try</c>, every retry rethrew the first click's exception from its wait,
+    /// and the fifth let it out: the Windows coverage run of 2026-12-05 shows one exception rethrown
+    /// four times from <c>WaitForAssertion</c>.</para>
+    ///
+    /// <para><b>The chip is found through its own component, not the browser's markup.</b> With only
+    /// the click retried, the next Windows run failed on the same handler id five times running: the
+    /// browser's markup went on carrying it however often the dispatcher was yielded to. bUnit rebuilds
+    /// a component's markup from the renderer's current frames when <c>FindComponents</c> hands it out,
+    /// so the chip found that way, on the dispatcher, carries the handler the renderer has now.</para>
     /// </remarks>
     private static void ClickFilterChip(IRenderedComponent<LibraryBrowser> browser, int index)
     {
         const int attempts = 5;
+        browser.WaitForAssertion(() => Assert.True(FilterChips(browser).Length > index));
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                browser.WaitForAssertion(() => Assert.True(FilterChips(browser).Length > index));
-                browser.InvokeAsync(() => browser.FindAll(".mlqt-change-filter .mud-chip")[index].Click())
+                browser.InvokeAsync(() => browser.FindComponents<MudChip<LibraryBrowser.ChangeFilter>>()[index]
+                        .Find(".mud-chip").Click())
                     .GetAwaiter().GetResult();
                 return;
             }

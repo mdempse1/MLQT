@@ -1,5 +1,6 @@
 using MLQT.McpServer.Helpers;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Tests;
 

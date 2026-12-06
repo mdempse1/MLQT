@@ -59,6 +59,8 @@ public sealed class EditClassTools
         ["add_connection"] = ["portA", "portB"],
         ["remove_connection"] = ["portA", "portB"],
         ["set_component_placement"] = ["name", "x1", "y1", "x2", "y2"],
+        ["route_connections"] = ["portA and portB?", "name?"],
+        ["set_connection_points"] = ["portA", "portB", "points"],
         ["set_class_description"] = ["description"],
         ["set_component_description"] = ["name", "description"],
         ["set_class_documentation"] = ["info or revisions"],
@@ -83,7 +85,12 @@ public sealed class EditClassTools
                  "connections with it), set_component_modifier{name,modifier}, add_equation{equation,comment?}, " +
                  "add_connection{portA,portB,comment?} (refuses incompatible connectors, and draws the line), " +
                  "remove_connection{portA,portB}, " +
-                 "set_component_placement{name,x1,y1,x2,y2,rotation?}, set_class_description{description}, " +
+                 "set_component_placement{name,x1,y1,x2,y2,rotation?} (brings its lines along, routing again any " +
+                 "that would then cross a component), route_connections{portA?,portB?,name?} (routes again one " +
+                 "connection, or every connection of component name; given neither, only the lines that cross a " +
+                 "component, lie on another connection's line or have none), set_connection_points{portA,portB," +
+                 "points} (points: [[x,y],...], to fine-tune a line; says if it then breaks a rule), " +
+                 "set_class_description{description}, " +
                  "set_component_description{name,description}, set_class_documentation{info?,revisions?}, " +
                  "suppress_rule{ruleId,component?,reason?} (ruleId exactly as the finding gives it), " +
                  "accept_spelling{word,reason?} (accepts it in this class " +
@@ -202,6 +209,9 @@ public sealed class EditClassTools
             "add_connection" or "remove_connection" => Blank(o.PortA) ? "portA" : Blank(o.PortB) ? "portB" : null,
             "set_component_placement" => Blank(o.Name) ? "name"
                 : o.X1 is null || o.Y1 is null || o.X2 is null || o.Y2 is null ? "x1, y1, x2 and y2" : null,
+            // Every field optional, but a connection is named by both its ports.
+            "route_connections" => Blank(o.PortA) != Blank(o.PortB) ? "portA and portB together" : null,
+            "set_connection_points" => Blank(o.PortA) ? "portA" : Blank(o.PortB) ? "portB" : o.Points is null ? "points" : null,
             "set_class_description" => Blank(o.Description) ? "description" : null,
             "set_component_description" => Blank(o.Name) ? "name" : Blank(o.Description) ? "description" : null,
             "set_class_documentation" => o.Info is null && o.Revisions is null ? "info or revisions" : null,
@@ -225,6 +235,8 @@ public sealed class EditClassTools
         "remove_connection" => _structure.RemoveConnection(classId, o.PortA!, o.PortB!),
         "set_component_placement" => _diagram.SetComponentPlacement(classId, o.Name!, o.X1!.Value, o.Y1!.Value,
             o.X2!.Value, o.Y2!.Value, o.Rotation ?? 0),
+        "route_connections" => _diagram.RouteConnections(classId, o.PortA, o.PortB, o.Name),
+        "set_connection_points" => _diagram.SetConnectionPoints(classId, o.PortA!, o.PortB!, o.Points!),
         "set_class_description" => _documentation.SetClassDescription(classId, o.Description!),
         "set_component_description" => _documentation.SetComponentDescription(classId, o.Name!, o.Description!),
         "set_class_documentation" => _documentation.SetClassDocumentation(classId, o.Info, o.Revisions),

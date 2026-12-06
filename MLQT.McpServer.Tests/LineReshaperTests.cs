@@ -1,5 +1,6 @@
 using MLQT.McpServer.Helpers;
-using Pt = MLQT.McpServer.Helpers.DiagramGeometry.Pt;
+using ModelicaGraph.Diagrams;
+using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 
 namespace MLQT.McpServer.Tests;
 
@@ -108,7 +109,7 @@ public class LineReshaperTests
     [Fact]
     public void ATranslation_IsAMoveThatKeepsSizeAndTurn()
     {
-        var before = new DiagramGeometry.Placement([0, 0, 20, 20], 0, [10, 10]);
+        var before = new ComponentPlacement([0, 0, 20, 20], 0, [10, 10]);
 
         Assert.Equal(new Pt(5, -3), LineReshaper.Translation(before, new([5, -3, 25, 17], 0, [15, 7])));
         Assert.Null(LineReshaper.Translation(before, new([0, 0, 40, 40], 0, [20, 20])));   // resized
@@ -121,8 +122,8 @@ public class LineReshaperTests
     public void ATranslation_IsFoundThroughFloatingPointNoise()
     {
         // 0.1 -> 0.3 and 20.1 -> 20.3 differ by 0.19999999999999998 and 0.1999999999999993: the same move.
-        var before = new DiagramGeometry.Placement([0.1, 0, 20.1, 20], 0, [10.1, 10]);
-        var after = new DiagramGeometry.Placement([0.3, 0, 20.3, 20], 0, [10.3, 10]);
+        var before = new ComponentPlacement([0.1, 0, 20.1, 20], 0, [10.1, 10]);
+        var after = new ComponentPlacement([0.3, 0, 20.3, 20], 0, [10.3, 10]);
 
         Assert.Equal(new Pt(0.2, 0), LineReshaper.Translation(before, after));
     }
@@ -136,8 +137,8 @@ public class LineReshaperTests
     [Fact]
     public void ATurnedComponent_MovesWhereItIsDrawn_NotWhereItsExtentIsWritten()
     {
-        var unoriginated = new DiagramGeometry.Placement([-10, -40, 10, -20], 90, [0, 0]);
-        var canonical = new DiagramGeometry.Placement([-10, -40, 10, -20], 90, [0, -30]);
+        var unoriginated = new ComponentPlacement([-10, -40, 10, -20], 90, [0, 0]);
+        var canonical = new ComponentPlacement([-10, -40, 10, -20], 90, [0, -30]);
 
         Assert.Equal([20, -10, 40, 10], unoriginated.Box);
         Assert.Equal([-10, -40, 10, -20], canonical.Box);
@@ -151,6 +152,6 @@ public class LineReshaperTests
     [Fact]
     public void AnUnturnedComponentsBox_IsItsExtent_Sorted()
     {
-        Assert.Equal([0, 0, 20, 20], new DiagramGeometry.Placement([20, 20, 0, 0], 0, [0, 0]).Box);
+        Assert.Equal([0, 0, 20, 20], new ComponentPlacement([20, 20, 0, 0], 0, [0, 0]).Box);
     }
 }

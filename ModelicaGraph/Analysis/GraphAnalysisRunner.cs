@@ -30,6 +30,7 @@ public static class GraphAnalysisRunner
         new DependencyCycleAnalyzer(),
         new ConnectionIntegrityAnalyzer(),
         new ObsoleteClassAnalyzer(),
+        new DiagramLineAnalyzer(),
     };
 
     public static List<Finding> Run(GraphAnalysisContext context, bool honorSuppressions = true)

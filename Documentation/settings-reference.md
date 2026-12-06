@@ -308,7 +308,7 @@ These rules find structural problems beyond the style/documentation checks above
 **off by default**. Enable them in the **Static analysis**
 section of the Edit Repository Details dialog — each rule has a per-rule **Off / Info / Warning /
 Error** selector, labelled with the rule's description and grouped under its category (Correctness,
-Units, Unused, Structure, Conformance, Resources, Connections), where **Error**
+Units, Unused, Structure, Conformance, Resources, Connections, Diagrams), where **Error**
 fails the CI quality gate and Warning/Info are reported only — or edit `settings.json` directly (see
 below). Each has a stable rule id used by the CLI/MCP output and by `__MLQT(suppress="…")` annotations.
 
@@ -339,6 +339,10 @@ enable it, and you can pick any level you like in place of the one shown.
 | `MLQT.Connection.Incompatible` | Error | A `connect` that joins two connectors which cannot be connected: a `Pin` to a `HeatPort`, a connector whose `i` is `flow` to one whose `i` is not, or a `Real` signal to an `Integer` one. The message names both connector classes and their members. Also two ports of different dimensions: a scalar to a vector (`connect(c.y, sum.u)` where `sum.u` is `[3]`), a vector of two to one of three, or a subscript on a port that has no dimension left to index. Dimensions are read through type aliases (`type Vector3 = Real[3]`) and arrays of components (`r.p` where `r` is `[3]`); a size is compared only where both sides evaluate - a literal, or a parameter as the instance sets it, the checked class's own only when `final` or constant - and a port on a conditional component is not judged. ⊗ | GUI, CLI, MCP |
 | `MLQT.Connection.Duplicate` | Warning | The same two ports connected twice in one class, either way round and however spaced. The finding is on the second, and names the line of the first. ⊗ | GUI, CLI, MCP |
 | `MLQT.Connection.DeepReference` | Error | A `connect` argument that reaches further into a component than one of that component's connectors: `connect(button.y, aero.controlBus.driverBus.x)`, through the expandable bus of component `aero` into its sub-bus. MLS §9.1 allows only `c`, `c.c2…` (through a connector of the class) and `m.c`, and Dymola refuses anything else, though OpenModelica accepts it. ⊗ | GUI, CLI, MCP |
+| `MLQT.Diagram.LineThroughComponent` | Warning | A connection's line, as its `Line` annotation draws it, crossing a component it does not join: the line runs through what that component's icon draws. The finding is on the `connect` and names the component. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.LineAlongAnotherLine` | Warning | A connection's line drawn along another connection's line that it is not joined to, so the diagram reads as one wire where there are two. The other line may be the class's own or one a base class draws. One finding for the `connect`, naming every line it runs along. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.LineEndOffConnector` | Warning | A line that ends more than one unit outside the connector it joins, so it stops short of the connector or runs past it. Names the port. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.DiagonalLine` | Warning | A line with a segment that is neither horizontal nor vertical. One finding for the `connect`, listing each diagonal segment. ⊞ | GUI, CLI, MCP |
 | `MLQT.Reference.Obsolete` | Warning | A use of a class its library marks `annotation(obsolete="...")`, or of anything inside a package marked that way: a component's type, a base class, a function called, an import or a constant. The message quotes the library's, which usually names the replacement. ⊘ † | GUI, CLI, MCP |
 
 § **Imports are scoped to the whole subtree.** Modelica looks a simple name up in the class itself and
@@ -445,6 +449,50 @@ argument is a connector. The other is whether `m.c`'s `c` is one. Over MSL 4.1 (
 Buildings (7,510) the rule reports nothing. MSL's three-name arguments, such as
 `stackBus.cellBus.v` in `Modelica.Electrical.Batteries.Utilities.BusTranscription`, all start at a
 bus of the class.
+
+⊞ **How a diagram's lines are judged** (the `MLQT.Diagram.*` rules). Each `connect` that has a
+`Line` annotation is judged in the diagram's coordinates, against what each component's icon draws
+and where each connector is placed, as MLQT draws the diagram. A `connect` with no `Line` is not a
+finding, because Modelica allows one. Several things are left alone because MLQT cannot be sure of
+them:
+
+- a `connect` inside a `for`, `if` or `when`, and a `Line` whose points are an expression
+- a component whose class is not loaded, does not resolve, is encrypted with no recovered icon, or
+  extends a class that is not loaded: lines through it and lines ending on it are not judged
+- a component with one of those sitting inside it: the hidden component may be drawn wholly inside
+  it, which would make it a frame round other components, and a line may run through a frame
+- where a line ends on a connector whose class is not loaded, or that MLQT cannot find on its
+  component. A signal of an expandable bus need not be declared, and a line to one may end anywhere
+  on the bus
+- where a line ends on a connector of a `replaceable` component, or of one declared with a
+  replaceable class, whose connectors are whatever a redeclaration makes them
+
+So checking a library with one of the libraries it uses left unloaded should add no finding, only
+take some away. Checked over Buildings with and without the Modelica Standard Library loaded, it
+does. A line is through a component only where it runs more than one unit inside the
+component's icon, as an end is off its connector only more than one unit outside it. A line drawn
+along the edge of a component, a fraction of a unit inside, reads as along the edge.
+
+Each rule gives one finding for each `connect`, on the `connect`'s line, however many places on that
+line are wrong; the message lists them, in diagram coordinates. A line along several others is one
+finding naming them all, and it goes on the later of each pair of `connect`s, so a trunk of lines
+drawn on top of each other is a finding for each line after the first. A base class's lines are the base
+class's findings, reported when it is checked. The exception is a base class's line through a
+component the extending class declares. The extending class can only move that component, so the
+finding is on the component's declaration, and an `__MLQT(suppress="...")` on that declaration waives
+it. Anything else is waived on the class, since a `connect` cannot carry an annotation of its own.
+
+![Screenshot: The Code Review tab showing a class with one finding from each MLQT.Diagram rule: a line through a component, a line along another connection's line, a line ending off its connector and a diagonal line, each on its connect equation.](Images/settings-reference-9.png)
+
+Over the Modelica Standard Library 4.1.0 the rules report 181 findings: 149 lines off their
+connectors (132 of them the transformers' lines to `core`, drawn to the edge of its icon rather than
+to its connectors at the corners), 14 through a component, 13 along another line and 5 diagonal.
+Over Buildings, with MSL loaded, they report 744: 338 along another line, mostly control diagrams
+that run several signal lines down one shared vertical, 322 through a component, 82 off their
+connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 546, every one of them
+among the 744. A library that draws lines to an icon's edge on purpose can turn
+`MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four rules add about 2
+seconds to a check that otherwise takes about 3.
 
 ⊘ **What counts as obsolete, and who is told.** A class is obsolete when it carries the `obsolete`
 annotation itself — a short class such as `type OldAngle = Real(...) annotation(obsolete="...")`
@@ -611,7 +659,11 @@ severity above) — equivalent to choosing the default severity in the dialog:
     "CheckIncompatibleConnections": true,
     "CheckDuplicateConnections": true,
     "CheckDeepConnectorReferences": true,
-    "CheckObsoleteClasses": true
+    "CheckObsoleteClasses": true,
+    "CheckLinesThroughComponents": true,
+    "CheckLinesAlongOtherLines": true,
+    "CheckLineEndsOffConnectors": true,
+    "CheckDiagonalLines": true
 }
 ```
 

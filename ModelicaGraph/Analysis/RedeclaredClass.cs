@@ -53,7 +53,11 @@ public static class RedeclaredClass
     /// included, or <paramref name="member"/> is not a component. <see cref="For"/> says more.
     /// </summary>
     public static ModelNode? Of(DirectedGraph graph, ModelNode within, ResolvedElement member)
-        => For(graph, within, member)?.Class;
+        => For(graph, within, member, null)?.Class;
+
+    /// <summary><see cref="Of(DirectedGraph, ModelNode, ResolvedElement)"/> with the run's ancestor cache.</summary>
+    internal static ModelNode? Of(DirectedGraph graph, ModelNode within, ResolvedElement member, TypeResolver.AncestorCache? ancestors)
+        => For(graph, within, member, ancestors)?.Class;
 
     /// <summary>
     /// What decides the class <paramref name="member"/> is in <paramref name="within"/>: the class,
@@ -61,17 +65,26 @@ public static class RedeclaredClass
     /// component is given. Null when <paramref name="member"/> is not a component.
     /// </summary>
     public static ComponentClass? For(DirectedGraph graph, ModelNode within, ResolvedElement member)
+        => For(graph, within, member, null);
+
+    /// <summary>
+    /// <see cref="For(DirectedGraph, ModelNode, ResolvedElement)"/> with the run's ancestor cache, for a
+    /// caller asking about many components over a graph that does not change: each name it resolves
+    /// asks what the scopes around it inherit, and without the cache walks their chains every time.
+    /// </summary>
+    internal static ComponentClass? For(
+        DirectedGraph graph, ModelNode within, ResolvedElement member, TypeResolver.AncestorCache? ancestors)
     {
         if (member.Element.Kind != ClassElementKind.Component)
             return null;
 
         // A redeclared component is the redeclaration's whole declaration, modifications included:
         // the replaced one's are not carried over (MLS 7.3).
-        var result = ComponentRedeclaration(graph, within, member)
+        var result = ComponentRedeclaration(graph, within, member, ancestors)
             ?? new ComponentClass(
-                TypeResolver.Resolve(graph, member.OwnerId, member.Element.Type, member.OwnerImports),
+                TypeResolver.Resolve(graph, member.OwnerId, member.Element.Type, member.OwnerImports, ancestors),
                 member.Element.Type, Redeclared: false, member.Element.Modifications);
-        if (result.Class is null || ClassRedeclaration(graph, within, result.Class) is not { } replaced)
+        if (result.Class is null || ClassRedeclaration(graph, within, result.Class, ancestors) is not { } replaced)
             return result;
 
         // A class redeclared with modifications (`redeclare model Gearbox = Manual(r = 4)`) gives
@@ -100,14 +113,15 @@ public static class RedeclaredClass
             || string.Equals(member.OwnerId, within.Id, StringComparison.Ordinal)
             || graph.GetNode<ModelNode>(member.OwnerId + "." + member.Element.Name) is not { } declared)
             return null;
-        return ClassRedeclaration(graph, within, declared);
+        return ClassRedeclaration(graph, within, declared, null);
     }
 
     // A redeclare of the component in an extends clause between `within` and the class declaring it.
-    private static ComponentClass? ComponentRedeclaration(DirectedGraph graph, ModelNode within, ResolvedElement member)
+    private static ComponentClass? ComponentRedeclaration(
+        DirectedGraph graph, ModelNode within, ResolvedElement member, TypeResolver.AncestorCache? ancestors)
     {
         if (string.Equals(member.OwnerId, within.Id, StringComparison.Ordinal)
-            || PathTo(graph, within, member.OwnerId) is not { } path)
+            || PathTo(graph, within, member.OwnerId, ancestors) is not { } path)
             return null;
 
         foreach (var (step, redeclarations) in path)
@@ -115,7 +129,7 @@ public static class RedeclaredClass
             if (redeclarations?.TryGetValue(member.Element.Name, out var r) == true
                 && r.ClassType is null && r.Type is { Length: > 0 } written)
                 return new ComponentClass(
-                    TypeResolver.Resolve(graph, step.Id, written, null), written, Redeclared: true, r.Modifications);
+                    TypeResolver.Resolve(graph, step.Id, written, null, ancestors), written, Redeclared: true, r.Modifications);
         }
         return null;
     }
@@ -123,10 +137,11 @@ public static class RedeclaredClass
     // When `declared` is a replaceable class, its redeclaration in a class between `within` and the
     // class declaring it: a nested class of the same name there, or a class redeclare in its clause.
     // A nested class carries its own modifications, which resolving it reads; a clause's are returned.
-    private static ComponentClass? ClassRedeclaration(DirectedGraph graph, ModelNode within, ModelNode declared)
+    private static ComponentClass? ClassRedeclaration(
+        DirectedGraph graph, ModelNode within, ModelNode declared, TypeResolver.AncestorCache? ancestors)
     {
         if (!IsReplaceable(declared) || declared.ParentModelName is not { } parentId
-            || PathTo(graph, within, parentId) is not { } path)
+            || PathTo(graph, within, parentId, ancestors) is not { } path)
             return null;
 
         foreach (var (step, redeclarations) in path)
@@ -137,7 +152,7 @@ public static class RedeclaredClass
             if (redeclarations?.TryGetValue(declared.Name, out var r) == true
                 && r.ClassType is not null && r.Type is { Length: > 0 } written)
                 return new ComponentClass(
-                    TypeResolver.Resolve(graph, step.Id, written, null), written, Redeclared: true, r.Modifications);
+                    TypeResolver.Resolve(graph, step.Id, written, null, ancestors), written, Redeclared: true, r.Modifications);
         }
         return null;
     }
@@ -172,28 +187,29 @@ public static class RedeclaredClass
     /// makes. Empty when they are the same class; null when <paramref name="from"/> does not inherit it.
     /// </summary>
     private static List<(ModelNode Step, IReadOnlyDictionary<string, Redeclaration>? Redeclarations)>? PathTo(
-        DirectedGraph graph, ModelNode from, string toId)
+        DirectedGraph graph, ModelNode from, string toId, TypeResolver.AncestorCache? ancestors)
     {
         var path = new List<(ModelNode, IReadOnlyDictionary<string, Redeclaration>?)>();
         if (string.Equals(from.Id, toId, StringComparison.Ordinal))
             return path;
-        return Walk(graph, from, toId, path, new HashSet<string>(StringComparer.Ordinal), 0) ? path : null;
+        return Walk(graph, from, toId, path, new HashSet<string>(StringComparer.Ordinal), 0, ancestors) ? path : null;
     }
 
     private static bool Walk(
         DirectedGraph graph, ModelNode node, string toId,
-        List<(ModelNode, IReadOnlyDictionary<string, Redeclaration>?)> path, HashSet<string> visited, int depth)
+        List<(ModelNode, IReadOnlyDictionary<string, Redeclaration>?)> path, HashSet<string> visited, int depth,
+        TypeResolver.AncestorCache? ancestors)
     {
         if (depth > MaxDepth || !visited.Add(node.Id))
             return false;
 
         ClassInterface? iface = null;
-        foreach (var (written, baseNode) in ClassElementResolver.DirectBases(graph, node))
+        foreach (var (written, baseNode) in ClassElementResolver.DirectBases(graph, node, ancestors))
         {
             iface ??= ClassElementResolver.InterfaceCache.Extract(node);
             path.Add((node, RedeclarationsOf(iface, written)));
             if (string.Equals(baseNode.Id, toId, StringComparison.Ordinal)
-                || Walk(graph, baseNode, toId, path, visited, depth + 1))
+                || Walk(graph, baseNode, toId, path, visited, depth + 1, ancestors))
                 return true;
             path.RemoveAt(path.Count - 1);
         }

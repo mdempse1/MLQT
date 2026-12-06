@@ -35,6 +35,9 @@ public sealed class ClassEditOperation
     public int? Y2 { get; set; }
     public int? Rotation { get; set; }
 
+    // set_connection_points: the line's points, each [x, y], from portA's end or portB's
+    public double[][]? Points { get; set; }
+
     // set_class_documentation
     public string? Info { get; set; }
     public string? Revisions { get; set; }

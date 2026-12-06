@@ -1,6 +1,7 @@
 using MLQT.McpServer.Helpers;
 using ModelicaParser.Icons;
 using Xunit;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tests;
 
@@ -138,10 +139,10 @@ public class DiagramMapTests
         return host;
     }
 
-    private static Dictionary<string, DiagramGeometry.Placement> Placements(
-        TestHost host, string classId, DiagramGeometry.Layer layer = DiagramGeometry.Layer.Diagram)
-        => DiagramGeometry.Placements(
-            host.Libraries, classId, host.Libraries.GetModelById(classId)!.Definition.ModelicaCode!, layer);
+    private static Dictionary<string, ComponentPlacement> Placements(
+        TestHost host, string classId, DiagramLayer layer = DiagramLayer.Diagram)
+        => DiagramPlacements.Of(
+            host.Libraries.CombinedGraph, classId, host.Libraries.GetModelById(classId)!.Definition.ModelicaCode!, layer);
 
     [Fact]
     public void AnIconMap_PutsTheBasesConnectorsWhereItPutsItsGraphics()
@@ -149,7 +150,7 @@ public class DiagramMapTests
         using var host = LoadContents();
 
         // The base's bottom edge, mapped upside down and six times the size: the top.
-        var port = Placements(host, "M.Flipped", DiagramGeometry.Layer.Icon)["pBottom"];
+        var port = Placements(host, "M.Flipped", DiagramLayer.Icon)["pBottom"];
 
         Assert.Equal([-60, 660, 60, 540], port.Extent);
         // pBottom states no origin, so it would turn about the base's {0,0}, mapped as a point (B528).
@@ -169,8 +170,8 @@ public class DiagramMapTests
     {
         using var host = LoadContents();
         var code = host.Libraries.GetModelById("M.User")!.Definition.ModelicaCode!;
-        var placements = DiagramGeometry.Placements(host.Libraries, "M.User", code);
-        var f = DiagramImage.ComponentOn(host.Libraries, "M.User", placements, "f")!;
+        var placements = DiagramPlacements.Of(host.Libraries.CombinedGraph, "M.User", code);
+        var f = DiagramComponents.ComponentOn(host.Libraries.CombinedGraph, "M.User", placements, "f")!;
 
         var route = DiagramGeometry.RouteConnection(host.Libraries, "M.User", code, "src", "f.pBottom")!;
 
@@ -178,7 +179,7 @@ public class DiagramMapTests
         // the top edge, facing up - and the line ends there, on the connector the image draws.
         var drawn = DiagramSvgRenderer.PortOf(f, "pBottom")!.Value;
         Assert.Equal((0d, 10d, 0d, 1d), (drawn.X, drawn.Y, drawn.FacingX, drawn.FacingY));
-        Assert.Equal(new DiagramGeometry.Pt(0, 10), route[^1]);
+        Assert.Equal(new DiagramPoint(0, 10), route[^1]);
     }
 
     [Fact]

@@ -478,4 +478,89 @@ end Q;
 
         Assert.Null(node.Definition.Coverage);
     }
+
+    // --- Diagram lines (B535) -------------------------------------------------------------------
+
+    // Two components joined by a line through a third, with a diagonal last segment that stops seven
+    // units off its connector: one finding for each of three of the four MLQT.Diagram rules.
+    private const string DiagramParts = """
+        within;
+        package D "Diagram parts"
+          connector Pin "A pin"
+            Real v "A potential";
+            flow Real i "A flow";
+            annotation(Icon(graphics={Rectangle(extent={{-100,-100},{100,100}})}));
+          end Pin;
+          model Two "A two-pin component"
+            Pin p "Left" annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+            Pin n "Right" annotation(Placement(transformation(extent={{90,-10},{110,10}})));
+            annotation(Icon(graphics={Rectangle(extent={{-100,-50},{100,50}})}));
+          end Two;
+        end D;
+        """;
+
+    private const string DiagramUser = """
+        within;
+        model T "Lines drawn badly"
+          D.Two a "Between" annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+          D.Two b "Left" annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+          D.Two c "Right" annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+        equation
+          connect(b.n, c.p) annotation(Line(points={{-30,0},{20,0},{30,7}}));
+        end T;
+        """;
+
+    private static StyleCheckingSettings DiagramSettings()
+    {
+        var settings = StyleCheckingSettings.NothingEnabled();
+        foreach (var rule in new ModelicaGraph.Analysis.DiagramLineAnalyzer().RuleIds)
+            settings.RuleSeverities[rule] = RuleSeverity.Warning;
+        return settings;
+    }
+
+    [Fact]
+    public void DiagramLineFindings_AreTheSameFromTheCliAndMcpPath_AndTheDesktopApps()
+    {
+        (LibraryDataService data, Repository repo) Load()
+        {
+            var data = new LibraryDataService();
+            var repo = new Repository { Name = "DiagramRepo", StyleSettings = DiagramSettings() };
+            foreach (var (file, code) in new[] { ("D.mo", DiagramParts), ("T.mo", DiagramUser) })
+                data.AddLibraryFromFileAsync(file, code).GetAwaiter().GetResult().RepositoryId = repo.Id;
+            PackageCodeTrimmer.TrimStandaloneChildren(data.CombinedGraph);
+            return (data, repo);
+        }
+
+        var (facadeData, _) = Load();
+        var models = facadeData.Libraries.SelectMany(l => l.ModelIds).Select(facadeData.GetModelById)
+            .Where(m => m is not null && !m.IsParseFailurePlaceholder)!.Cast<ModelNode>().ToList();
+        var facade = LibraryCheckSession
+            .Check(facadeData.CombinedGraph, models, DiagramSettings(), new CustomDictionaryService(), new DictionaryManagerService())
+            .Select(f => $"{f.RuleId} {f.ModelId}:{f.LineNumber} {f.Fingerprint}")
+            .Order(StringComparer.Ordinal).ToList();
+
+        var (data, repo) = Load();
+        var service = new StyleCheckingService(
+            data,
+            new RepositoryService(data, new InMemorySettingsService(), new FileMonitoringService()),
+            new CustomDictionaryService(),
+            new DictionaryManagerService(),
+            new CodeReviewService());
+        var found = new List<LogMessage>();
+        service.OnFindingsFound += v => { lock (found) found.AddRange(v); };
+        service.StartBackgroundChecking(repo);
+        Assert.True(service.WaitForCompletionAsync().Wait(TimeSpan.FromSeconds(30)),
+            "style checking did not complete in time");
+        List<string> gui;
+        lock (found)
+            gui = found.Where(m => m.RuleId?.StartsWith("MLQT.Diagram.", StringComparison.Ordinal) == true)
+                .Select(m => $"{m.RuleId} {m.ModelName}:{m.LineNumber} {m.Fingerprint}")
+                .Order(StringComparer.Ordinal).ToList();
+
+        // Through a, off c.p, diagonal - all on the connect, the sixth line of the class as it is
+        // stored, which starts at `model T` (the `within;` above it is the file's).
+        Assert.Equal(3, facade.Count);
+        Assert.All(facade, f => Assert.Contains(" T:6 ", f));
+        Assert.Equal(facade, gui);
+    }
 }

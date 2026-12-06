@@ -238,8 +238,16 @@ public class DocumentationScreenshots(TestHostFixture host) : IDisposable
 
         // The layout rules reporting, which is a different picture from the one above: a class whose
         // names and documentation are fine and whose sections are not.
+        // With "Only this model" on: the list holds every class's findings, sorted by class, and the
+        // ones the caption is about were below the fold, so the picture showed badly_named's instead.
+        await ShowOnlyThisModelsFindingsAsync(page, true);
         await SelectAClassAsync(page, "Untidy");
         await ShotAsync(page, "settings-reference-7");
+
+        // The diagram rules: a class with one badly drawn line of each kind, and nothing else wrong.
+        await SelectAClassAsync(page, "Wiring");
+        await ShotAsync(page, "settings-reference-9");
+        await ShowOnlyThisModelsFindingsAsync(page, false);
         await SelectAClassAsync(page);
 
         // Spell checking: the wavy underline, and the menu that right-clicking it opens. Both of the
@@ -1084,9 +1092,10 @@ public class DocumentationScreenshots(TestHostFixture host) : IDisposable
     /// <para>Written as <c>.mlqt/settings.json</c> before the repository is added, which is where
     /// <c>RepositoryService</c> reads it from. The findings in the picture are then the application's
     /// own, produced by its own pipeline from its own configuration - not a list this class handed
-    /// it. Five rules, chosen because the fixture library breaks all five: three about names and
-    /// descriptions, which are the ones a new user turns on first, and two about layout, which are
-    /// what settings-reference.md shows being reported.</para>
+    /// it. Rules chosen because the fixture library breaks each: names and descriptions, which are
+    /// the ones a new user turns on first, layout and the diagram rules, which settings-reference.md
+    /// shows being reported, and spelling. The diagram rules find nothing outside <c>Wiring</c>,
+    /// since no other class of the fixture draws a line.</para>
     /// </remarks>
     private static void EnableSomeRules(LibraryFixture library, bool requireIssueNumber = false)
     {
@@ -1103,7 +1112,11 @@ public class DocumentationScreenshots(TestHostFixture host) : IDisposable
                 "MLQT.Style.ImportStatementsFirst": "Warning",
                 "MLQT.Style.OneOfEachSection": "Warning",
                 "MLQT.Spelling.Description": "Warning",
-                "MLQT.Spelling.Documentation": "Warning"
+                "MLQT.Spelling.Documentation": "Warning",
+                "MLQT.Diagram.LineThroughComponent": "Warning",
+                "MLQT.Diagram.LineAlongAnotherLine": "Warning",
+                "MLQT.Diagram.LineEndOffConnector": "Warning",
+                "MLQT.Diagram.DiagonalLine": "Warning"
               }
             }
             """);
@@ -1225,6 +1238,20 @@ public class DocumentationScreenshots(TestHostFixture host) : IDisposable
     {
         await ShellReadiness.WaitUntilClickableAsync(page);
         await page.GetByRole(AriaRole.Tab, new() { Name = name }).ClickAsync();
+        await SettleAsync(page);
+    }
+
+    /// <summary>Turns the findings list's "Only this model" switch on or off, and checks it took.</summary>
+    private static async Task ShowOnlyThisModelsFindingsAsync(IPage page, bool on)
+    {
+        var toggle = page.GetByRole(AriaRole.Switch, new() { Name = "Only this model" });
+        await ShellReadiness.WaitUntilClickableAsync(page);
+        if (await toggle.IsCheckedAsync() != on)
+            await toggle.ClickAsync(new() { Force = true });
+        if (on)
+            await Assertions.Expect(toggle).ToBeCheckedAsync();
+        else
+            await Assertions.Expect(toggle).Not.ToBeCheckedAsync();
         await SettleAsync(page);
     }
 

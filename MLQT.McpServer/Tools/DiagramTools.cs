@@ -11,6 +11,7 @@ using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Services;
 using MLQT.Services.Interfaces;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tools;
 
@@ -48,10 +49,10 @@ public sealed class DiagramTools
 
         // The same reader the image and the connection router use, so the numbers and the picture
         // cannot describe different diagrams - which they did while this had a regex of its own.
-        var placements = DiagramGeometry.Placements(_libraries, classId, code);
+        var placements = DiagramPlacements.Of(_libraries.CombinedGraph, classId, code);
 
         // The components the image draws, protected ones included (B315).
-        var components = DiagramImage.Members(_libraries, node)
+        var components = DiagramComponents.Members(_libraries.CombinedGraph, node)
             .Select(m =>
             {
                 placements.TryGetValue(m.Element.Name, out var placement);
@@ -68,7 +69,8 @@ public sealed class DiagramTools
         var connections = BehaviorExtractor.ExtractFromCode(code).Connections
             .Select(ConnectionView.Of).ToList();
 
-        return new DiagramLayoutResult(classId, components, connections);
+        // What is wrong with the lines, judged against the diagram the image draws (B534).
+        return new DiagramLayoutResult(classId, components, connections, RouteFaults.Find(_libraries, classId, code));
     }
 
     // The class a redeclaration makes the component - its id, or the name as the redeclaration wrote
@@ -157,20 +159,225 @@ public sealed class DiagramTools
 
         var newClassCode = SetPlacement(ctx.ClassCode, componentName, x1, y1, x2, y2, rotation);
         if (newClassCode is null)
-            return new ToolError($"'{classId}' has no component named '{componentName}'.");
+            return InheritedFrom(classId, componentName) is { } owner
+                ? new ToolError($"'{componentName}' is inherited from '{owner}', so its placement is that class's: " +
+                                $"move it there, or leave it and place '{classId}''s own components round it.")
+                : new ToolError($"'{classId}' has no component named '{componentName}'.");
 
         // Now that this component is positioned, bring the lines of its own connections with it so it
         // appears wired up without a further call: a line it has keeps its route, with only the end on
         // this component moved; one it has not is routed. Every other line is left as written.
         newClassCode = ConnectionLineAnnotator.FollowMove(_libraries, classId, ctx.ClassCode, newClassCode, componentName);
 
+        // A kept route that now runs through a component or along another net's line is routed again
+        // (decision 1 of Design/connection-routing.md); one that broke a rule before the move as well is
+        // left as it was, since the move did not do that.
+        var onIt = ConnectionLineAnnotator.EndingOn(componentName);
+        var already = RouteFaults.Find(_libraries, classId, ctx.ClassCode);
+        var broken = ConnectionLineAnnotator.Breaking(
+            RouteFaults.Find(_libraries, classId, newClassCode), already, moved: onIt);
+        newClassCode = ConnectionLineAnnotator.RouteAgain(_libraries, classId, newClassCode, broken, withoutPoints: false, out var outcome);
+        var notes = new List<string>();
+        if (outcome.Changed.Count > 0)
+            notes.Add($"Routed again, because after the move its line ran through a component or along another connection's line: " +
+                      $"{string.Join(", ", outcome.Changed)}.");
+        if (outcome.FellBack.Count > 0)
+            notes.Add($"No way round the components was found for {string.Join(", ", outcome.FellBack)}, " +
+                      "so its line is drawn without regard to them.");
+
+        // What the move leaves wrong. A line routed again that still breaks a rule; and another
+        // connection's line the component now sits on, which is not this move's to re-route - only the
+        // moved component's lines change - but is the agent's to know of.
+        var after = RouteFaults.Find(_libraries, classId, newClassCode);
+        var stillBroken = after.Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList();
+        if (stillBroken.Count > 0)
+            notes.Add($"Still to mend by hand: {string.Join("; ", stillBroken.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        var ownConnects = ConnectClauses.In(Composition(newClassCode)).ToList();
+        var nowUnder = after
+            .Where(f => f.Kind == RouteFaults.ThroughComponent && f.Other == componentName
+                        && !onIt(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, []))
+                        && !already.Any(b => b.PortA == f.PortA && b.PortB == f.PortB && b.Kind == f.Kind && b.Other == f.Other))
+            .Select(f => (Name: $"connect({f.PortA}, {f.PortB})",
+                          Own: ownConnects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB))))
+            .Distinct()
+            .ToList();
+        if (nowUnder.Where(u => u.Own).Select(u => u.Name).ToList() is { Count: > 0 } ownUnder)
+            notes.Add($"'{componentName}' now sits on the line of {string.Join(", ", ownUnder)}, which this move leaves as written: " +
+                      "route_connections with no fields routes it round.");
+        // A base's line cannot be routed here: only the component can move off it.
+        if (nowUnder.Where(u => !u.Own).Select(u => u.Name).ToList() is { Count: > 0 } inheritedUnder)
+            notes.Add($"'{componentName}' now sits on the inherited line of {string.Join(", ", inheritedUnder)}, which is its base " +
+                      $"class's to draw: move '{componentName}' off it.");
+        var note = notes.Count > 0 ? string.Join(" ", notes) : null;
+
         var result = await ClassBodyEditor.ApplyAsync(
             _libraries, _resources, _session, ctx, newClassCode, preview, $"set placement in '{classId}'");
         if (result is ToolError)
             return result;
         var r = (ClassEditResult)result;
-        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, null);
+        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, note);
     }
+
+    /// <summary>
+    /// <c>route_connections</c>: route again one connection (<paramref name="portA"/> and
+    /// <paramref name="portB"/>), or every connection ending on the component <paramref name="name"/>,
+    /// whatever their lines are now; or, given neither, only the lines that break a rule - through a
+    /// component, along another net's line, or with no points (decision 2). A line that breaks none is
+    /// left as written, whoever drew it.
+    /// </summary>
+    internal async Task<object> RouteConnections(string classId, string? portA, string? portB, string? name, bool preview = false)
+    {
+        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "route connections") is { } readOnlyClass)
+            return readOnlyClass;
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        if (error is not null)
+            return error;
+
+        Func<ConnectClause, bool> chosen;
+        string asked;
+        var onlyBroken = false;
+        var connects = ConnectClauses.In(Composition(ctx!.ClassCode));
+        if (!string.IsNullOrWhiteSpace(portA) || !string.IsNullOrWhiteSpace(portB))
+        {
+            if (string.IsNullOrWhiteSpace(portA) || string.IsNullOrWhiteSpace(portB))
+                return new ToolError("route_connections takes both portA and portB to name a connection, or name to name a component, or nothing.");
+            if (!string.IsNullOrWhiteSpace(name))
+                return new ToolError("route_connections takes either portA and portB or name, not both.");
+            chosen = ConnectionLineAnnotator.Joining(portA.Trim(), portB.Trim());
+            if (!connects.Any(chosen))
+                return new ToolError($"'{classId}' has no connect({portA.Trim()}, {portB.Trim()}).");
+            asked = $"connect({portA.Trim()}, {portB.Trim()})";
+        }
+        else if (!string.IsNullOrWhiteSpace(name))
+        {
+            // A component the class inherits is named as well as one it declares: its own connects to it
+            // are the class's to route, though the component and the base's lines are the base's.
+            if (ModelicaNav.FindComponent(ctx.ClassCode, name.Trim()) is null && InheritedFrom(classId, name.Trim()) is null)
+                return new ToolError($"'{classId}' has no component named '{name.Trim()}'.");
+            chosen = ConnectionLineAnnotator.EndingOn(name.Trim());
+            if (!connects.Any(chosen))
+                return new ToolError($"'{classId}' has no connect with an end on '{name.Trim()}'.");
+            asked = $"the connections of '{name.Trim()}'";
+        }
+        else
+        {
+            chosen = ConnectionLineAnnotator.Breaking(RouteFaults.Find(_libraries, classId, ctx.ClassCode));
+            asked = "every line";
+            onlyBroken = true;
+        }
+
+        var newClassCode = ConnectionLineAnnotator.RouteAgain(
+            _libraries, classId, ctx.ClassCode, chosen, withoutPoints: onlyBroken, out var outcome);
+
+        var notes = new List<string>();
+        if (outcome.Changed.Count > 0)
+            notes.Add($"Routed again: {string.Join(", ", outcome.Changed)}.");
+        else if (onlyBroken)
+            notes.Add("No line runs through a component, along another connection's line or without points, so none was routed again.");
+        else if (outcome.LeftAlone.Count == 0)
+            notes.Add($"The router draws {asked} as they are already drawn, so nothing changed.");
+        else
+            notes.Add("Nothing changed.");
+        if (outcome.FellBack.Count > 0)
+            notes.Add($"No way round the components was found for {string.Join(", ", outcome.FellBack)}, so its line is drawn " +
+                      "without regard to them: move a component to open a way, or set its points with set_connection_points.");
+        if (outcome.LeftAlone.Count > 0)
+            notes.Add($"Left as written: {string.Join("; ", outcome.LeftAlone)}.");
+        // A base's line through one of the class's own components cannot be routed here.
+        if (onlyBroken
+            && RouteFaults.Find(_libraries, classId, ctx.ClassCode)
+                .Where(f => !connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
+                .ToList() is { Count: > 0 } inheritedFaults)
+            notes.Add($"Not this class's to route: {string.Join("; ", inheritedFaults.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        if (newClassCode != ctx.ClassCode
+            && RouteFaults.Find(_libraries, classId, newClassCode)
+                .Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList() is { Count: > 0 } left)
+            notes.Add($"Still to mend by hand: {string.Join("; ", left.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        var note = string.Join(" ", notes);
+
+        if (newClassCode == ctx.ClassCode)
+            return new StructureEditResult(classId, ctx.FilePath, preview, Changed: false, 0, null, note);
+        var result = await ClassBodyEditor.ApplyAsync(
+            _libraries, _resources, _session, ctx, newClassCode, preview, $"route connections in '{classId}'");
+        if (result is ToolError)
+            return result;
+        var r = (ClassEditResult)result;
+        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, note);
+    }
+
+    /// <summary>
+    /// <c>set_connection_points</c>: write a connection's line as the agent gives it, so a route can be
+    /// fine-tuned without a text replace. Only <c>points</c> changes; the colour, thickness and the rest
+    /// of the Line stay. Whatever the fault report then finds wrong with the line - an end off its
+    /// connector, a diagonal, a segment through a component or along another line - is said, not refused:
+    /// the agent may be part-way through.
+    /// </summary>
+    internal async Task<object> SetConnectionPoints(string classId, string portA, string portB, IReadOnlyList<double[]> points, bool preview = false)
+    {
+        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "set a connection's points") is { } readOnlyClass)
+            return readOnlyClass;
+        if (points.Count < 2)
+            return new ToolError("points needs at least two points, each [x, y].");
+        // Any, not FirstOrDefault: a null point matched, and FirstOrDefault then gave back a null that
+        // read as no match, so it got through to throw.
+        if (points.Any(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v))))
+        {
+            var bad = points.First(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v)));
+            return new ToolError($"Each point is [x, y], two numbers; one is {(bad is null ? "null" : $"[{string.Join(", ", bad)}]")}.");
+        }
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        if (error is not null)
+            return error;
+
+        var (a, b) = (portA.Trim(), portB.Trim());
+        var newClassCode = ConnectionLineAnnotator.SetPoints(
+            _libraries, classId, ctx!.ClassCode, a, b, [.. points.Select(p => new DiagramPoint(p[0], p[1]))],
+            out var missing, out var nested);
+        if (newClassCode is null)
+            return new ToolError(missing!);
+
+        var joining = ConnectionLineAnnotator.Joining(a, b);
+        var faults = RouteFaults.Find(_libraries, classId, newClassCode)
+            .Where(f => joining(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, [])) || f.Other is { } other && OtherIs(other, a, b))
+            .ToList();
+        var note = faults.Count == 0
+            ? null
+            : $"Written, but the line breaks a rule: {string.Join("; ", faults.Select(f => f.Detail))}.";
+        // The fault report does not judge a nested connect's line, so say what it is rather than nothing.
+        if (nested)
+            note = (note is null ? "" : note + " ") + $"connect({a}, {b}) is inside a for, if or when: this one line is drawn for " +
+                   "every index or branch, and the layout view's routeFaults does not judge it.";
+
+        if (newClassCode == ctx.ClassCode)
+            return new StructureEditResult(classId, ctx.FilePath, preview, Changed: false, 0, null,
+                note ?? "The line already has these points.");
+        var result = await ClassBodyEditor.ApplyAsync(
+            _libraries, _resources, _session, ctx, newClassCode, preview, $"set connection points in '{classId}'");
+        if (result is ToolError)
+            return result;
+        var r = (ClassEditResult)result;
+        return new StructureEditResult(classId, r.FilePath, r.PreviewOnly, !r.PreviewOnly, r.AffectedCount, r.NewFileContent, note);
+
+        static bool OtherIs(string other, string a, string b)
+            => string.Equals(Squeeze(other), Squeeze($"connect({a},{b})"), StringComparison.Ordinal)
+               || string.Equals(Squeeze(other), Squeeze($"connect({b},{a})"), StringComparison.Ordinal);
+
+        static string Squeeze(string s) => string.Concat(s.Where(c => !char.IsWhiteSpace(c)));
+    }
+
+    private static global::modelicaParser.CompositionContext? Composition(string code)
+        => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+            ?.class_specifier()?.long_class_specifier()?.composition();
+
+    // The class a component of classId's is inherited from, or null when the class declares it itself
+    // or has no such component.
+    private string? InheritedFrom(string classId, string componentName)
+        => _libraries.GetModelById(classId) is { } node
+            ? ClassElementResolver.Collect(_libraries.CombinedGraph, node, includeProtected: true, includeInherited: true)
+                .FirstOrDefault(m => m.Element.Kind == ClassElementKind.Component && m.InheritedFrom is not null
+                                     && string.Equals(m.Element.Name, componentName, StringComparison.Ordinal))
+                ?.OwnerId
+            : null;
 
     private static int ToInt(double value) => (int)Math.Round(value);
 

@@ -203,11 +203,25 @@ public sealed record DiagramComponent(
     string Name, string? Type, IReadOnlyList<int>? Extent, int? Rotation, string? InheritedFrom = null,
     string? RedeclaredTo = null, string? ArraySubscripts = null);
 
-/// <summary>The diagram layout of a class: its components' placements plus its connections.</summary>
+/// <summary>The diagram layout of a class: its components' placements plus its connections, and what is
+/// wrong with the lines its own connections are drawn with (empty when nothing is).</summary>
 public sealed record DiagramLayoutResult(
     string ClassId,
     IReadOnlyList<DiagramComponent> Components,
-    IReadOnlyList<ConnectionView> Connections);
+    IReadOnlyList<ConnectionView> Connections,
+    IReadOnlyList<RouteFault>? RouteFaults = null);
+
+/// <summary>
+/// One thing wrong with the line a <c>connect(PortA, PortB)</c> is drawn with. Kind is one of
+/// throughComponent (a segment crosses a component's box; Other names it - and a base class's line
+/// through one of the class's own components is reported under the base's connect), onAnotherLine (a
+/// segment lies along a line of a connection not joined to this one, the class's own or a base's; Other
+/// is that connect), endOffConnector (an end
+/// of the line is not where the connector is drawn; Other is the port), diagonal (a segment is neither
+/// horizontal nor vertical) and noLine (both ends are placed but the connect has no Line, so other tools
+/// draw nothing for it). Detail says where, in diagram coordinates.
+/// </summary>
+public sealed record RouteFault(string PortA, string PortB, string Kind, string? Other, string Detail);
 
 /// <summary>A connect(a, b) equation. <paramref name="Within"/> is null for one written directly in an
 /// equation section, and otherwise the for/if/when branches it is inside, outermost first

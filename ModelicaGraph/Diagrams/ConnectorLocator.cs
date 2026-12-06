@@ -1,0 +1,460 @@
+using ModelicaGraph.Analysis;
+using ModelicaGraph.DataTypes;
+using ModelicaParser.DataTypes;
+using ModelicaParser.Helpers;
+using ModelicaParser.Icons;
+using ModelicaParser.Visitors;
+
+namespace ModelicaGraph.Diagrams;
+
+/// <summary>
+/// Where each connector of one class's diagram is, and what is in the way of a line to it: the
+/// half of routing a connection that <i>locates</i> (B535). The MCP server's router ends its lines
+/// on these points and keeps them clear of these boxes, its layout view reports them, and
+/// <see cref="DiagramLineFaults"/> judges a class's lines against them - one answer, so the router
+/// never draws what the report calls a fault.
+///
+/// <para><b>The connector is located on the component the image draws</b> (B314): the type's
+/// icon-layer placement (<c>iconTransformation</c> first), in the type's icon coordinate system,
+/// turned about the placement's <c>origin</c>, mapped through the component's own Placement by
+/// <see cref="DiagramSvgRenderer.PortOf"/>. When the type has no positioned connector, the
+/// connector is inferred to sit on the left (an input) or right (an output) edge, else the
+/// component centre.</para>
+///
+/// <para><b>One per class, then dropped.</b> Locating an endpoint means building its component as
+/// the image draws it - the type's icon down its extends chain, its connectors, its parameter
+/// values - and collecting the class's placements and members first. Each is built once however
+/// many connections end on it (B392). Nothing here changes while a class is being looked at; a
+/// locator made before an edit knows nothing of it.</para>
+/// </summary>
+public sealed class ConnectorLocator
+{
+    private readonly DirectedGraph _graph;
+    private readonly string _classId;
+    private readonly string _classCode;
+    private readonly DiagramTypeCache? _types;
+    private readonly Dictionary<string, ModelNode?> _componentTypes = new(StringComparer.Ordinal);
+    private IReadOnlyList<(global::modelicaParser.EquationContext Equation, ConnectClause Clause)>? _own;
+    private IReadOnlyList<(string Id, CoordinateMap Map, bool Own, IReadOnlyList<SourceConnect> Connects)>? _sources;
+    private readonly Dictionary<string, DiagramComponent?> _components = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _isConnector = new(StringComparer.Ordinal);
+    private Dictionary<string, ComponentPlacement>? _placements;
+    private IReadOnlyList<ResolvedElement>? _members;
+    private List<WrittenLine>? _written;
+    private DiagramNets? _nets;
+
+    /// <param name="graph">The graph the class and its bases are in.</param>
+    /// <param name="classId">The class's full name.</param>
+    /// <param name="classCode">The text to position against, which may be part-way through an edit.</param>
+    /// <param name="built">Components the caller has already built exactly as
+    /// <see cref="DiagramComponents.ComponentOn"/> would - an image has every one of them in hand.</param>
+    /// <param name="types">What a run over a graph that does not change already knows about each
+    /// component's class, or null to read every class afresh (<see cref="DiagramTypeCache"/>).</param>
+    public ConnectorLocator(
+        DirectedGraph graph, string classId, string classCode, IEnumerable<DiagramComponent>? built = null,
+        DiagramTypeCache? types = null)
+    {
+        _graph = graph;
+        _classId = classId;
+        _classCode = classCode;
+        _types = types;
+        foreach (var component in built ?? [])
+            _components[component.Name] = component;
+    }
+
+    /// <summary>The class's text, as given.</summary>
+    public string ClassCode => _classCode;
+
+    /// <summary>How many components this locator has built itself, for the test that holds B392.</summary>
+    public int ComponentsBuilt { get; private set; }
+
+    /// <summary>
+    /// A line a <c>connect</c> of the class or of one of its bases is drawn with, on the class's
+    /// diagram.
+    /// </summary>
+    /// <param name="PortA">The connect's first port, as written.</param>
+    /// <param name="PortB">Its second.</param>
+    /// <param name="BaseId">The base that writes it, or null for the class's own.</param>
+    /// <param name="Points">Its points, a base's mapped as the image draws them.</param>
+    public sealed record WrittenLine(string PortA, string PortB, string? BaseId, IReadOnlyList<DiagramPoint> Points);
+
+    /// <summary>
+    /// Where a connection meets <paramref name="portRef"/> and which way it leaves, or null when its
+    /// component is not placed.
+    /// </summary>
+    public (DiagramPoint Point, DiagramFacing Facing)? Port(string portRef)
+        => Locate(Component(ComponentOf(portRef)), portRef);
+
+    /// <summary>
+    /// The box [x1,y1,x2,y2] <paramref name="portRef"/>'s connector is drawn in on the diagram: the
+    /// connector's icon placement on its component, mapped as <see cref="Port"/>'s point is. For a
+    /// port that is a component itself (one of the class's own connectors), that component's box.
+    /// Null when the component is not placed or does not place that connector - its point is then
+    /// a guess. An array connector is one box, whichever element is named.
+    /// </summary>
+    public double[]? ConnectorBox(string portRef)
+    {
+        var segments = ModelicaName.Segments(portRef);
+        var root = Bare(segments[0]);
+        if (!Placements().TryGetValue(root, out var placement))
+            return null;
+        if (segments.Count < 2)
+            return placement.Box;
+
+        var connector = Bare(segments[1]);
+        if (Component(root) is not { } component)
+            return null;
+        var child = component.Children?.FirstOrDefault(c => string.Equals(c.Name, connector, StringComparison.Ordinal))
+                    ?? component.SwitchedOff?.FirstOrDefault(c => string.Equals(c.Name, connector, StringComparison.Ordinal));
+        if (child is not { Extent.Length: >= 4 })
+            return null;
+
+        // The connector as its component's icon draws it, then each corner into the diagram.
+        var inIcon = new ComponentPlacement(child.Extent, child.Rotation, child.RotationCentre ?? [0, 0]).Box;
+        var corners = new[] { (inIcon[0], inIcon[1]), (inIcon[2], inIcon[1]), (inIcon[2], inIcon[3]), (inIcon[0], inIcon[3]) }
+            .Select(p => DiagramSvgRenderer.ToParent(component, p.Item1, p.Item2))
+            .ToList();
+        return [corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y)];
+    }
+
+    /// <summary>
+    /// The box [x1,y1,x2,y2] the component's icon actually draws in on the diagram: the bounds of
+    /// its graphics, labels left out, mapped as its connectors are. Null when it draws nothing but
+    /// labels, or is not placed - its Placement box is then all there is to go by.
+    /// </summary>
+    /// <remarks>
+    /// A Placement box is where the icon's coordinate system goes, not what is drawn in it. A
+    /// machine's terminal box draws only the lower third of its system, and libraries run lines
+    /// through the empty rest; judged by the Placement box, every such line went through it.
+    /// </remarks>
+    public double[]? DrawnBox(string componentName)
+    {
+        if (Component(componentName) is not { Icon.Graphics: { Count: > 0 } graphics } component)
+            return null;
+
+        var points = graphics.Where(g => g.Visible && g is not TextPrimitive).SelectMany(Corners).ToList();
+        if (points.Count == 0)
+            return null;
+
+        var (x1, y1, x2, y2) = (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
+        var corners = new[] { (x1, y1), (x2, y1), (x2, y2), (x1, y2) }
+            .Select(p => DiagramSvgRenderer.ToParent(component, p.Item1, p.Item2))
+            .ToList();
+        return [corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y)];
+
+        // A primitive's points in the icon's coordinates: its own turned about, then moved to, its origin.
+        static IEnumerable<(double X, double Y)> Corners(GraphicsPrimitive g)
+        {
+            IEnumerable<(double X, double Y)> own = g switch
+            {
+                LinePrimitive line => line.Points.Where(p => p.Length >= 2).Select(p => (p[0], p[1])),
+                PolygonPrimitive polygon => polygon.Points.Where(p => p.Length >= 2).Select(p => (p[0], p[1])),
+                RectanglePrimitive rectangle => Box(rectangle.Extent),
+                EllipsePrimitive ellipse => Box(ellipse.Extent),
+                BitmapPrimitive bitmap => Box(bitmap.Extent),
+                _ => [],
+            };
+            var angle = g.Rotation * Math.PI / 180;
+            var (c, s) = (Math.Cos(angle), Math.Sin(angle));
+            var (ox, oy) = g.Origin is { Length: >= 2 } o ? (o[0], o[1]) : (0, 0);
+            return own.Select(p => (ox + c * p.X - s * p.Y, oy + s * p.X + c * p.Y));
+        }
+
+        static IEnumerable<(double X, double Y)> Box(double[] e)
+            => e.Length >= 4 ? [(e[0], e[1]), (e[2], e[1]), (e[2], e[3]), (e[0], e[3])] : [];
+    }
+
+    /// <summary>
+    /// Whether the class's component <paramref name="componentName"/> is itself a connector - one of
+    /// the class's own ports, a bus, a plug of pins - after the redeclarations that reach it. Lines
+    /// to its members converge on it, as a library draws them.
+    /// </summary>
+    public bool IsConnector(string componentName)
+    {
+        if (_isConnector.TryGetValue(componentName, out var known))
+            return known;
+        return _isConnector[componentName] =
+            EffectiveComponentType(componentName)?.ClassType.Contains("connector", StringComparison.Ordinal) == true;
+    }
+
+    /// <summary>
+    /// Whether MLQT can see what the component <paramref name="componentName"/> draws: its class
+    /// resolves, and, where that class is recovered from an encrypted library's documentation, its icon
+    /// was recovered too. Otherwise the image draws a dashed box with no connectors, every port on it
+    /// is guessed, and its box is only its Placement - which says nothing about where a line may run
+    /// or end (B535's "cannot tell").
+    /// </summary>
+    public bool CanSee(string componentName)
+    {
+        if (_canSee.TryGetValue(componentName, out var known))
+            return known;
+        if (EffectiveComponentType(componentName) is not { } type)
+            return _canSee[componentName] = false;
+        // A recovered class is seen when its icon was recovered. Any other is seen only when it is
+        // complete - every base it names loaded, and theirs: a bus whose icon class is in a library not
+        // loaded draws who knows what inside its Placement box.
+        return _canSee[componentName] = type.IsExternalStub
+            ? Component(componentName) is { Icon.HasGraphics: true }
+            : Completeness().IsComplete(type);
+    }
+
+    private ClassCompleteness Completeness()
+        => _completeness ??= _types?.Completeness(_graph) ?? new ClassCompleteness(_graph, new TypeResolver.AncestorCache());
+
+    private ClassCompleteness? _completeness;
+
+    /// <summary>
+    /// Whether the connector <paramref name="portRef"/> ends on is one MLQT cannot place: its
+    /// component's class has no member of that name, or the member's class is not loaded - a
+    /// <c>RealInput</c> from a library left out. Its box is then unknown, and so is whether a line
+    /// ends on it (B535's "cannot tell"). False for a port that is a component itself.
+    /// </summary>
+    public bool IsPortUnknown(string portRef)
+    {
+        var segments = ModelicaName.Segments(portRef);
+        if (segments.Count < 2)
+            return false;
+        var key = Bare(segments[0]) + "." + Bare(segments[1]);
+        if (_portUnknown.TryGetValue(key, out var known))
+            return known;
+        if (EffectiveComponentType(Bare(segments[0])) is not { } type)
+            return _portUnknown[key] = true;
+        var name = Bare(segments[1]);
+        var member = ClassElementResolver
+            .Collect(_graph, type, includeProtected: false, includeInherited: true, _types?.Interfaces)
+            .FirstOrDefault(m => m.Element.Kind == ClassElementKind.Component
+                                 && string.Equals(m.Element.Name, name, StringComparison.Ordinal));
+        return _portUnknown[key] = member is null
+            || TypeResolver.Resolve(_graph, member.OwnerId, member.Element.Type, member.OwnerImports, _types?.Ancestors) is null;
+    }
+
+    private readonly Dictionary<string, bool> _canSee = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _portUnknown = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether the component <paramref name="componentName"/> is declared <c>replaceable</c>, or with a
+    /// class that is - <c>replaceable model M = TwoPin; M m;</c>: its connectors are whatever a
+    /// redeclaration makes them, so where a line meets one cannot be judged from the class alone - as
+    /// <c>MLQT.Connection.Incompatible</c> leaves such a port alone.
+    /// </summary>
+    public bool IsReplaceable(string componentName)
+    {
+        if (_isReplaceable.TryGetValue(componentName, out var known))
+            return known;
+        return _isReplaceable[componentName] =
+            _graph.GetNode<ModelNode>(_classId) is { } node
+            && Members(node).FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal)) is { } member
+            && (member.Element.Prefixes.Contains("replaceable")
+                || TypeResolver.Resolve(_graph, member.OwnerId, member.Element.Type, member.OwnerImports, _types?.Ancestors)
+                    is { ElementPrefix: { } prefix } && prefix.Contains("replaceable", StringComparison.Ordinal));
+    }
+
+    private readonly Dictionary<string, bool> _isReplaceable = new(StringComparer.Ordinal);
+
+    /// <summary>The class's placements, inherited ones included, as this locator positions against.</summary>
+    public IReadOnlyDictionary<string, ComponentPlacement> Placements()
+        => _placements ??= DiagramPlacements.Of(_graph, _classId, _classCode, DiagramLayer.Diagram, _types);
+
+    /// <summary>Which connections are joined, the bases' connects counted.</summary>
+    public DiagramNets Nets()
+        => _nets ??= new DiagramNets(
+            [.. SourceConnects().SelectMany(s => s.Connects).Select(c => (c.PortA, c.PortB))], IsConnector);
+
+    /// <summary>
+    /// The class's own connect equations, nested ones included, read from its text once for everyone
+    /// who asks - the fault report, the nets and the lines.
+    /// </summary>
+    internal IReadOnlyList<(global::modelicaParser.EquationContext Equation, ConnectClause Clause)> OwnConnects()
+        => _own ??= [.. ConnectClauses.WithEquations(Composition(_classCode))];
+
+    /// <summary>
+    /// The connects of each base the class has that writes any, in <see cref="ClassElementResolver.BaseClasses"/>'s
+    /// order: each base's read once for a run over a graph that does not change, through the run's
+    /// <see cref="DiagramTypeCache"/>, rather than once for every class that extends it.
+    /// </summary>
+    internal IEnumerable<SourceConnect> BaseConnects()
+        => SourceConnects().Where(s => !s.Own).SelectMany(s => s.Connects);
+
+    /// <summary>A connect as a source writes it: its ports, and its line as written, before any map.</summary>
+    internal sealed record SourceConnect(string PortA, string PortB, DiagramConnection? Line);
+
+    /// <summary>Every connect <paramref name="code"/> writes, nested ones included.</summary>
+    internal static IReadOnlyList<SourceConnect> ConnectsIn(string code)
+        => ConnectsIn(code, ConnectClauses.WithEquations(Composition(code)));
+
+    private static IReadOnlyList<SourceConnect> ConnectsIn(
+        string code, IEnumerable<(global::modelicaParser.EquationContext Equation, ConnectClause Clause)> connects)
+        => [.. connects.Select(c => new SourceConnect(c.Clause.PortA, c.Clause.PortB, DiagramLines.FromAnnotation(code, c.Equation)))];
+
+    // The class's own connects, then each base's with the map that puts it on the class's diagram.
+    private IReadOnlyList<(string Id, CoordinateMap Map, bool Own, IReadOnlyList<SourceConnect> Connects)> SourceConnects()
+    {
+        if (_sources is not null)
+            return _sources;
+        var sources = new List<(string, CoordinateMap, bool, IReadOnlyList<SourceConnect>)>();
+        foreach (var (id, code, map, own) in Sources())
+        {
+            var connects = own
+                ? ConnectsIn(code, OwnConnects())
+                : _types is null || _graph.GetNode<ModelNode>(id) is not { } baseNode
+                    ? ConnectsIn(code)
+                    : _types.Connects(baseNode, _ => ConnectsIn(code));
+            sources.Add((id, map, own, connects));
+        }
+        return _sources = sources;
+    }
+
+    /// <summary>The net <paramref name="port"/> is on: connections joined through a shared connector,
+    /// the bases' connects counted, are one.</summary>
+    public string NetOf(string port) => Nets().Of(port);
+
+    /// <summary>
+    /// Every line the class and its bases write, the class's own first, each base's mapped onto the
+    /// class's diagram as the image draws it. A connect whose points are not literal numbers has none.
+    /// </summary>
+    public IReadOnlyList<WrittenLine> WrittenLines()
+    {
+        if (_written is not null)
+            return _written;
+        _written = [];
+        foreach (var (id, map, own, connects) in SourceConnects())
+            foreach (var connect in connects)
+                if (connect.Line is { } line)
+                    _written.Add(new WrittenLine(connect.PortA, connect.PortB, own ? null : id,
+                        [.. line.Points.Select(p => map.Point(p)).Select(p => new DiagramPoint(p[0], p[1]))]));
+        return _written;
+    }
+
+    /// <summary>
+    /// The lines the class's bases write, on the class's diagram. They are the bases' to change, so
+    /// a router keeps out of them and the fault report holds the class's own lines to them.
+    /// </summary>
+    public IReadOnlyList<WrittenLine> InheritedLines() => [.. WrittenLines().Where(l => l.BaseId is not null)];
+
+    /// <summary>The grid the diagram declares, else 2.</summary>
+    public double Grid() => _grid ??= DiagramPlacements.Grid(_classCode) ?? 2;
+
+    private double? _grid;
+
+    /// <summary>
+    /// The key a connect is known by, whichever way round its ports are written and however they are
+    /// spaced: <c>connect(a.p, b.n)</c> and <c>connect(b.n,a.p)</c> are one.
+    /// </summary>
+    public static string ConnectKey(string portA, string portB)
+    {
+        var (a, b) = (Compact(portA), Compact(portB));
+        return string.CompareOrdinal(a, b) <= 0 ? $"{a}|{b}" : $"{b}|{a}";
+
+        static string Compact(string port) => string.Concat(port.Where(ch => !char.IsWhiteSpace(ch)));
+    }
+
+    /// <summary>The component a port is on: its first segment without subscripts - <c>sinks</c> for
+    /// <c>sinks[1].u</c>. A quoted name keeps everything.</summary>
+    public static string ComponentOf(string portRef)
+        => Bare(ModelicaName.Segments(portRef).FirstOrDefault() ?? string.Empty);
+
+    // The class's own text, then each base's with the map that puts it on the class's diagram.
+    private IEnumerable<(string Id, string Code, CoordinateMap Map, bool Own)> Sources()
+    {
+        yield return (_classId, _classCode, CoordinateMap.Identity, true);
+        if (_graph.GetNode<ModelNode>(_classId) is not { } node)
+            yield break;
+        var maps = DiagramPlacements.BaseMaps(_graph, node, DiagramLayer.Diagram);
+        foreach (var baseNode in ClassElementResolver.BaseClasses(_graph, node))
+            if (baseNode.Definition.ModelicaCode is { Length: > 0 } code)
+                yield return (baseNode.Id, code, maps.GetValueOrDefault(baseNode.Id, CoordinateMap.Identity), false);
+    }
+
+    internal static global::modelicaParser.CompositionContext? Composition(string code)
+        => ModelicaParserHelper.Parse(code)?.class_definition()?.FirstOrDefault()
+            ?.class_specifier()?.long_class_specifier()?.composition();
+
+    private IReadOnlyList<ResolvedElement> Members(ModelNode node)
+        => _members ??= [.. DiagramComponents.Members(_graph, node, _types)];
+
+    private DiagramComponent? Component(string name)
+    {
+        if (_components.TryGetValue(name, out var known))
+            return known;
+
+        var members = _graph.GetNode<ModelNode>(_classId) is { } node ? Members(node) : [];
+        var built = DiagramComponents.ComponentOn(_graph, _classId, Placements(), name, members, _types);
+        ComponentsBuilt++;
+        _components[name] = built;
+        return built;
+    }
+
+    // Subscripts name an element, and an array - of components or of connectors - is drawn once, so
+    // every element's line ends where that one is: sinks[1].u on sinks, table.y[1] on y. Read with
+    // them, sinks[1] was no component (no line at all) and y[1] no connector (a line to the centre).
+    private (DiagramPoint Point, DiagramFacing Facing)? Locate(DiagramComponent? component, string portRef)
+    {
+        if (component is not { } comp)
+            return null; // component not positioned - cannot route to it
+
+        var segments = ModelicaName.Segments(portRef);
+        var connector = segments.Count < 2 ? null : Bare(segments[1]);
+        var port = connector is null
+            ? DiagramSvgRenderer.PortOnEdge(comp, 0, 0) // the port is the component itself (unusual for connect)
+            : DiagramSvgRenderer.PortOf(comp, connector)
+              ?? GuessedPort(comp, ComponentOf(portRef), connector);
+
+        return (new DiagramPoint(port.X, port.Y), new DiagramFacing(port.FacingX, port.FacingY));
+    }
+
+    // A connector the type does not place on its icon: infer its edge from causality (an input sits
+    // on the left, an output on the right), else the component centre.
+    private DiagramPort GuessedPort(DiagramComponent comp, string componentName, string connectorName)
+    {
+        // The class the component is after its redeclarations, as the image draws it; the type as
+        // written in the text being edited only for a component the graph does not know yet.
+        var typeNode = EffectiveComponentType(componentName) is { } effective
+            ? effective
+            : ComponentTypeText(componentName) is { } typeText
+                ? TypeResolver.Resolve(_graph, _classId, typeText, null)
+                : null;
+        var member = typeNode is null
+            ? null
+            : ClassElementResolver
+                .Collect(_graph, typeNode, includeProtected: false, includeInherited: true)
+                .FirstOrDefault(m => m.Element.Kind == ClassElementKind.Component &&
+                                     string.Equals(m.Element.Name, connectorName, StringComparison.Ordinal));
+
+        var (nx, ny) = member is null ? (0d, 0d) : CausalityOffset(member);
+        return DiagramSvgRenderer.PortOnEdge(comp, nx, ny);
+    }
+
+    // The class a component of the class is, declared or inherited - an inherited connection (B316)
+    // names components the class's own text does not - after the redeclarations that reach it
+    // (RedeclaredClass), as the image draws it.
+    // Kept per component: the fault report asks it of each component from several places.
+    internal ModelNode? EffectiveComponentType(string componentName)
+    {
+        if (_componentTypes.TryGetValue(componentName, out var known))
+            return known;
+        if (_graph.GetNode<ModelNode>(_classId) is not { } node)
+            return _componentTypes[componentName] = null;
+        var member = Members(node)
+            .FirstOrDefault(m => string.Equals(m.Element.Name, componentName, StringComparison.Ordinal));
+        return _componentTypes[componentName] = member is null ? null : RedeclaredClass.Of(_graph, node, member, _types?.Ancestors);
+    }
+
+    private static (double, double) CausalityOffset(ResolvedElement member)
+    {
+        if (string.Equals(member.Element.Causality, "input", StringComparison.Ordinal)) return (-1, 0);
+        if (string.Equals(member.Element.Causality, "output", StringComparison.Ordinal)) return (1, 0);
+
+        var type = member.Element.Type ?? string.Empty;
+        if (type.Contains("Input", StringComparison.Ordinal)) return (-1, 0);
+        if (type.Contains("Output", StringComparison.Ordinal)) return (1, 0);
+        return (0, 0); // acausal / unknown - treat as the component centre
+    }
+
+    private string? ComponentTypeText(string componentName)
+        => ClassBodyLocator.Analyze(_classCode).Components
+            .FirstOrDefault(c => string.Equals(c.Name, componentName, StringComparison.Ordinal))?.TypeText;
+
+    // A name segment without its subscripts: `sinks[1]` is `sinks`. A quoted name keeps everything.
+    private static string Bare(string segment) =>
+        segment.IndexOf('[') is var at and >= 0 && !segment.StartsWith('\'') ? segment[..at].Trim() : segment.Trim();
+}

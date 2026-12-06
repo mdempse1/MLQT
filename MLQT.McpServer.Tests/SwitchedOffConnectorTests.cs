@@ -1,4 +1,5 @@
 using MLQT.McpServer.Helpers;
+using ModelicaGraph.Diagrams;
 
 namespace MLQT.McpServer.Tests;
 
@@ -61,8 +62,8 @@ public class SwitchedOffConnectorTests
         var route = DiagramGeometry.RouteConnection(host.Libraries, "S.Sys", code, "driver.pedal", "engine.pedal");
 
         Assert.NotNull(route);
-        Assert.Equal(new DiagramGeometry.Pt(0, 40), route![0]);   // the driver's pedal, on its bottom edge
-        Assert.Equal(new DiagramGeometry.Pt(0, 10), route[^1]);   // the engine's, on its top edge - not (0,0)
+        Assert.Equal(new DiagramPoint(0, 40), route![0]);   // the driver's pedal, on its bottom edge
+        Assert.Equal(new DiagramPoint(0, 10), route[^1]);   // the engine's, on its top edge - not (0,0)
     }
 
     [Fact]

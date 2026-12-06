@@ -90,6 +90,15 @@ public sealed class StyleSettingsInput
     [Description("Reports a use of a class its library marks obsolete (annotation(obsolete=...)), or of one inside " +
                  "an obsolete package, quoting the library's message. Uses from inside an obsolete class are not reported.")]
     public bool? CheckObsoleteClasses { get; set; }
+    [Description("Reports a connection line drawn through a component it does not connect to - judged by what the " +
+                 "icon draws; a component MLQT cannot see is not judged. The layout view's routeFaults is the same report.")]
+    public bool? CheckLinesThroughComponents { get; set; }
+    [Description("Reports a connection line drawn along the line of a connection it is not joined to, a base class's included.")]
+    public bool? CheckLinesAlongOtherLines { get; set; }
+    [Description("Reports a connection line whose end is more than one unit off the connector it connects, as drawn.")]
+    public bool? CheckLineEndsOffConnectors { get; set; }
+    [Description("Reports a connection line segment that is neither horizontal nor vertical.")]
+    public bool? CheckDiagonalLines { get; set; }
 
     [Description("The tools whose own built-in functions and flags checkUndeclaredNames accepts as declared: " +
                  "\"Dymola\" (classDirectory(), Advanced.* and Hidden.* flags, Dymola_AST_*), \"OpenModelica\" " +
@@ -156,6 +165,10 @@ public sealed class StyleSettingsInput
         new(RuleIds.DuplicateConnection, i => i.CheckDuplicateConnections, (i, v) => i.CheckDuplicateConnections = v),
         new(RuleIds.DeepConnectorReference, i => i.CheckDeepConnectorReferences, (i, v) => i.CheckDeepConnectorReferences = v),
         new(RuleIds.ObsoleteClass, i => i.CheckObsoleteClasses, (i, v) => i.CheckObsoleteClasses = v),
+        new(RuleIds.LineThroughComponent, i => i.CheckLinesThroughComponents, (i, v) => i.CheckLinesThroughComponents = v),
+        new(RuleIds.LineAlongAnotherLine, i => i.CheckLinesAlongOtherLines, (i, v) => i.CheckLinesAlongOtherLines = v),
+        new(RuleIds.LineEndOffConnector, i => i.CheckLineEndsOffConnectors, (i, v) => i.CheckLineEndsOffConnectors = v),
+        new(RuleIds.DiagonalLine, i => i.CheckDiagonalLines, (i, v) => i.CheckDiagonalLines = v),
     ];
 
     /// <summary>The rules this input can set, for the test that holds it to <see cref="RuleCatalog"/>.</summary>

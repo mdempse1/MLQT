@@ -358,8 +358,24 @@ public sealed class StructureEditTools
         // these ports, since it was appended, so a duplicate already there keeps its own line.
         if (ClassBodyLocator.Analyze(newClassCode).Connections.LastOrDefault(ConnectionLineAnnotator.Joining(a, b))
             is { } added)
+        {
             newClassCode = ConnectionLineAnnotator.Annotate(
-                _libraries, classId, newClassCode, c => c.Start == added.Start);
+                _libraries, classId, newClassCode, c => c.Start == added.Start, out var fellBack);
+            // The router found no way round the components (B534): say so, rather than leave a line
+            // through one for the agent to find in the picture.
+            if (fellBack.Count > 0)
+                notes.Add($"No route round the other components was found for connect({a}, {b}), so its line is drawn " +
+                          "without regard to them and may cross one: move a component to open a way, or set the " +
+                          "line's points.");
+            // A way round the components may still lie along another connection's line, where every way
+            // that keeps off the other lines is shut (the router's last try): say so, as the image shows it.
+            else if (RouteFaults.Find(_libraries, classId, newClassCode)
+                         .Where(f => ConnectionLineAnnotator.Joining(a, b)(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, []))
+                                     && f.Kind is RouteFaults.ThroughComponent or RouteFaults.OnAnotherLine)
+                         .ToList() is { Count: > 0 } faults)
+                notes.Add($"The line drawn for connect({a}, {b}) breaks a rule: {string.Join("; ", faults.Select(f => f.Detail))}. " +
+                          "Move a component to open a way, then route_connections, or set the line's points.");
+        }
         var note = notes.Count > 0 ? string.Join(" ", notes) : null;
         return ToResult(classId, note, await ClassBodyEditor.ApplyAsync(
             _libraries, _resources, _session, ctx, newClassCode, preview, $"add connection to '{classId}'"));

@@ -121,10 +121,10 @@ Both the icon merge (`IconSvgRenderer.ExtractIconWithInheritance`) and the MCP d
 - **What else the base contributes goes through the same map (B436).** The arithmetic is
   `CoordinateMap` (`ModelicaParser/Icons`): `Apply` for a primitive, `Placement` for a component's
   placement (extent, rotation and rotation centre - a mirror reverses the extent), `Point` for a
-  connect line's points, `Then` to compose two clauses. On the MCP side
-  `DiagramGeometry.BaseMaps(libraries, node, layer)` is the one answer to where each base, by id, is
-  drawn, composed down the chain; `DiagramGeometry.Placements` maps every inherited placement with
-  it, so the connectors on an icon (`Layer.Icon`, what `ConnectorsOn` reads) and the components on a
+  connect line's points, `Then` to compose two clauses. Above the parser,
+  `ModelicaGraph.Diagrams.DiagramPlacements.BaseMaps(graph, node, layer)` is the one answer to where
+  each base, by id, is drawn, composed down the chain; `DiagramPlacements.Of` maps every inherited
+  placement with it, so the connectors on an icon (`DiagramLayer.Icon`, what `ConnectorsOn` reads) and the components on a
   diagram land where the base's graphics do, and the router - which ends lines on those same
   components through `PortOf` (B314) - follows without knowing about maps. The image maps a base's
   own `Line(points=...)` with the same map. Buildings' `HeatRecoveryChiller` now has `port_*2` on

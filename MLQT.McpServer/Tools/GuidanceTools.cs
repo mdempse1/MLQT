@@ -306,7 +306,9 @@ public sealed class GuidanceTools
               is cut at a size cap and the rest are named under moreBases, to read on their own. In a call
               for several classes a base is given once, and later classes name it with givenWith.
               includeBaseDocumentation=false gives the class alone.
-            - 'layout': each component's placement on the diagram, origin applied.
+            - 'layout': each component's placement on the diagram, origin applied, and routeFaults: what is
+              wrong with each connection's line (through a component, on another connection's line, off
+              its connector, diagonal, or no line). Empty when every line is sound.
             - 'resources': the files it loads, resolved, and whether each exists (runs the dependency
               analysis first if it has not run).
             Unresolved type references are a check, not a view: mlqt_check with checks ['references'] for a
@@ -370,7 +372,8 @@ public sealed class GuidanceTools
               (RealOutput->RealInput is fine; a signal port to a physical Pin is not), and ports of
               different dimensions (a scalar to a vector: subscript it, u[1], or loop); remove_connection
               {portA, portB}, by the ports as listed, nested ones too; set_component_placement{name, x1, y1,
-              x2, y2, rotation?}; set_class_description{description}; set_component_description{name,
+              x2, y2, rotation?}; route_connections{portA?, portB?, name?} and set_connection_points{portA,
+              portB, points} (see the 'diagrams' topic); set_class_description{description}; set_component_description{name,
               description}; set_class_documentation{info?, revisions?} (the HTML help); suppress_rule{ruleId,
               component?, reason?} (the finding's own ruleId - see the style topic); accept_spelling{word, reason?}; correct_spelling{word, newWord}. The add
               operations take an optional comment, placed as a // line above the element.
@@ -445,16 +448,43 @@ public sealed class GuidanceTools
               that is where every electrical and mechanical library in Modelica draws them.
 
             Connections. mlqt_edit_class's add_connection and set_component_placement route the line for
-            you, orthogonally, from the real connector positions — so position the components first and the
-            wiring follows. add_connection routes only the connection it adds. set_component_placement
+            you, orthogonally, from the real connector positions, round the other components and off the
+            other connections' lines, with its bends on the diagram's grid and each run in the middle of the
+            gap it passes through — so position the components first
+            and the wiring follows. If no way round is found the answer says so. Lines are routed in the order
+            you add them, so a connection added before a component is placed may cross it: add the
+            connections after placing. add_connection routes only the connection it adds. set_component_placement
             brings the lines ending on the moved component with it, keeping their route: only the end on
-            it moves, plus as few bends as keep the line orthogonal. Every other Line is left as written,
-            so a route you adjust stays. No need to remove and re-add a connection after a move.
+            it moves, plus as few bends as keep the line orthogonal - unless the kept route would then run
+            through a component or along another connection's line, when that line is routed again and the
+            answer names it. A component moved onto another connection's line leaves that line as it was,
+            and the answer names it: route_connections with no fields mends it. Every other Line is left as
+            written, so a route you adjust stays. No need to remove and re-add a connection after a move.
+            What a base class draws is fixed: its components and lines are in the way of yours and never
+            change, an inherited component cannot be placed here, and only this class's own connections
+            are routed ({name} may name an inherited component). A base's line through one of your
+            components is reported in routeFaults: move your component off it.
+            To route lines again without moving anything, use route_connections: {portA, portB} routes that
+            connection, {name} every connection of that component, and {} only the lines that run through a
+            component, lie on another connection's line or have no line - every sound line, yours or the
+            library's, stays as written. It routes a fan-out shortest first, so its lines share a trunk, and
+            its answer lists each line it changed and any rule still broken. To fine-tune one line, use
+            set_connection_points{portA, portB, points:[[x,y],...]} rather than a replace: it changes only
+            the points, keeping the colour and thickness, and says if the line then breaks a rule.
             Because the move rewrites those Lines, a replace of one of them later in the same mlqt_edit_class
             call no longer finds its text and the call fails whole: put that replace first, or in a call of
             its own after the move. A connect inside a for/if/when equation is left as you wrote it, Line or no Line.
             Modelica diagrams use horizontal and vertical segments, not diagonals; if a route looks wrong in
-            the image, the fix is almost always to move a component rather than to hand-write points.
+            the image, the fix is almost always to move a component, then route_connections, rather than to
+            hand-write points.
+            Check the lines with mlqt_get_class's layout view: its routeFaults lists each line that runs
+            through a component (naming it), lies on another connection's line, ends off its connector,
+            has a diagonal, or is missing - with coordinates. route_connections with no fields mends the
+            first, second and last kinds; an empty list means every line is sound. To find such lines across
+            a whole library, turn on the MLQT.Diagram.* rules with mlqt_style_settings and run mlqt_check:
+            they are the same report, less the missing lines. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
+            shortest connection first and the others follow its trunk. The image marks with a dot each
+            point where a fan-out's lines part; the dot is the picture's only, nothing is written for it.
 
             Copy the library. The strongest thing you can do is open an existing model from the same library
             with mlqt_get_diagram_image and match its spacing, its sizes and the direction its signals run.

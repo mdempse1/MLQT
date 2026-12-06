@@ -26,3 +26,161 @@ static ModelicaGraph.Analysis.ConnectionIntegrityAnalyzer.ComponentConnectorReac
 ModelicaGraph.StyleCheckingSettings.CheckDeepConnectorReferences.get -> bool
 ModelicaGraph.StyleCheckingSettings.CheckDeepConnectorReferences.set -> void
 static ModelicaGraph.Analysis.RedeclaredClass.Of(ModelicaGraph.DirectedGraph! graph, ModelicaGraph.DataTypes.ModelNode! within, ModelicaGraph.Analysis.ResolvedElement! member) -> ModelicaGraph.DataTypes.ModelNode?
+ModelicaGraph.Diagrams.ComponentPlacement
+ModelicaGraph.Diagrams.ComponentPlacement.<Clone>$() -> ModelicaGraph.Diagrams.ComponentPlacement!
+ModelicaGraph.Diagrams.ComponentPlacement.Box.get -> double[]!
+ModelicaGraph.Diagrams.ComponentPlacement.ComponentPlacement(double[]! Extent, double Rotation, double[]! RotationCentre) -> void
+ModelicaGraph.Diagrams.ComponentPlacement.Deconstruct(out double[]! Extent, out double Rotation, out double[]! RotationCentre) -> void
+ModelicaGraph.Diagrams.ComponentPlacement.Equals(ModelicaGraph.Diagrams.ComponentPlacement? other) -> bool
+ModelicaGraph.Diagrams.ComponentPlacement.Extent.get -> double[]!
+ModelicaGraph.Diagrams.ComponentPlacement.Extent.init -> void
+ModelicaGraph.Diagrams.ComponentPlacement.Rotation.get -> double
+ModelicaGraph.Diagrams.ComponentPlacement.Rotation.init -> void
+ModelicaGraph.Diagrams.ComponentPlacement.RotationCentre.get -> double[]!
+ModelicaGraph.Diagrams.ComponentPlacement.RotationCentre.init -> void
+ModelicaGraph.Diagrams.ConnectorLocator
+ModelicaGraph.Diagrams.ConnectorLocator.ClassCode.get -> string!
+ModelicaGraph.Diagrams.ConnectorLocator.ComponentsBuilt.get -> int
+ModelicaGraph.Diagrams.ConnectorLocator.ConnectorBox(string! portRef) -> double[]?
+ModelicaGraph.Diagrams.ConnectorLocator.DrawnBox(string! componentName) -> double[]?
+ModelicaGraph.Diagrams.ConnectorLocator.Grid() -> double
+ModelicaGraph.Diagrams.ConnectorLocator.InheritedLines() -> System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine!>!
+ModelicaGraph.Diagrams.ConnectorLocator.IsConnector(string! componentName) -> bool
+ModelicaGraph.Diagrams.ConnectorLocator.NetOf(string! port) -> string!
+ModelicaGraph.Diagrams.ConnectorLocator.Nets() -> ModelicaGraph.Diagrams.DiagramNets!
+ModelicaGraph.Diagrams.ConnectorLocator.Placements() -> System.Collections.Generic.IReadOnlyDictionary<string!, ModelicaGraph.Diagrams.ComponentPlacement!>!
+ModelicaGraph.Diagrams.ConnectorLocator.Port(string! portRef) -> (ModelicaGraph.Diagrams.DiagramPoint Point, ModelicaGraph.Diagrams.DiagramFacing Facing)?
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.<Clone>$() -> ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine!
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.BaseId.get -> string?
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.BaseId.init -> void
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.Deconstruct(out string! PortA, out string! PortB, out string? BaseId, out System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>! Points) -> void
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.Equals(ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine? other) -> bool
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.Points.get -> System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>!
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.Points.init -> void
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.PortA.get -> string!
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.PortA.init -> void
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.PortB.get -> string!
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.PortB.init -> void
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.WrittenLine(string! PortA, string! PortB, string? BaseId, System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>! Points) -> void
+ModelicaGraph.Diagrams.ConnectorLocator.WrittenLines() -> System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine!>!
+ModelicaGraph.Diagrams.DiagramComponents
+ModelicaGraph.Diagrams.DiagramFacing
+ModelicaGraph.Diagrams.DiagramFacing.Deconstruct(out double Dx, out double Dy) -> void
+ModelicaGraph.Diagrams.DiagramFacing.DiagramFacing() -> void
+ModelicaGraph.Diagrams.DiagramFacing.DiagramFacing(double Dx, double Dy) -> void
+ModelicaGraph.Diagrams.DiagramFacing.Dx.get -> double
+ModelicaGraph.Diagrams.DiagramFacing.Dx.init -> void
+ModelicaGraph.Diagrams.DiagramFacing.Dy.get -> double
+ModelicaGraph.Diagrams.DiagramFacing.Dy.init -> void
+ModelicaGraph.Diagrams.DiagramFacing.Equals(ModelicaGraph.Diagrams.DiagramFacing other) -> bool
+ModelicaGraph.Diagrams.DiagramFacing.IsNone.get -> bool
+ModelicaGraph.Diagrams.DiagramLayer
+ModelicaGraph.Diagrams.DiagramLayer.Diagram = 0 -> ModelicaGraph.Diagrams.DiagramLayer
+ModelicaGraph.Diagrams.DiagramLayer.Icon = 1 -> ModelicaGraph.Diagrams.DiagramLayer
+ModelicaGraph.Diagrams.DiagramLineFault
+ModelicaGraph.Diagrams.DiagramLineFault.<Clone>$() -> ModelicaGraph.Diagrams.DiagramLineFault!
+ModelicaGraph.Diagrams.DiagramLineFault.Detail.get -> string!
+ModelicaGraph.Diagrams.DiagramLineFault.Detail.init -> void
+ModelicaGraph.Diagrams.DiagramLineFault.Equals(ModelicaGraph.Diagrams.DiagramLineFault? other) -> bool
+ModelicaGraph.Diagrams.DiagramLineFault.Kind.get -> string!
+ModelicaGraph.Diagrams.DiagramLineFault.Kind.init -> void
+ModelicaGraph.Diagrams.DiagramLineFault.Other.get -> string?
+ModelicaGraph.Diagrams.DiagramLineFault.Other.init -> void
+ModelicaGraph.Diagrams.DiagramLineFault.PortA.get -> string!
+ModelicaGraph.Diagrams.DiagramLineFault.PortA.init -> void
+ModelicaGraph.Diagrams.DiagramLineFault.PortB.get -> string!
+ModelicaGraph.Diagrams.DiagramLineFault.PortB.init -> void
+ModelicaGraph.Diagrams.DiagramLineFaults
+ModelicaGraph.Diagrams.DiagramLines
+ModelicaGraph.Diagrams.DiagramNets
+ModelicaGraph.Diagrams.DiagramNets.DiagramNets(System.Collections.Generic.IEnumerable<(string! PortA, string! PortB)>! connects, System.Func<string!, bool>? isConnector = null) -> void
+ModelicaGraph.Diagrams.DiagramNets.Of(string! port) -> string!
+ModelicaGraph.Diagrams.DiagramPlacements
+ModelicaGraph.Diagrams.DiagramPoint
+ModelicaGraph.Diagrams.DiagramPoint.Deconstruct(out double X, out double Y) -> void
+ModelicaGraph.Diagrams.DiagramPoint.DiagramPoint() -> void
+ModelicaGraph.Diagrams.DiagramPoint.DiagramPoint(double X, double Y) -> void
+ModelicaGraph.Diagrams.DiagramPoint.Equals(ModelicaGraph.Diagrams.DiagramPoint other) -> bool
+ModelicaGraph.Diagrams.DiagramPoint.X.get -> double
+ModelicaGraph.Diagrams.DiagramPoint.X.init -> void
+ModelicaGraph.Diagrams.DiagramPoint.Y.get -> double
+ModelicaGraph.Diagrams.DiagramPoint.Y.init -> void
+const ModelicaGraph.Diagrams.DiagramComponents.MaxInheritanceDepth = 32 -> int
+const ModelicaGraph.Diagrams.DiagramLineFaults.Diagonal = "diagonal" -> string!
+const ModelicaGraph.Diagrams.DiagramLineFaults.EndOffConnector = "endOffConnector" -> string!
+const ModelicaGraph.Diagrams.DiagramLineFaults.NoLine = "noLine" -> string!
+const ModelicaGraph.Diagrams.DiagramLineFaults.OnAnotherLine = "onAnotherLine" -> string!
+const ModelicaGraph.Diagrams.DiagramLineFaults.ThroughComponent = "throughComponent" -> string!
+const ModelicaGraph.Diagrams.DiagramPlacements.Number = "([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)" -> string!
+override ModelicaGraph.Diagrams.ComponentPlacement.Equals(object? obj) -> bool
+override ModelicaGraph.Diagrams.ComponentPlacement.GetHashCode() -> int
+override ModelicaGraph.Diagrams.ComponentPlacement.ToString() -> string!
+override ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.Equals(object? obj) -> bool
+override ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.GetHashCode() -> int
+override ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.ToString() -> string!
+override ModelicaGraph.Diagrams.DiagramFacing.GetHashCode() -> int
+override ModelicaGraph.Diagrams.DiagramLineFault.Equals(object? obj) -> bool
+override ModelicaGraph.Diagrams.DiagramLineFault.GetHashCode() -> int
+override ModelicaGraph.Diagrams.DiagramLineFault.ToString() -> string!
+override ModelicaGraph.Diagrams.DiagramPoint.GetHashCode() -> int
+static ModelicaGraph.Diagrams.ComponentPlacement.operator !=(ModelicaGraph.Diagrams.ComponentPlacement? left, ModelicaGraph.Diagrams.ComponentPlacement? right) -> bool
+static ModelicaGraph.Diagrams.ComponentPlacement.operator ==(ModelicaGraph.Diagrams.ComponentPlacement? left, ModelicaGraph.Diagrams.ComponentPlacement? right) -> bool
+static ModelicaGraph.Diagrams.ConnectorLocator.ComponentOf(string! portRef) -> string!
+static ModelicaGraph.Diagrams.ConnectorLocator.ConnectKey(string! portA, string! portB) -> string!
+static ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.operator !=(ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine? left, ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine? right) -> bool
+static ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine.operator ==(ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine? left, ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine? right) -> bool
+static ModelicaGraph.Diagrams.DiagramComponents.InheritedDiagram(ModelicaGraph.DirectedGraph! graph, ModelicaGraph.DataTypes.ModelNode! node) -> ModelicaParser.Icons.IconData?
+static ModelicaGraph.Diagrams.DiagramComponents.LayerOf(ModelicaGraph.DataTypes.ModelNode! node, ModelicaGraph.Diagrams.DiagramLayer layer) -> ModelicaParser.Visitors.IconExtractionResult?
+static ModelicaGraph.Diagrams.DiagramComponents.SystemOf(ModelicaGraph.DirectedGraph! graph, ModelicaGraph.DataTypes.ModelNode! node, ModelicaGraph.Diagrams.DiagramLayer layer) -> ModelicaParser.Icons.IconData!
+static ModelicaGraph.Diagrams.DiagramFacing.operator !=(ModelicaGraph.Diagrams.DiagramFacing left, ModelicaGraph.Diagrams.DiagramFacing right) -> bool
+static ModelicaGraph.Diagrams.DiagramFacing.operator ==(ModelicaGraph.Diagrams.DiagramFacing left, ModelicaGraph.Diagrams.DiagramFacing right) -> bool
+static ModelicaGraph.Diagrams.DiagramLineFault.operator !=(ModelicaGraph.Diagrams.DiagramLineFault? left, ModelicaGraph.Diagrams.DiagramLineFault? right) -> bool
+static ModelicaGraph.Diagrams.DiagramLineFault.operator ==(ModelicaGraph.Diagrams.DiagramLineFault? left, ModelicaGraph.Diagrams.DiagramLineFault? right) -> bool
+static ModelicaGraph.Diagrams.DiagramLineFaults.Crosses(ModelicaGraph.Diagrams.DiagramPoint p, ModelicaGraph.Diagrams.DiagramPoint q, double[]! box) -> bool
+static ModelicaGraph.Diagrams.DiagramLineFaults.Crossings(System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>! first, System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>! second) -> int
+static ModelicaGraph.Diagrams.DiagramLineFaults.Frames(System.Collections.Generic.IReadOnlyList<(string! Name, double[]! Box)>! boxes) -> System.Collections.Generic.HashSet<string!>!
+static ModelicaGraph.Diagrams.DiagramLineFaults.LeavesByNearerEdge(ModelicaGraph.Diagrams.DiagramPoint end, ModelicaGraph.Diagrams.DiagramPoint next, double[]! box) -> bool
+static ModelicaGraph.Diagrams.DiagramLineFaults.Overlap(System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>! first, System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramPoint>! second) -> (ModelicaGraph.Diagrams.DiagramPoint From, ModelicaGraph.Diagrams.DiagramPoint To)?
+static ModelicaGraph.Diagrams.DiagramLines.FromAnnotation(string! code, modelicaParser.EquationContext! equation) -> ModelicaParser.Icons.DiagramConnection?
+static ModelicaGraph.Diagrams.DiagramPlacements.BaseMaps(ModelicaGraph.DirectedGraph! graph, ModelicaGraph.DataTypes.ModelNode! node, ModelicaGraph.Diagrams.DiagramLayer layer) -> System.Collections.Generic.IReadOnlyDictionary<string!, ModelicaParser.Icons.CoordinateMap>!
+static ModelicaGraph.Diagrams.DiagramPlacements.Grid(string! classCode) -> double?
+static ModelicaGraph.Diagrams.DiagramPlacements.Of(string! classCode) -> System.Collections.Generic.Dictionary<string!, ModelicaGraph.Diagrams.ComponentPlacement!>!
+static ModelicaGraph.Diagrams.DiagramPlacements.Of(string! classCode, ModelicaGraph.Diagrams.DiagramLayer layer) -> System.Collections.Generic.Dictionary<string!, ModelicaGraph.Diagrams.ComponentPlacement!>!
+static ModelicaGraph.Diagrams.DiagramPoint.operator !=(ModelicaGraph.Diagrams.DiagramPoint left, ModelicaGraph.Diagrams.DiagramPoint right) -> bool
+static ModelicaGraph.Diagrams.DiagramPoint.operator ==(ModelicaGraph.Diagrams.DiagramPoint left, ModelicaGraph.Diagrams.DiagramPoint right) -> bool
+static readonly ModelicaGraph.Diagrams.DiagramFacing.None -> ModelicaGraph.Diagrams.DiagramFacing
+~override ModelicaGraph.Diagrams.DiagramFacing.Equals(object obj) -> bool
+~override ModelicaGraph.Diagrams.DiagramFacing.ToString() -> string
+~override ModelicaGraph.Diagrams.DiagramPoint.Equals(object obj) -> bool
+~override ModelicaGraph.Diagrams.DiagramPoint.ToString() -> string
+ModelicaGraph.Diagrams.ConnectorLocator.CanSee(string! componentName) -> bool
+ModelicaGraph.Diagrams.ConnectorLocator.IsReplaceable(string! componentName) -> bool
+ModelicaGraph.Diagrams.DiagramLineFault.Line.get -> int
+ModelicaGraph.Diagrams.DiagramLineFault.Line.init -> void
+ModelicaGraph.Analysis.DiagramLineAnalyzer
+ModelicaGraph.Analysis.DiagramLineAnalyzer.Analyze(ModelicaGraph.Analysis.GraphAnalysisContext! context) -> System.Collections.Generic.IEnumerable<ModelicaParser.DataTypes.Finding!>!
+ModelicaGraph.Analysis.DiagramLineAnalyzer.DiagramLineAnalyzer() -> void
+ModelicaGraph.Analysis.DiagramLineAnalyzer.Name.get -> string!
+ModelicaGraph.Analysis.DiagramLineAnalyzer.RuleIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+ModelicaGraph.Diagrams.DiagramLineFault.Deconstruct(out string! PortA, out string! PortB, out string! Kind, out string? Other, out string! Detail, out int Line, out string? InheritedFrom) -> void
+ModelicaGraph.Diagrams.DiagramLineFault.DiagramLineFault(string! PortA, string! PortB, string! Kind, string? Other, string! Detail, int Line, string? InheritedFrom = null) -> void
+ModelicaGraph.Diagrams.DiagramLineFault.InheritedFrom.get -> string?
+ModelicaGraph.Diagrams.DiagramLineFault.InheritedFrom.init -> void
+ModelicaGraph.StyleCheckingSettings.CheckDiagonalLines.get -> bool
+ModelicaGraph.StyleCheckingSettings.CheckDiagonalLines.set -> void
+ModelicaGraph.StyleCheckingSettings.CheckLineEndsOffConnectors.get -> bool
+ModelicaGraph.StyleCheckingSettings.CheckLineEndsOffConnectors.set -> void
+ModelicaGraph.StyleCheckingSettings.CheckLinesAlongOtherLines.get -> bool
+ModelicaGraph.StyleCheckingSettings.CheckLinesAlongOtherLines.set -> void
+ModelicaGraph.StyleCheckingSettings.CheckLinesThroughComponents.get -> bool
+ModelicaGraph.StyleCheckingSettings.CheckLinesThroughComponents.set -> void
+ModelicaGraph.Diagrams.ConnectorLocator.ConnectorLocator(ModelicaGraph.DirectedGraph! graph, string! classId, string! classCode, System.Collections.Generic.IEnumerable<ModelicaParser.Icons.DiagramComponent!>? built = null, ModelicaGraph.Diagrams.DiagramTypeCache? types = null) -> void
+ModelicaGraph.Diagrams.DiagramTypeCache
+ModelicaGraph.Diagrams.DiagramTypeCache.DiagramTypeCache() -> void
+static ModelicaGraph.Diagrams.DiagramComponents.ComponentOn(ModelicaGraph.DirectedGraph! graph, string! classId, System.Collections.Generic.IReadOnlyDictionary<string!, ModelicaGraph.Diagrams.ComponentPlacement!>! placements, string! name, System.Collections.Generic.IEnumerable<ModelicaGraph.Analysis.ResolvedElement!>? members = null, ModelicaGraph.Diagrams.DiagramTypeCache? types = null) -> ModelicaParser.Icons.DiagramComponent?
+static ModelicaGraph.Diagrams.DiagramComponents.Of(ModelicaGraph.DirectedGraph! graph, ModelicaGraph.DataTypes.ModelNode! node, System.Collections.Generic.IReadOnlyDictionary<string!, ModelicaGraph.Diagrams.ComponentPlacement!>! placements, ModelicaGraph.Diagrams.DiagramTypeCache? types = null) -> System.Collections.Generic.List<ModelicaParser.Icons.DiagramComponent!>!
+static ModelicaGraph.Diagrams.DiagramLineFaults.Find(ModelicaGraph.DirectedGraph! graph, string! classId, string! classCode, ModelicaGraph.Diagrams.DiagramTypeCache? types = null) -> System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.DiagramLineFault!>!
+static ModelicaGraph.Diagrams.DiagramComponents.Members(ModelicaGraph.DirectedGraph! graph, ModelicaGraph.DataTypes.ModelNode! node, ModelicaGraph.Diagrams.DiagramTypeCache? types = null) -> System.Collections.Generic.IEnumerable<ModelicaGraph.Analysis.ResolvedElement!>!
+static ModelicaGraph.Diagrams.DiagramPlacements.Of(ModelicaGraph.DirectedGraph! graph, string! classId, string! classCode, ModelicaGraph.Diagrams.DiagramLayer layer = ModelicaGraph.Diagrams.DiagramLayer.Diagram, ModelicaGraph.Diagrams.DiagramTypeCache? types = null) -> System.Collections.Generic.Dictionary<string!, ModelicaGraph.Diagrams.ComponentPlacement!>!
+ModelicaGraph.Diagrams.ConnectorLocator.IsPortUnknown(string! portRef) -> bool

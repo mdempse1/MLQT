@@ -728,6 +728,26 @@ public class StyleCheckingSettings
         get => IsRuleEnabled(RuleIds.ObsoleteClass);
         set => SetRuleEnabled(RuleIds.ObsoleteClass, value);
     }
+    public bool CheckLinesThroughComponents
+    {
+        get => IsRuleEnabled(RuleIds.LineThroughComponent);
+        set => SetRuleEnabled(RuleIds.LineThroughComponent, value);
+    }
+    public bool CheckLinesAlongOtherLines
+    {
+        get => IsRuleEnabled(RuleIds.LineAlongAnotherLine);
+        set => SetRuleEnabled(RuleIds.LineAlongAnotherLine, value);
+    }
+    public bool CheckLineEndsOffConnectors
+    {
+        get => IsRuleEnabled(RuleIds.LineEndOffConnector);
+        set => SetRuleEnabled(RuleIds.LineEndOffConnector, value);
+    }
+    public bool CheckDiagonalLines
+    {
+        get => IsRuleEnabled(RuleIds.DiagonalLine);
+        set => SetRuleEnabled(RuleIds.DiagonalLine, value);
+    }
 
     /// <summary>
     /// The tools whose own built-in functions and flags <c>MLQT.Reference.Undeclared</c> accepts as

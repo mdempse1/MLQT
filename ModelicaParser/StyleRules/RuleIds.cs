@@ -59,6 +59,12 @@ public static class RuleIds
     public const string DuplicateConnection = "MLQT.Connection.Duplicate";
     public const string DeepConnectorReference = "MLQT.Connection.DeepReference";
 
+    // The lines a class's connections are drawn with (B535).
+    public const string LineThroughComponent = "MLQT.Diagram.LineThroughComponent";
+    public const string LineAlongAnotherLine = "MLQT.Diagram.LineAlongAnotherLine";
+    public const string LineEndOffConnector = "MLQT.Diagram.LineEndOffConnector";
+    public const string DiagonalLine = "MLQT.Diagram.DiagonalLine";
+
     // A class the library marks obsolete, used (phase 2).
     public const string ObsoleteClass = "MLQT.Reference.Obsolete";
 

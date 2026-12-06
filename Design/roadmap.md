@@ -236,6 +236,46 @@ works and what the measurements taught. The plan, `Design/mcp-tool-consolidation
 when it landed, and its history has every measurement. Before the release, re-run the protected-build
 comparison of `Design/release-checklist.md` §7 against the 16.
 
+### Alongside: connection routing for the MCP server (B534) — all 6 increments done, waiting for the release
+
+Agents report that the connection lines `mlqt_edit_class` draws are not a usable starting point: each
+is routed on its own, from its two connectors alone, so lines run through components and lie on other
+connections' lines, and the only way to re-draw one is a text `replace`. **Design:
+`Design/connection-routing.md`**: a grid router that avoids components and other lines, shares a
+fan-out's trunk, keeps every sound line an edit did not touch as written, and two new operations
+(`route_connections`, `set_connection_points`) plus a route-fault report in the layout view. The
+user's four decisions (2026-12-05) are recorded in it. **Done:** the route-fault report (increment 1)
+and the grid router behind `add_connection` and the image (increment 2), which routes every connect
+in MSL again with none falling back and 15 faults against MSL's own 191; and nets (increment 3): a
+fan-out's lines share a trunk, routed shortest first, and the image dots where they part, which took
+the 15 to 13; and the two operations (increment 4): `route_connections`, which given nothing mends
+only the lines that break a rule (29 of MSL's 9,525, its through-component faults 26 to 2), and
+`set_connection_points`, with a move routing again a kept line it broke; and untangling (increment 5),
+which routes again a line crossing another where that crosses fewer - 5% fewer crossings over MSL,
+the rest mostly forced by placement; and nudging (increment 6), which moves each line to the middle
+of its channel, taking lines running close beside each other from 523 to 225 and beside components
+from 2,005 to 712. A review of the whole branch then made the router and the fault report agree
+(frames, centre ports, leads with the facings let go), stopped untangling trading a crossing for an
+overlap, wrote routes unrounded, and closed gaps in the tools' answers, which took the 13 to 9. Retire
+the design note when it ships. Automatic placement of
+components is a separate design, after this one.
+
+### Alongside: a check for badly drawn connection lines (B535) — built, waiting for the release
+
+The route-fault report built for B534 finds 197 faults in MSL 4.1.0's hand-drawn diagrams - lines
+through components, along other lines, off their connectors - and a library's authors hear of none of
+them, because only the MCP server's layout view runs it. **Design: `Design/diagram-line-check.md`**:
+move the half of the router that locates connectors, and the report, down into ModelicaGraph, and
+register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
+by default, with a component MLQT cannot see as "cannot tell". Its five decisions are taken (one
+rule per kind, `MLQT.Diagram.*`, a line's end more than one unit off its connector reported, no
+finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built on the B534
+branch** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
+`MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move, and traced: a cache for the run
+took the analyzer from 6.7 s to 1.9 s over MSL, about 2 s on a 3 s check. Checked over Buildings with
+MSL left out: it adds no finding there (546 against 744 with MSL), and the documentation has its
+generated picture. Retire the design note when it ships.
+
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 
 Other internal tools are to look like MLQT, so its look is a Razor class library they reference from
@@ -365,7 +405,7 @@ deleted. **The ids are cited throughout the code, tests, scripts and workflows**
 their meaning: `git log --diff-filter=D -- Design/backlog.md` finds the commit that deleted it, and
 its parent has the full record, including each item's closing note.
 
-**An id is never reused.** A new item that needs one continues from **B534**. It goes under *Known
+**An id is never reused.** A new item that needs one continues from **B536**. It goes under *Known
 open issues* if it is a defect, and among the candidates if it is work. `MLQT.Cli.Tests/MarkdownTableTests.cs`
 reads the next id from the sentence above. It checks that every item id in this file's tables is
 unique and below that number. When you add an item, move the number up with it. A closed item's row

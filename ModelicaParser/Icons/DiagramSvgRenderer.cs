@@ -51,7 +51,15 @@ public sealed record DiagramComponent(
 /// <summary>One connection line, as the poly-line the diagram draws for it.</summary>
 /// <param name="Points">At least two points, in the parent's diagram coordinates.</param>
 /// <param name="Color">RGB as [r,g,b], or null for the default connection colour.</param>
-public sealed record DiagramConnection(IReadOnlyList<double[]> Points, int[]? Color = null);
+public sealed record DiagramConnection(IReadOnlyList<double[]> Points, int[]? Color = null)
+{
+    /// <summary>
+    /// The net the connection is on - connections joined through a shared connector are one - or null
+    /// when the caller does not know. Lines of one net may share a trunk, and where three or more of
+    /// its segments meet the diagram draws a dot, so a branch is seen as one.
+    /// </summary>
+    public string? Net { get; init; }
+}
 
 /// <summary>Where a connection meets a component, in the coordinates the component is placed in.</summary>
 /// <param name="FacingX">The outward direction of the edge it sits on, as a unit vector along one
@@ -131,6 +139,9 @@ public static class DiagramSvgRenderer
         // Lines last, so a connection is never hidden by a component it runs past.
         foreach (var connection in connections)
             AppendConnection(svg, connection, context);
+        foreach (var (x, y, color) in BranchPoints(connections))
+            svg.AppendLine(
+                $"    <circle cx=\"{F(x)}\" cy=\"{F(y)}\" r=\"{W(context.UnitsPerMillimetre * BranchDotMm)}\" fill=\"{color}\"/>");
 
         svg.AppendLine("  </g>");
         svg.AppendLine("</svg>");
@@ -367,6 +378,66 @@ public static class DiagramSvgRenderer
             + $"{System.Security.SecurityElement.Escape(component.Name)}</text>");
     }
 
+    // A branch dot's radius on the page, as a line's thickness is stated: in millimetres.
+    private const double BranchDotMm = 0.75;
+
+    /// <summary>
+    /// Where a net branches: a point at which its segments leave in three or more directions - a
+    /// trunk with a line turning off it, or three lines leaving one corner. Lines of one net drawn
+    /// along each other count once, so a fan-out's shared trunk is no branch until something leaves
+    /// it. Connections with no <see cref="DiagramConnection.Net"/> are not judged.
+    /// </summary>
+    internal static IReadOnlyList<(double X, double Y, string Color)> BranchPoints(IReadOnlyList<DiagramConnection> connections)
+    {
+        var dots = new List<(double X, double Y, string Color)>();
+        foreach (var net in connections.Where(c => c.Net is not null && c.Points.Count >= 2).GroupBy(c => c.Net, StringComparer.Ordinal))
+        {
+            var lines = net.ToList();
+            if (lines.Count < 2)
+                continue;
+            var segments = lines
+                .SelectMany(c => c.Points.Zip(c.Points.Skip(1), (p, q) => (P: (X: p[0], Y: p[1]), Q: (X: q[0], Y: q[1]))))
+                .Where(s => s.P != s.Q)
+                .ToList();
+            var seen = new HashSet<(double, double)>();
+            foreach (var point in lines.SelectMany(c => c.Points).Select(p => (X: p[0], Y: p[1])))
+            {
+                if (!seen.Add((Math.Round(point.X, 6), Math.Round(point.Y, 6))))
+                    continue;
+                var arms = new HashSet<(int, int)>();
+                foreach (var (p, q) in segments)
+                {
+                    if (Same(point, p))
+                        arms.Add(Way(p, q));
+                    else if (Same(point, q))
+                        arms.Add(Way(q, p));
+                    else if (Within(point, p, q))
+                    {
+                        arms.Add(Way(point, p));
+                        arms.Add(Way(point, q));
+                    }
+                }
+                if (arms.Count >= 3)
+                    dots.Add((point.X, point.Y, ColorOf(lines[0])));
+            }
+        }
+        return dots;
+
+        static bool Same((double X, double Y) a, (double X, double Y) b) => Math.Abs(a.X - b.X) < 1e-6 && Math.Abs(a.Y - b.Y) < 1e-6;
+
+        // The way out of a point along a segment, by octant, so diagonals count as ways too.
+        static (int, int) Way((double X, double Y) from, (double X, double Y) to)
+            => (Math.Sign(Math.Round(to.X - from.X, 6)), Math.Sign(Math.Round(to.Y - from.Y, 6)));
+
+        // Strictly inside an orthogonal segment; a diagonal's inside is not looked at.
+        static bool Within((double X, double Y) r, (double X, double Y) p, (double X, double Y) q)
+            => (Math.Abs(p.Y - q.Y) < 1e-6 && Math.Abs(r.Y - p.Y) < 1e-6 && r.X > Math.Min(p.X, q.X) + 1e-6 && r.X < Math.Max(p.X, q.X) - 1e-6)
+               || (Math.Abs(p.X - q.X) < 1e-6 && Math.Abs(r.X - p.X) < 1e-6 && r.Y > Math.Min(p.Y, q.Y) + 1e-6 && r.Y < Math.Max(p.Y, q.Y) - 1e-6);
+    }
+
+    private static string ColorOf(DiagramConnection connection)
+        => connection.Color is { Length: >= 3 } c ? $"#{c[0]:X2}{c[1]:X2}{c[2]:X2}" : ConnectionColor;
+
     private static void AppendConnection(
         StringBuilder svg, DiagramConnection connection, IconSvgRenderer.GraphicsContext context)
     {
@@ -374,9 +445,7 @@ public static class DiagramSvgRenderer
             return;
 
         var points = string.Join(" ", connection.Points.Select(p => $"{F(p[0])},{F(p[1])}"));
-        var color = connection.Color is { Length: >= 3 } c
-            ? $"#{c[0]:X2}{c[1]:X2}{c[2]:X2}"
-            : ConnectionColor;
+        var color = ColorOf(connection);
 
         svg.AppendLine(
             $"    <polyline points=\"{points}\" fill=\"none\" stroke=\"{color}\" "

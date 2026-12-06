@@ -329,6 +329,53 @@ the 9,655 classes on 2026-11-26: 0.02 s unfiltered (only the page returned is co
 models with five parameters or more, 2.3 s for classes with two connectors or more - against 11.7 s
 for the old count, and 15 s for the old unfiltered search.
 
+## "Does the route-fault report call a sound line a fault?" — MSL's diagrams, by hand
+
+`MLQT.McpServer.Tests/RouteFaultCorpusTests` runs the layout view's route-fault report
+(`ModelicaGraph.Diagrams.DiagramLineFaults`, B534/B535) over every class with connects in the
+libraries named in `MLQT_ROUTE_FAULT_CORPUS`, and writes the counts with 25 samples of each kind to
+`route-faults.txt`, with what the `MLQT.Diagram.*` check reports by rule and how long it took, and
+every fault to `route-faults-all.txt`, beside the test assembly. It asserts only that nothing throws.
+**Run it after changing `DiagramLineFaults`, `ConnectorLocator`'s boxes, or how a Line's points are
+read**, and read
+the samples: a kind whose count jumps is the report being wrong until a sample shows otherwise.
+**Set `DOTNET_gcServer=1` before trusting the check's time**: the analysis is GC-bound, and the test
+host runs workstation GC where every MLQT host runs server GC (B281) - 9.3 s against 0.9 s over MSL.
+For where the time goes, trace `mlqt check` with only the four `MLQT.Diagram.*` rules on.
+
+```powershell
+$env:MLQT_ROUTE_FAULT_CORPUS = "C:\Projects\Modelica\MSL\Modelica;C:\Projects\Modelica\MSL\ModelicaServices"
+$env:DOTNET_gcServer = "1"
+dotnet test MLQT.McpServer.Tests -c Release --filter "FullyQualifiedName~RouteFaultCorpus"
+```
+
+On 2026-12-05, MSL 4.1.0 (1,006 classes, 9,525 connects of their own): 98 classes with a fault -
+throughComponent 26, endOffConnector 149 (132 of them the transformers' lines to `core`), onAnotherLine
+7, diagonal 5, noLine 4, every one read and real. `Design/connection-routing.md` has the history.
+
+The same file's `TheRoutersLines_OverTheSameDiagrams_AreWrittenOut` routes every one of those connects
+again with the router (`GridSearch`) and judges the result, writing `route-faults-routed.txt`: the
+faults by kind beside the hand-drawn ones, how many fell back and why (asked of the search with the
+other lines, then the components, taken away), and the slowest classes. **Run it after changing
+`GridSearch` or what `Router.Route` gives it.** On 2026-12-05: none fell back, 15 faults against 191,
+46 s, the slowest class 443 ms; with fan-out trunks (increment 3), 13 faults; after the branch review
+made the router and the report agree (frames, centre ports, leads), 9 faults, 47 s.
+
+`MendingEveryClass_ChangesOnlyBrokenLines_AndIsWrittenOut` is `route_connections` given nothing over
+every class with a fault, writing `route-faults-mended.txt`: how many lines it changed and the faults
+by kind before and after. **Run it after changing `ConnectionLineAnnotator.RouteAgain` or `Breaking`.**
+On 2026-12-05: 34 lines routed again across MSL, none fell back; throughComponent 26 to 2,
+onAnotherLine 13 to 0 (6 of them own lines along a base's, which the report holds to since the
+inheritance review), noLine 4 to 0, and every other line untouched.
+
+`RoutingEachClassWhole_WithAndWithoutUntangling_IsWrittenOut` routes each class's own connects
+together, as the image routes a class with no lines, three ways - plain, untangled
+(`GridSearch.Untangle`), and untangled then nudged (`Nudger`) - writing `route-faults-whole.txt`:
+crossings between nets, close runs between lines, segments hugging a component, faults and time for
+each. It fails if untangling or nudging ever adds a crossing. **Run it after changing `Untangle`,
+`Nudger` or `RouteTogether`.** On 2026-12-05, after the branch review: crossings 1,123 to 1,068 to
+1,068; close runs 534 to 548 to 252; hugs 2,061 to 2,062 to 722; faults 15 to 13; no time added.
+
 ## "Where is the time actually going?" — `dotnet-trace`
 
 `mlqt check --timings` says which *phase* a run spent its time in, and the application log keeps the
