@@ -9,6 +9,7 @@ using ModelicaGraph;
 using ModelicaGraph.DataTypes;
 using ModelicaParser.Comparison;
 using Moq;
+using MudBlazor;
 using RevisionControl;
 using Xunit;
 
@@ -279,6 +280,12 @@ public class LibraryBrowserChangeMarkerTests : MlqtComponentTestBase
     /// With it inside the <c>try</c>, every retry rethrew the first click's exception from its wait,
     /// and the fifth let it out: the Windows coverage run of 2026-12-05 shows one exception rethrown
     /// four times from <c>WaitForAssertion</c>.</para>
+    ///
+    /// <para><b>The chip is found through its own component, not the browser's markup.</b> With only
+    /// the click retried, the next Windows run failed on the same handler id five times running: the
+    /// browser's markup went on carrying it however often the dispatcher was yielded to. bUnit rebuilds
+    /// a component's markup from the renderer's current frames when <c>FindComponents</c> hands it out,
+    /// so the chip found that way, on the dispatcher, carries the handler the renderer has now.</para>
     /// </remarks>
     private static void ClickFilterChip(IRenderedComponent<LibraryBrowser> browser, int index)
     {
@@ -288,7 +295,8 @@ public class LibraryBrowserChangeMarkerTests : MlqtComponentTestBase
         {
             try
             {
-                browser.InvokeAsync(() => browser.FindAll(".mlqt-change-filter .mud-chip")[index].Click())
+                browser.InvokeAsync(() => browser.FindComponents<MudChip<LibraryBrowser.ChangeFilter>>()[index]
+                        .Find(".mud-chip").Click())
                     .GetAwaiter().GetResult();
                 return;
             }
