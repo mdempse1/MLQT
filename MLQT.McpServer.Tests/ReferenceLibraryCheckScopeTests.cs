@@ -193,6 +193,32 @@ public class ReferenceLibraryCheckScopeTests
     }
 
     [Fact]
+    public async Task AReferenceLibrarysResources_AreNotAnalysed_ByTheServersResourceService()
+    {
+        // The service AddMlqtMcpServer builds leaves a reference library's resource references out
+        // when it analyses (ReferenceOnlyScope), beneath the tool's own scoping. The test host built
+        // the parameterless service, which leaves out stubs only, so nothing held the server to it.
+        using var host = new TestHost();
+        foreach (var (name, model, reference) in new[] { ("P", "A", false), ("Q", "B", true) })
+        {
+            var dir = host.WriteLibraryDir(new Dictionary<string, string>
+            {
+                ["package.mo"] = $"within;\npackage {name} \"x\"\n  model {model} \"y\"\n    parameter String f = " +
+                                 $"Modelica.Utilities.Files.loadResource(\"modelica://{name}/Resources/missing.txt\") \"data\";\n" +
+                                 $"  end {model};\nend {name};\n",
+            });
+            (await host.Libraries.AddLibraryFromDirectoryAsync(dir)).IsReferenceOnly = reference;
+        }
+
+        var res = ToolAssert.Ok<ResourceWarningsResult>(Assert.IsType<CheckFacadeResult>(
+            await Tools(host).Check(checks: ["resources"])).Resources!);
+
+        Assert.Equal(["P.A"], res.Warnings.Select(w => w.ModelId).Distinct());
+        Assert.Contains(host.Resources.GetWarnings(), w => w.ModelId == "P.A");
+        Assert.DoesNotContain(host.Resources.GetWarnings(), w => w.ModelId == "Q.B");
+    }
+
+    [Fact]
     public async Task ListFindings_LeavesOutAReferenceLibrarysParseErrors()
     {
         // The desktop app and the CLI list only the user's; mlqt_list_findings listed every library's.
