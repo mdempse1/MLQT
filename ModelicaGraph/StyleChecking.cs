@@ -547,9 +547,10 @@ public static class StyleChecking
 
         // A base that resolves to nothing is one MLQT cannot see - a library not loaded, most often -
         // and may well draw an icon. Cannot tell is not reported (the three-state rule), so it counts
-        // as having one; it is a settled answer, not a truncated one.
+        // as having one; it is a settled answer, not a truncated one. A name the language itself
+        // defines (ExternalObject, Real) is no such base: it is known, and draws nothing.
         if (resolvedId == null)
-            return IconWalkResult.CannotTell;
+            return TypeResolver.IsPredefined(baseClassName) ? IconWalkResult.NotFound : IconWalkResult.CannotTell;
 
         if (iconInChain.TryGetValue(resolvedId, out var cached))
             return cached ? IconWalkResult.Found : IconWalkResult.NotFound;

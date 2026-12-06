@@ -1414,6 +1414,19 @@ end TestModel;
         Assert.True(result);
     }
 
+    [Theory]
+    [InlineData("ExternalObject")]
+    [InlineData("Real")]
+    public void CreateBaseClassHasIconCallback_ANameTheLanguageDefines_HasNoIcon(string baseName)
+    {
+        // Not a library that is not loaded: the language's own class, which draws nothing. MSL's
+        // ExternalCombiTable1D extends ExternalObject, and its generated documentation says no icon.
+        var graph = new DirectedGraph();
+        var callback = StyleChecking.CreateBaseClassHasIconCallback(graph)!;
+
+        Assert.False(callback(baseName, "MyPackage.MyModel"));
+    }
+
     private const string IconBase = """
         model BaseModel "A base"
           annotation(Icon(graphics={Rectangle(extent={{-80,-80},{80,80}})}));
