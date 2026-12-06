@@ -21,12 +21,15 @@ namespace MLQT.McpServer.Tools;
 public sealed class SuppressionTools
 {
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService? _repositories;
     private readonly IExternalResourceService _resources;
     private readonly SessionState _session;
 
-    public SuppressionTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session)
+    public SuppressionTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session,
+        IRepositoryService? repositories = null)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _resources = resources;
         _session = session;
     }
@@ -38,7 +41,7 @@ public sealed class SuppressionTools
         string? reason = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "suppress a rule") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "suppress a rule") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(ruleId))
@@ -107,7 +110,7 @@ public sealed class SuppressionTools
         string? reason = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "accept a spelling") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "accept a spelling") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(word))

@@ -26,6 +26,7 @@ public sealed class ClassFacadeTools
         ["info", "source", "interface", "elements", "behavior", "connections", "documentation", "layout", "resources"];
 
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService? _repositories;
     private readonly ClassQueryTools _classes;
     private readonly ViewTools _views;
     private readonly StructureEditTools _structure;
@@ -36,17 +37,18 @@ public sealed class ClassFacadeTools
     private readonly SessionState _session;
 
     public ClassFacadeTools(ILibraryDataService libraries, IExternalResourceService resources,
-        IImpactAnalysisService impact, SessionState session)
+        IImpactAnalysisService impact, SessionState session, IRepositoryService? repositories = null)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _session = session;
         _dependencies = new DependencyTools(libraries, impact, resources, session);
         _classes = new ClassQueryTools(libraries);
         _views = new ViewTools(libraries);
-        _structure = new StructureEditTools(libraries, resources, session);
-        _diagram = new DiagramTools(libraries, resources, session);
+        _structure = new StructureEditTools(libraries, resources, session, repositories);
+        _diagram = new DiagramTools(libraries, resources, session, repositories);
         _resources = new ResourceTools(libraries, resources, session);
-        _edit = new EditTools(libraries, resources, session);
+        _edit = new EditTools(libraries, resources, session, repositories);
     }
 
     [McpServerTool(Name = "mlqt_get_class", ReadOnly = true, OpenWorld = false)]
@@ -280,7 +282,7 @@ public sealed class ClassFacadeTools
         [Description("Return what would change without writing. Default false.")] bool preview = false)
     {
         // First, as every editing tool does: a read-only class is refused whatever was asked of it.
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "rename, move or delete this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "rename, move or delete this class") is { } readOnlyClass)
             return readOnlyClass;
 
         // Each finds the classes to rewrite, or to report, from the dependency graph; the consolidated set

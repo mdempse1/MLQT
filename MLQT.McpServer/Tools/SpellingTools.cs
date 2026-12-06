@@ -215,7 +215,7 @@ public sealed class SpellingTools
         string newWord,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "correct spelling in this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "correct spelling in this class") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(oldWord) || string.IsNullOrEmpty(newWord))

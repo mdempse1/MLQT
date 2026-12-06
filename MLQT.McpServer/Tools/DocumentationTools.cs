@@ -20,12 +20,15 @@ namespace MLQT.McpServer.Tools;
 public sealed class DocumentationTools
 {
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService? _repositories;
     private readonly IExternalResourceService _resources;
     private readonly SessionState _session;
 
-    public DocumentationTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session)
+    public DocumentationTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session,
+        IRepositoryService? repositories = null)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _resources = resources;
         _session = session;
     }
@@ -35,13 +38,13 @@ public sealed class DocumentationTools
         string description,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "set the description") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "set the description") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrEmpty(description))
             return new ToolError("description must be non-empty.");
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -73,13 +76,13 @@ public sealed class DocumentationTools
         string description,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "set a component description") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "set a component description") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrEmpty(description))
             return new ToolError("description must be non-empty.");
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -112,13 +115,13 @@ public sealed class DocumentationTools
         string? revisions = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "set the documentation") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "set the documentation") is { } readOnlyClass)
             return readOnlyClass;
 
         if (info is null && revisions is null)
             return new ToolError("Provide info and/or revisions.");
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 

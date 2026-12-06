@@ -24,12 +24,15 @@ public sealed class StructureEditTools
     private static readonly Regex IdentifierRegex = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService? _repositories;
     private readonly IExternalResourceService _resources;
     private readonly SessionState _session;
 
-    public StructureEditTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session)
+    public StructureEditTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session,
+        IRepositoryService? repositories = null)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _resources = resources;
         _session = session;
     }
@@ -63,7 +66,7 @@ public sealed class StructureEditTools
         string? condition = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "add a component") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "add a component") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(type))
@@ -93,7 +96,7 @@ public sealed class StructureEditTools
             return new ToolError("constrainedBy (a constraining clause) is only valid for a replaceable " +
                                  "component — add 'replaceable' to prefix.");
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -150,10 +153,10 @@ public sealed class StructureEditTools
         string name,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "remove a component") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "remove a component") is { } readOnlyClass)
             return readOnlyClass;
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -228,10 +231,10 @@ public sealed class StructureEditTools
         string modifier,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "modify a component") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "modify a component") is { } readOnlyClass)
             return readOnlyClass;
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -267,12 +270,12 @@ public sealed class StructureEditTools
         string? comment = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "add an equation") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "add an equation") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(equation))
             return new ToolError("equation is required.");
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -293,13 +296,13 @@ public sealed class StructureEditTools
         string? comment = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "add a connection") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "add a connection") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(portA) || string.IsNullOrWhiteSpace(portB))
             return new ToolError("Both portA and portB are required.");
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -404,10 +407,10 @@ public sealed class StructureEditTools
         string portB,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "remove a connection") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "remove a connection") is { } readOnlyClass)
             return readOnlyClass;
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 

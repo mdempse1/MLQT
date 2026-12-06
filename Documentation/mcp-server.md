@@ -6,7 +6,7 @@ Where the desktop app is for a person working interactively, the MCP server is f
 
 The MCP server tells the AI agent:
 
-> Whenever you read, search, create or edit **Modelica code**, use these `mlqt_` tools rather than file tools, grep or the shell: every write is parse-checked, a rename or move rewrites every reference, files keep their encoding and line endings, and read-only libraries are refused. Beside a simulator's server, MLQT owns the source files and the simulator compiles and simulates them.
+> Whenever you read, search, create or edit **Modelica code**, use these `mlqt_` tools rather than file tools, grep or the shell: every write is parse-checked, a rename or move rewrites every reference, files keep their encoding and line endings, and read-only libraries, and those loaded for reference, are refused. Beside a simulator's server, MLQT owns the source files and the simulator compiles and simulates them.
 
 Generic version control (commit, log, push, branch) is intentionally delegated to your own Git/SVN CLI or to the MLQT desktop app. The server adds only what a plain CLI lacks: `mlqt_dependencies` maps a working copy's changes, or a revision's, to the classes they touched and what depends on them.
 
