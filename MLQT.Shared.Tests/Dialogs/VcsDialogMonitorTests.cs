@@ -147,6 +147,40 @@ public class VcsDialogMonitorTests : MlqtComponentTestBase
     }
 
     [Fact]
+    public async Task ASwitchStoppedPartWay_SaysTheWorkingCopyChanged_AndStaysOpen()
+    {
+        // An SVN switch stopped by a conflict or a locked file has rewritten files and reloaded
+        // nothing. The dialog returned without a word to its caller, so the libraries went on
+        // describing the branch the working copy had left. CreateBranchDialog always said so.
+        _repositories.Setup(r => r.SwitchBranchAsync("repo", "develop"))
+            .ReturnsAsync(new VcsOperationResult { Success = false, ErrorMessage = "locked", WorkingCopyChanged = true });
+
+        var (provider, dialog) = await ShowDialogAsync<SwitchBranchDialog>(Parameters());
+
+        await SelectBranch(provider, "develop");
+        await ClickButton(provider, "Switch");
+
+        provider.WaitForAssertion(() => Assert.Contains("locked", provider.Markup));
+        Assert.False(dialog.Result.IsCompleted);
+        Assert.True(_outcome.WorkingCopyChanged, "the switch rewrote files, and the outcome did not say so");
+    }
+
+    [Fact]
+    public async Task ASwitchRefusedBeforeWritingAnything_LeavesNothingToReload()
+    {
+        _repositories.Setup(r => r.SwitchBranchAsync("repo", "develop"))
+            .ReturnsAsync(new VcsOperationResult { Success = false, ErrorMessage = "no such branch" });
+
+        var (provider, _) = await ShowDialogAsync<SwitchBranchDialog>(Parameters());
+
+        await SelectBranch(provider, "develop");
+        await ClickButton(provider, "Switch");
+
+        provider.WaitForAssertion(() => Assert.Contains("no such branch", provider.Markup));
+        Assert.False(_outcome.WorkingCopyChanged);
+    }
+
+    [Fact]
     public async Task ACommitThatHadToUpdateFirst_SaysTheWorkingCopyChanged_AndHoldsTheMonitorOffForTheUpdate()
     {
         // An out-of-date SVN working copy is updated before the commit is tried again. That rewrites

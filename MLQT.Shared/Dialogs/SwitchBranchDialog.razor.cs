@@ -13,6 +13,15 @@ public partial class SwitchBranchDialog
     [Parameter]
     public string RepositoryId { get; set; } = "";
 
+    /// <summary>
+    /// What a switch that failed did to the working copy, which the caller learns however the dialog
+    /// closes (B296). A switch that succeeds reloads the libraries itself
+    /// (<see cref="IRepositoryService.SwitchBranchAsync"/>); one stopped part way - an SVN switch
+    /// interrupted by a conflict or a locked file - has rewritten files and reloaded nothing.
+    /// </summary>
+    [Parameter]
+    public VcsDialogOutcome Outcome { get; set; } = new();
+
     private string? _selectedBranch;
 
     /// <summary>Whether the selection is a tag, which switches into a detached HEAD (B193).</summary>
@@ -73,6 +82,8 @@ public partial class SwitchBranchDialog
 
             if (!result.Success)
             {
+                if (result.WorkingCopyChanged)
+                    Outcome.WorkingCopyChanged = true;
                 _errorMessage = result.ErrorMessage ?? "Failed to switch branch.";
                 return;
             }

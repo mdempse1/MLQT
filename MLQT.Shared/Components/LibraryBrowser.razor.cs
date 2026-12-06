@@ -1511,9 +1511,12 @@ public partial class LibraryBrowser : IDisposable
         if (Repository == null)
             return;
 
+        var repository = Repository;
+        var outcome = new VcsDialogOutcome();
         var parameters = new DialogParameters<SwitchBranchDialog>
         {
-            { x => x.RepositoryId, Repository.Id }
+            { x => x.RepositoryId, repository.Id },
+            { x => x.Outcome, outcome }
         };
         // Small, not the provider's Large default: the dialog is a list and a sentence, and
         // MudDialog grows to fit its content up to the cap - so selecting a tag, which adds a
@@ -1540,6 +1543,13 @@ public partial class LibraryBrowser : IDisposable
             // them - so all of them are analysed, not only this one (B301).
             foreach (var each in WorkingCopyOf(Repository))
                 NavState.VcsFilesChanged(each.Id);
+        }
+        else if (outcome.WorkingCopyChanged)
+        {
+            // A switch stopped part way has rewritten files and reloaded nothing, however the dialog
+            // was closed - which left the libraries describing the branch the working copy is no
+            // longer on. CreateBranchDialog's switch has always been handled this way.
+            await AfterVcsDialogAsync(repository, outcome, "branch switch");
         }
     }
 
