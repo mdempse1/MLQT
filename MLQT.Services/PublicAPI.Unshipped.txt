@@ -1,6 +1,8 @@
 #nullable enable
 MLQT.Services.ExternalResourceService.ExternalResourceService(MLQT.Services.Interfaces.ILibraryDataService! libraries, MLQT.Services.Interfaces.IRepositoryService! repositories) -> void
 MLQT.Services.Helpers.ChildOrder
+static MLQT.Services.Checking.ReferenceOnlyScope.IsUsersClass(MLQT.Services.Interfaces.ILibraryDataService! libraries, MLQT.Services.Interfaces.IRepositoryService? repositories) -> System.Func<string!, bool>!
+static MLQT.Services.Checking.ReferenceOnlyScope.IsUsersLibrary(MLQT.Services.DataTypes.LoadedLibrary! library, MLQT.Services.Interfaces.IRepositoryService? repositories) -> bool
 static MLQT.Services.Checking.ReferenceOnlyScope.UsersLibraries(MLQT.Services.Interfaces.ILibraryDataService! libraries, MLQT.Services.Interfaces.IRepositoryService? repositories) -> System.Collections.Generic.IReadOnlyList<MLQT.Services.DataTypes.LoadedLibrary!>!
 static MLQT.Services.Helpers.ChildOrder.Sort(System.Collections.Generic.IEnumerable<ModelicaGraph.DataTypes.ModelNode!>! children, ModelicaGraph.DataTypes.ModelNode! parent) -> System.Collections.Generic.List<ModelicaGraph.DataTypes.ModelNode!>!
 static MLQT.Services.RepositoryService.WriteDefaultSettingsFile(string! repositoryRoot) -> string!

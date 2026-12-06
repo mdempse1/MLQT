@@ -624,6 +624,8 @@ public sealed class ViewTools
             // The named class keeps the errors the one-class form always gave: not found, or unreadable.
             if (Load(classId, out var root, out _, out var error))
                 return error!;
+            if (CheckScope.RefuseClass(_libraries, _repositories, root!.Id) is { } notTheUsers)
+                return notTheUsers;
             scopeId = root!.Id;
             scope = _libraries.GetAllModels().Where(m => ModelicaName.IsInSubtree(m.Id, root.Id));
         }
@@ -647,6 +649,8 @@ public sealed class ViewTools
                 var (library, error) = EntityResolver.ResolveLibrary(_libraries, libraryId);
                 if (error is not null)
                     return error;
+                if (CheckScope.RefuseLibrary(library!, _repositories) is { } notTheUsers)
+                    return notTheUsers;
                 scopeId = library!.Name;
                 scope = library.ModelIds.Select(_libraries.GetModelById).OfType<ModelNode>();
             }

@@ -4,10 +4,11 @@ using MLQT.McpServer.Tools;
 namespace MLQT.McpServer.Tests;
 
 /// <summary>
-/// <c>mlqt_check</c> given no target checks the user's own libraries: not one loaded for reference,
-/// which no other surface checks either. It took every library loaded, so its style, spelling and
-/// references checks reported on a reference library's readable classes, which the desktop app and
-/// the CLI never do. Named, a reference library is still checked - the caller asked for it.
+/// <c>mlqt_check</c> checks only the user's own Modelica source. Given no target it covers the user's
+/// libraries and leaves out those loaded for reference and the read-only ones; it took every library
+/// loaded, so its style, spelling and references checks reported on a reference library's readable
+/// classes, which the desktop app and the CLI never do. Named, a reference or read-only library, or a
+/// class of one, is refused with how to check it instead (decided 2026-12-06).
 /// </summary>
 public class ReferenceLibraryCheckScopeTests
 {
@@ -76,8 +77,10 @@ public class ReferenceLibraryCheckScopeTests
     }
 
     [Fact]
-    public async Task Named_AReferenceLibraryIsStillChecked()
+    public async Task Named_AReferenceLibraryIsRefused_ByEveryCheck()
     {
+        // Checking needs the source of a library the user works on (decided 2026-12-06). Naming one
+        // loaded for reference is refused, and the refusal says how to check it instead.
         using var host = new TestHost();
         await LoadReference(host);
         await LoadOurs(host);
@@ -85,10 +88,65 @@ public class ReferenceLibraryCheckScopeTests
         var res = Assert.IsType<CheckFacadeResult>(
             await Tools(host).Check(libraryId: "V", checks: ["style", "spelling", "references"]));
 
-        Assert.Equal(2, ToolAssert.Ok<CheckResult>(res.Style!).ModelsChecked);   // V, V.C
-        Assert.Contains(ToolAssert.Ok<SpellCheckResult>(res.Spelling!).Findings, f => f.ModelName == "V.C");
-        Assert.Equal(["V.C:Missing.Type"],
-            ToolAssert.Ok<ReferenceValidationResult>(res.References!).Unresolved.Select(u => $"{u.ClassId}:{u.Name}"));
+        foreach (var answer in new[] { res.Style, res.Spelling, res.References })
+        {
+            var error = Assert.IsType<ToolError>(answer).Error;
+            Assert.Contains("Library 'V' is loaded for reference", error);
+            Assert.Contains("load its source as a library of your own", error);
+        }
+    }
+
+    [Fact]
+    public async Task Named_AClassOfAReferenceLibraryIsRefused_ByEveryCheck()
+    {
+        using var host = new TestHost();
+        await LoadReference(host);
+        await LoadOurs(host);
+
+        var res = Assert.IsType<CheckFacadeResult>(
+            await Tools(host).Check(classId: "V.C", checks: ["style", "spelling", "references"]));
+
+        foreach (var answer in new[] { res.Style, res.Spelling, res.References })
+            Assert.Contains("Class 'V.C' is in library 'V', which is loaded for reference",
+                Assert.IsType<ToolError>(answer).Error);
+
+        // Nothing about it was recorded either.
+        Assert.DoesNotContain(host.CodeReview.LogMessages, m => m.ModelName.StartsWith("V", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Named_AReadOnlyLibraryOrItsClassIsRefused_AsHavingNoSource()
+    {
+        using var host = new TestHost();
+        var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = Vendors });
+        var library = await host.Libraries.AddLibraryFromDirectoryAsync(dir);
+        library.ReadOnlySource = ModelicaGraph.ReadOnlySourceKind.Supplied;
+        await LoadOurs(host);
+
+        var byLibrary = Assert.IsType<CheckFacadeResult>(await Tools(host).Check(libraryId: "V"));
+        Assert.Contains("Library 'V' is read-only, with no Modelica source", Assert.IsType<ToolError>(byLibrary.Style).Error);
+
+        var byClass = Assert.IsType<CheckFacadeResult>(await Tools(host).Check(classId: "V.C"));
+        Assert.Contains("which is read-only, with no Modelica source", Assert.IsType<ToolError>(byClass.Style).Error);
+    }
+
+    [Fact]
+    public async Task Named_AStubClassInTheUsersLibrary_IsRefused_AndTheUsersOwnClassIsChecked()
+    {
+        // A stub is MLQT's own reconstruction, wherever it sits; the class beside it is the user's.
+        using var host = new TestHost();
+        await LoadOurs(host);
+        host.Libraries.GetModelById("P.A")!.IsExternalStub = true;
+
+        var stub = Assert.IsType<CheckFacadeResult>(await Tools(host).Check(classId: "P.A"));
+        Assert.Contains("Class 'P.A' has no Modelica source", Assert.IsType<ToolError>(stub.Style).Error);
+
+        var ours = Assert.IsType<CheckFacadeResult>(await Tools(host).Check(classId: "P.B"));
+        Assert.Equal(1, ToolAssert.Ok<CheckResult>(ours.Style!).ModelsChecked);
+
+        // Not counted as checked in a library check either.
+        var library = Assert.IsType<CheckFacadeResult>(await Tools(host).Check(libraryId: "P"));
+        Assert.Equal(2, ToolAssert.Ok<CheckResult>(library.Style!).ModelsChecked);   // P, P.B
     }
 
     [Fact]

@@ -31,6 +31,11 @@ stdio; reuses the service layer with no UI at all.
   `EditFormatting.Defer()`, so the file is formatted once at the end and a later operation can name
   text an earlier one wrote as it was written. The settings are the repository's as last read: at
   load, and again by `mlqt_session`'s reload
+- **A check refuses what is not the user's source** (`Helpers/CheckScope.cs`): a library loaded for
+  reference, a read-only one, or a class of either, named to `mlqt_check`'s style, spelling or
+  references check, is refused with how to check it instead, and a check given no target leaves them
+  out (`ReferenceOnlyScope.UsersLibraries`). A new check taking a class or a library asks it first;
+  `SuppliedLibraryToolTests` accepts the refusal from the check methods alone
 - **The promised surface** is that method, its options (and the `ToolUsageLogger` they name) and the
   tool names (`MlqtMcpServerSurfaceTests`, `ToolNamingTests`), not the assembly's other public types
 

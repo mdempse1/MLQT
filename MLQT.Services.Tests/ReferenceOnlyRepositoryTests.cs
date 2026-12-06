@@ -574,6 +574,79 @@ public class ReferenceOnlyRepositoryTests : IDisposable
         Assert.Equal(["Vend", "P"], ReferenceOnlyScope.UsersLibraries(h.Libraries, null).Select(l => l.Name));
     }
 
+    [Fact]
+    public async Task IsUsersClass_IsFalseForAReferenceOrReadOnlyLibrarysClass_AndForAStub()
+    {
+        var h = Build();
+        var flagged = await h.Libraries.AddLibraryFromPathAsync(
+            Path.Combine(WriteLibrary("Flagged", "Flag"), "Flag"));
+        flagged.IsReferenceOnly = true;
+        var vendor = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Vendor", "Vend"), startMonitoring: false, isReferenceOnly: true);
+        await h.Repositories.LoadLibrariesAsync(vendor.Repository!.Id);
+        var supplied = await h.Libraries.AddLibraryFromPathAsync(
+            Path.Combine(WriteLibrary("Supplied", "Sup"), "Sup"));
+        supplied.ReadOnlySource = ModelicaGraph.ReadOnlySourceKind.Supplied;
+        var ours = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Ours"), startMonitoring: false, isReferenceOnly: false);
+        await h.Repositories.LoadLibrariesAsync(ours.Repository!.Id);
+
+        var isUsers = ReferenceOnlyScope.IsUsersClass(h.Libraries, h.Repositories);
+
+        Assert.False(isUsers("Flag.A"));
+        Assert.False(isUsers("Vend.A"));
+        Assert.False(isUsers("Sup.A"));
+        Assert.True(isUsers("P.A"));
+        Assert.True(isUsers("No.Such.Class"));   // claimed by no library: nothing says it is not the user's
+
+        h.Libraries.GetModelById("P.A")!.IsExternalStub = true;
+        Assert.False(ReferenceOnlyScope.IsUsersClass(h.Libraries, h.Repositories)("P.A"));
+
+        Assert.False(ReferenceOnlyScope.IsUsersLibrary(flagged, h.Repositories));
+        Assert.False(ReferenceOnlyScope.IsUsersLibrary(supplied, null));
+        Assert.True(ReferenceOnlyScope.IsUsersLibrary(h.Libraries.GetOwningLibrary("P")!, h.Repositories));
+    }
+
+    [Fact]
+    public async Task ARecheckByIdReachingOnlyAReferenceLibrary_StartsNoCheckAtAll()
+    {
+        // A reload reaches a reference library's classes by id. With no repository they were queued
+        // on a worker with no rules on: nothing was reported, but every class was parsed and walked
+        // for nothing, which is checking it in all but the result. Now no run starts.
+        var h = Build();
+        var reference = await h.Libraries.AddLibraryFromPathAsync(
+            Path.Combine(WriteLibrary("Vendor", "Vend"), "Vend"));
+        reference.IsReferenceOnly = true;
+
+        var started = 0;
+        h.Checking.OnProgressChanged += _ => Interlocked.Increment(ref started);
+
+        await h.Checking.CheckModelsAsync(reference.ModelIds.ToList(), h.Libraries.CombinedGraph);
+        await h.Checking.WaitForCompletionAsync();
+
+        Assert.Equal(0, Volatile.Read(ref started));
+        Assert.False(h.Checking.IsRunning);
+    }
+
+    [Fact]
+    public async Task ARecheckByIdOfTheUsersOwnClass_StillStartsOne()
+    {
+        // The control: the assertion above must not pass because a re-check by id never starts.
+        var h = Build();
+        var ours = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Ours"), startMonitoring: false, isReferenceOnly: false);
+        await h.Repositories.LoadLibrariesAsync(ours.Repository!.Id);
+        ours.Repository!.StyleSettings = new StyleCheckingSettings { ClassHasDescription = true };
+
+        var started = 0;
+        h.Checking.OnProgressChanged += _ => Interlocked.Increment(ref started);
+
+        await h.Checking.CheckModelsAsync(["P.A"], h.Libraries.CombinedGraph);
+        await h.Checking.WaitForCompletionAsync();
+
+        Assert.True(Volatile.Read(ref started) > 0);
+    }
+
     // ---- a writable repository whose .mlqt settings file cannot be written (B223) ---------------
 
     [Fact]

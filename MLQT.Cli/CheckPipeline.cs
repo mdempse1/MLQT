@@ -230,6 +230,7 @@ internal static class CheckPipeline
         var seenModelIds = new HashSet<string>(StringComparer.Ordinal);
         var referenceLibraries = new List<string>();
         var loadedFromSource = new List<string>();
+        var encrypted = new List<string>();
         foreach (var path in libraryPaths)
         {
             LoadedLibrary library;
@@ -250,6 +251,7 @@ internal static class CheckPipeline
             if (library.SourceType == LibrarySourceType.EncryptedDirectory)
             {
                 ReportEncrypted(library, referenceLibraries, loadedFromSource, stderr);
+                encrypted.Add(library.Name);
                 continue;
             }
 
@@ -266,6 +268,19 @@ internal static class CheckPipeline
                 if (model is not null)
                     models.Add(model);
             }
+        }
+
+        // Checking needs Modelica source, and an encrypted library has none. A path holding only
+        // encrypted libraries therefore has nothing to check, and answering with "0 classes checked"
+        // and exit code 0 would pass a gate on code nobody looked at (decided 2026-12-06).
+        if (models.Count == 0 && encrypted.Count > 0)
+        {
+            stderr.WriteLine(
+                $"error: nothing to check under {libraryPath}: {string.Join(", ", encrypted)} " +
+                $"{(encrypted.Count == 1 ? "is an encrypted library" : "are encrypted libraries")}, with no " +
+                "Modelica source to check. Point mlqt check at a library's source; pass an encrypted library " +
+                "with --dependency to resolve references into it.");
+            return LoadResult.Failed(ExitCodes.Error);
         }
 
         // Dependencies are loaded into the SAME graph so references resolve — an inherited icon from

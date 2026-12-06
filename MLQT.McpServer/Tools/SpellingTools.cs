@@ -61,6 +61,8 @@ public sealed class SpellingTools
             var node = _libraries.GetModelById(classId);
             if (node is null)
                 return ToolDiagnostics.ClassNotFound(_libraries, classId);
+            if (CheckScope.RefuseClass(_libraries, _repositories, classId) is { } notTheUsers)
+                return notTheUsers;
             if (node.IsParseFailurePlaceholder)
                 return new ToolError($"Class '{classId}' failed to parse and cannot be spell-checked.");
 
@@ -114,6 +116,8 @@ public sealed class SpellingTools
             var (library, error) = EntityResolver.ResolveLibrary(_libraries, libraryId);
             if (error is not null)
                 return error;
+            if (CheckScope.RefuseLibrary(library!, _repositories) is { } notTheUsers)
+                return notTheUsers;
             targets = [library!];
         }
         else

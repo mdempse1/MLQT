@@ -205,8 +205,9 @@ internal static class ToolDiagnostics
     /// which is not the same as a check that found nothing.
     /// </summary>
     public static ToolError NoUsersLibrary(string whatFor) =>
-        new($"Nothing to {whatFor}: every library loaded is read-only or loaded for reference, and those " +
-            "are checked only when named. Give libraryId to check one of them.");
+        new($"Nothing to {whatFor}: every library loaded is read-only or loaded for reference, and MLQT " +
+            "checks only Modelica source you work on. To check one, load its source as a library of your " +
+            "own: a folder or repository that is not marked reference only.");
 
     /// <summary>Message for tools that need mlqt_dependencies to have run. Adapts to whether a
     /// library is even loaded yet.</summary>

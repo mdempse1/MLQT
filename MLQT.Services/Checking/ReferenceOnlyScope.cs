@@ -96,17 +96,51 @@ public static class ReferenceOnlyScope
     public static IReadOnlyList<LoadedLibrary> UsersLibraries(
         ILibraryDataService libraries, IRepositoryService? repositories)
     {
-        var referenceOnly = repositories is null
+        var referenceOnly = ReferenceOnlyRepositoryIds(repositories);
+        return libraries.Libraries
+            .Where(l => IsUsers(l, referenceOnly))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Whether a library may be checked at all: it is the user's own Modelica source - not read-only
+    /// (no source, only classes rebuilt from documentation or supplied from memory) and not loaded for
+    /// reference. <b>Checking needs the source of a library the user works on</b>, so a check that is
+    /// handed one of the others by name refuses it rather than checking it (decided 2026-12-06).
+    /// </summary>
+    /// <param name="repositories">Null when the caller has none, which leaves only the library's
+    /// own flags to answer.</param>
+    public static bool IsUsersLibrary(LoadedLibrary library, IRepositoryService? repositories) =>
+        IsUsers(library, ReferenceOnlyRepositoryIds(repositories));
+
+    /// <summary>
+    /// Whether a class may be checked: it is not rebuilt from documentation or supplied
+    /// (<c>ModelNode.IsExternalStub</c>), and the library that owns it
+    /// (<see cref="ILibraryDataService.GetOwningLibrary"/>) is the user's - see
+    /// <see cref="IsUsersLibrary"/>. A class no loaded library claims is the user's.
+    ///
+    /// <para>The reference-only repositories are read once, when the predicate is made, so it is cheap
+    /// to ask per class.</para>
+    /// </summary>
+    public static Func<string, bool> IsUsersClass(
+        ILibraryDataService libraries, IRepositoryService? repositories)
+    {
+        var referenceOnly = ReferenceOnlyRepositoryIds(repositories);
+        return modelId =>
+            libraries.GetModelById(modelId) is not { IsExternalStub: true }
+            && (libraries.GetOwningLibrary(modelId) is not { } owner || IsUsers(owner, referenceOnly));
+    }
+
+    private static bool IsUsers(LoadedLibrary library, IReadOnlySet<string> referenceOnlyRepositoryIds) =>
+        !library.IsReadOnly && !IsReference(library, referenceOnlyRepositoryIds);
+
+    private static HashSet<string> ReferenceOnlyRepositoryIds(IRepositoryService? repositories) =>
+        repositories is null
             ? new HashSet<string>(StringComparer.Ordinal)
             : repositories.Repositories
                 .Where(r => r.IsReferenceOnly)
                 .Select(r => r.Id)
                 .ToHashSet(StringComparer.Ordinal);
-
-        return libraries.Libraries
-            .Where(l => !l.IsReadOnly && !IsReference(l, referenceOnly))
-            .ToList();
-    }
 
     /// <summary>
     /// Whether a library is loaded only for reference — by its own flag, or by the repository it came

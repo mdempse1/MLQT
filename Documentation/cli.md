@@ -163,7 +163,9 @@ note: loaded VendorLibrary for reference resolution (not reported on)
 ```
 
 An encrypted library found *inside* the checked path is loaded the same way and likewise never
-reported on. A library shipping no documentation is called out rather than passed over silently:
+reported on: checking needs Modelica source, and an encrypted library has none. A path holding
+**only** encrypted libraries is therefore an error (exit code 2) naming them, not a pass over nothing.
+A library shipping no documentation is called out rather than passed over silently:
 
 ```
 warning: encrypted library 'VendorMultiBody' ships no usable documentation, so its classes cannot be

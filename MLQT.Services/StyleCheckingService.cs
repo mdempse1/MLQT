@@ -840,7 +840,13 @@ public class StyleCheckingService : IStyleCheckingService
         // Distinct: the same class queued twice is checked twice, because the workers run in
         // parallel and both entries can pass the already-checked guard before either sets it. The
         // result is a class's findings reported twice over.
-        var modelIdList = modelIds.Distinct(StringComparer.Ordinal).ToList();
+        //
+        // Only the user's own classes: one of a reference library or a read-only one arrives here
+        // whenever a reload reaches it, and with no repository it was queued with no rules on - which
+        // still parsed it and could still report its parse errors. Checking needs the source of a
+        // library the user works on (ReferenceOnlyScope.IsUsersClass).
+        var isUsers = ReferenceOnlyScope.IsUsersClass(_libraryDataService, _repositoryService);
+        var modelIdList = modelIds.Distinct(StringComparer.Ordinal).Where(isUsers).ToList();
         if (modelIdList.Count == 0)
             return;
 

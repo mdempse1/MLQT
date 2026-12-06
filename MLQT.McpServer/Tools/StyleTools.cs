@@ -210,6 +210,8 @@ public sealed class StyleTools
         var node = _libraries.GetModelById(classId);
         if (node is null)
             return ToolDiagnostics.ClassNotFound(_libraries, classId);
+        if (CheckScope.RefuseClass(_libraries, _repositories, classId) is { } notTheUsers)
+            return notTheUsers;
         var effective = settings?.ToSettings() ?? RepoSettingsForClass(classId);
         // A class that failed to parse still has something worth returning: the parse error itself.
         // Refusing outright left the caller unable to tell "no findings" from "never looked".
@@ -298,12 +300,14 @@ public sealed class StyleTools
             var (library, error) = EntityResolver.ResolveLibrary(_libraries, libraryId);
             if (error is not null)
                 return error;
+            if (CheckScope.RefuseLibrary(library!, _repositories) is { } notTheUsers)
+                return notTheUsers;
             targets = [library!];
         }
         else
         {
-            // The user's own libraries: a reference library is loaded so references resolve, and is
-            // checked by no surface. Named, it is checked - the caller asked for it.
+            // The user's own libraries: a reference or read-only library is loaded so references
+            // resolve, and is checked by no surface - named, it is refused above.
             targets = ReferenceOnlyScope.UsersLibraries(_libraries, _repositories).ToList();
             if (targets.Count == 0)
                 return ToolDiagnostics.NoUsersLibrary("check");
@@ -373,10 +377,12 @@ public sealed class StyleTools
                 // its own count: a mistyped library name then shows up as an unexpected number rather
                 // than as a quiet pass. Counted here, MSL reported 7,833 classes against the CLI's
                 // 6,677 for the identical run, the 1,156 being exactly what the settings excluded.
-                var parseable = models.Count(m => !m.IsParseFailurePlaceholder);
+                // A class rebuilt from documentation is not checked (LibraryCheckSession drops it), so
+                // it is not counted as checked either.
+                var parseable = models.Count(m => !m.IsParseFailurePlaceholder && !m.IsExternalStub);
                 checkable += parseable;
                 modelsChecked += parseable - models.Count(
-                    m => !m.IsParseFailurePlaceholder && effective.IsLibraryExcluded(m.Id));
+                    m => !m.IsParseFailurePlaceholder && !m.IsExternalStub && effective.IsLibraryExcluded(m.Id));
                 checkedIds.AddRange(models.Select(m => m.Id));
 
                 // Go through the same LibraryCheckSession facade the CLI uses so the per-class checks and

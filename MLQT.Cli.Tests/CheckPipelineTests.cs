@@ -317,6 +317,21 @@ public class CheckPipelineTests : IDisposable
         Assert.DoesNotContain("Sealed", stdout);
     }
 
+    [Fact]
+    public void APathHoldingOnlyAnEncryptedLibrary_IsAnError_NotAPass()
+    {
+        // Checking needs Modelica source. With none, "0 classes checked" and exit code 0 would pass a
+        // gate on code nobody looked at.
+        var encrypted = EncryptedLibrary("Commercial", "2.1", withHelp: true);
+
+        var (code, _, stderr) = Run("check", encrypted);
+
+        Assert.Equal(ExitCodes.Error, code);
+        Assert.Contains("nothing to check", stderr);
+        Assert.Contains("Commercial is an encrypted library", stderr);
+        Assert.Contains("--dependency", stderr);
+    }
+
     // ── spell checking against a dictionary that is not installed ──
 
     [Fact]

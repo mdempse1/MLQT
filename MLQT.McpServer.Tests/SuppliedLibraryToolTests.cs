@@ -243,6 +243,11 @@ public class SuppliedLibraryToolTests : IAsyncLifetime
                     case ToolError error when error.Error.Contains(Refusal, StringComparison.Ordinal):
                         refused++;
                         break;
+                    // A check refuses a class with no Modelica source to check (decided 2026-12-06):
+                    // that is its answer, and from any other tool it would be a defect.
+                    case ToolError error when error.Error.Contains(CheckScope.Refusal, StringComparison.Ordinal)
+                                              && IsACheck(name):
+                        break;
                     case ToolError error:
                         failures.Add($"{name}: neither answered nor refused as read-only: {error.Error}");
                         break;
@@ -286,6 +291,13 @@ public class SuppliedLibraryToolTests : IAsyncLifetime
         return name.StartsWith("mlqt_get_", StringComparison.Ordinal) || name == "mlqt_find" || name == "mlqt_browse" ||
                new[] { "Get", "List", "Search", "Find" }.Any(verb => method.StartsWith(verb, StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// The methods behind <c>mlqt_check</c>, which refuse a read-only class as having no source to
+    /// check (<see cref="CheckScope"/>) rather than as one that may not be edited.
+    /// </summary>
+    private static bool IsACheck(string name) =>
+        name is "mlqt_check" or "StyleTools.CheckClass" or "SpellingTools.SpellCheck" or "ViewTools.ValidateClassReferences";
 
     private List<string> SuppliedSources() =>
         [.. _host.Libraries.CombinedGraph.ModelNodes
