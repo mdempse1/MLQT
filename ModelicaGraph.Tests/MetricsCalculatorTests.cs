@@ -301,6 +301,43 @@ public class MetricsCalculatorTests
     }
 
     [Fact]
+    public void ComponentsBeforeClasses_AndDeclarationOrder_AreMeasuredByTheirRules()
+    {
+        // Rules since B181 and B252 with no dimension, so the Metrics tab and --min-coverage could
+        // not see a library that broke them.
+        var models = new[]
+        {
+            Model("Ordered",
+                "model Ordered\n" +
+                "  parameter Real k = 1;\n" +
+                "  Real x;\n" +
+                "  model Inner\n" +
+                "  end Inner;\n" +
+                "end Ordered;"),
+            Model("ClassFirst",
+                "model ClassFirst\n" +
+                "  model Inner\n" +
+                "  end Inner;\n" +
+                "  Real x;\n" +
+                "end ClassFirst;"),
+            Model("VariableFirst",
+                "model VariableFirst\n" +
+                "  Real x;\n" +
+                "  parameter Real k = 1;\n" +
+                "end VariableFirst;"),
+        };
+        var metrics = MetricsCalculator.Compute(BuildGraph(models), models);
+
+        var componentsFirst = Cov(metrics, "Components before classes");
+        Assert.Equal(3, componentsFirst.Eligible);
+        Assert.Equal(2, componentsFirst.Compliant);   // ClassFirst declares Inner before x
+
+        var declarations = Cov(metrics, "Declarations in order");
+        Assert.Equal(3, declarations.Eligible);
+        Assert.Equal(2, declarations.Compliant);      // VariableFirst has a variable before a parameter
+    }
+
+    [Fact]
     public void WideningTheTrackedSet_ReMeasures_RatherThanReadingAnUnmeasuredFactAsAGap()
     {
         // A class measured for one repository's rules must not answer "no icon" to a report that

@@ -27,6 +27,8 @@ public static class CoverageDimensions
         (CoverageDimension.Unit, "Unit"),
         (CoverageDimension.ImportsFirst, "Imports first"),
         (CoverageDimension.ExtendsAtTop, "Extends at top"),
+        (CoverageDimension.ComponentsBeforeClasses, "Components before classes"),
+        (CoverageDimension.DeclarationOrder, "Declarations in order"),
         (CoverageDimension.OneOfEachSection, "One of each section"),
         (CoverageDimension.InitialSectionsFirst, "Initial sections first"),
         (CoverageDimension.InitialSectionsLast, "Initial sections last"),
@@ -39,8 +41,10 @@ public static class CoverageDimensions
     /// by <c>ImportStatementsFirst</c>, and <c>StyleCheckingSettings.SeverityFor</c> resolves that
     /// (see <see cref="RuleDefinition.GovernedBy"/>). Naming the governor here instead would state the
     /// same coupling a second time, in a file that would not be edited when it changed.</summary>
-    private static string RuleFor(CoverageDimension dimension) => dimension switch
+    internal static string RuleFor(CoverageDimension dimension) => dimension switch
     {
+        CoverageDimension.ComponentsBeforeClasses => RuleIds.ComponentsBeforeClasses,
+        CoverageDimension.DeclarationOrder => RuleIds.DeclarationOrder,
         CoverageDimension.ClassDescription => RuleIds.ClassDescription,
         CoverageDimension.DocumentationInfo => RuleIds.ClassDocumentationInfo,
         CoverageDimension.DocumentationRevisions => RuleIds.ClassDocumentationRevisions,
@@ -69,11 +73,16 @@ public static class CoverageDimensions
     /// rather than satisfying it, and the report had to keep showing a gap that would be reintroduced
     /// on the next save. The renderer takes the convention now
     /// (<c>FormattingOptions.InitialSectionsLast</c>), so the dimension belongs with the others.</para>
+    ///
+    /// <para><c>ComponentsBeforeClasses</c> and <c>DeclarationOrder</c> are in here for the same
+    /// reason: the renderer writes both orders inside the one-of-each-section branch
+    /// (<c>FormattingOptions</c>), with the same type lookup the rule uses.</para>
     /// </summary>
     private const CoverageDimension FormatterRewrites =
         CoverageDimension.ImportsFirst | CoverageDimension.ExtendsAtTop
         | CoverageDimension.OneOfEachSection | CoverageDimension.InitialSectionsFirst
-        | CoverageDimension.InitialSectionsLast;
+        | CoverageDimension.InitialSectionsLast
+        | CoverageDimension.ComponentsBeforeClasses | CoverageDimension.DeclarationOrder;
 
     /// <summary>
     /// The dimensions to measure and report for a class in a repository configured this way.

@@ -205,6 +205,9 @@ public sealed class CoverageMeasurer
     // rule's 367s for the same questions about the same components (B261).
     private readonly Func<string, string, (bool IsRealDerived, bool TypeHasUnit)> _unitLookup;
 
+    // Whether a declared type is a simple type, for the declaration-order dimension.
+    private readonly Func<string, string, bool>? _isSimpleType;
+
     private int _measured;
 
     /// <summary>
@@ -239,6 +242,9 @@ public sealed class CoverageMeasurer
         _dimensions = dimensions;
         _honorSuppressions = honorSuppressions;
         _unitLookup = unitLookup ?? StyleChecking.CreateUnitLookup(graph)!;
+        // The type lookup the checker gives MLQT.Style.DeclarationOrder (StyleCheckContext), so the
+        // dimension and the rule place a declaration in the same group.
+        _isSimpleType = StyleChecking.CreateSimpleTypeLookup(graph);
         // For "has an icon" including icons inherited via `extends Modelica.Icons.*`.
         _inheritedIcon = StyleChecking.CreateBaseClassHasIconCallback(graph);
     }
@@ -473,7 +479,7 @@ public sealed class CoverageMeasurer
     /// what makes it coverage rather than a second finding count. Each visitor is asked for only what
     /// was requested, and one that nobody asked about is never run.
     /// </summary>
-    private static CoverageDimension MeasureLayout(
+    private CoverageDimension MeasureLayout(
         modelicaParser.Stored_definitionContext tree, string modelId, CoverageDimension needed)
     {
         var wanted = needed & CoverageDimension.Layout;
@@ -493,6 +499,10 @@ public sealed class CoverageMeasurer
             Run(new ImportStatementsFirst(true, basePackage));
         if ((wanted & CoverageDimension.ExtendsAtTop) != 0)
             Run(new ExtendsClausesAtTop(false, basePackage));
+        if ((wanted & CoverageDimension.ComponentsBeforeClasses) != 0)
+            Run(new ComponentsBeforeClasses(basePackage));
+        if ((wanted & CoverageDimension.DeclarationOrder) != 0)
+            Run(new DeclarationOrder(basePackage, _isSimpleType));
         if ((wanted & (CoverageDimension.InitialSectionsFirst | CoverageDimension.InitialSectionsLast)) != 0)
             Run(new InitialEquationFirst(
                 (wanted & CoverageDimension.InitialSectionsFirst) != 0,
@@ -511,6 +521,8 @@ public sealed class CoverageMeasurer
 
         if (broken.Contains(RuleIds.ImportStatementsFirst)) failed |= CoverageDimension.ImportsFirst;
         if (broken.Contains(RuleIds.ExtendsAtTop)) failed |= CoverageDimension.ExtendsAtTop;
+        if (broken.Contains(RuleIds.ComponentsBeforeClasses)) failed |= CoverageDimension.ComponentsBeforeClasses;
+        if (broken.Contains(RuleIds.DeclarationOrder)) failed |= CoverageDimension.DeclarationOrder;
         if (broken.Contains(RuleIds.OneOfEachSection)) failed |= CoverageDimension.OneOfEachSection;
         if (broken.Contains(RuleIds.InitialEqAlgoFirst)) failed |= CoverageDimension.InitialSectionsFirst;
         if (broken.Contains(RuleIds.InitialEqAlgoLast)) failed |= CoverageDimension.InitialSectionsLast;

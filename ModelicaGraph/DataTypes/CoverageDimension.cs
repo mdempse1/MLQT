@@ -32,11 +32,15 @@ public enum CoverageDimension
     InitialSectionsLast = 1 << 11,
     EquationAlgorithmNotMixed = 1 << 12,
     ConnectionsNotMixed = 1 << 13,
+    ComponentsBeforeClasses = 1 << 14,
+    DeclarationOrder = 1 << 15,
 
     /// <summary>The layout dimensions, which the formatter can rewrite and which are therefore
-    /// skipped for a class excluded from formatting — the style checker skips them there too.</summary>
+    /// skipped for a class excluded from formatting — the style checker skips them there too. One
+    /// for each rule of <c>RuleCatalog</c>'s Ordering category, which a test holds.</summary>
     Layout = ImportsFirst | ExtendsAtTop | OneOfEachSection | InitialSectionsFirst
-             | InitialSectionsLast | EquationAlgorithmNotMixed | ConnectionsNotMixed,
+             | InitialSectionsLast | EquationAlgorithmNotMixed | ConnectionsNotMixed
+             | ComponentsBeforeClasses | DeclarationOrder,
 
     All = ClassDescription | DocumentationInfo | DocumentationRevisions | Icon | ParameterDescription
           | ConstantDescription | Unit | Layout
