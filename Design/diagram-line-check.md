@@ -1,6 +1,6 @@
 # A check for badly drawn connection lines (B535)
 
-**Status: built on the connection-routing branch, waiting for the release.** The design for turning
+**Status: built, merged into `main` with the connection routing (PR #38), waiting for the release.** The design for turning
 the MCP server's route-fault report into a check that the desktop app, `mlqt check` and `mlqt_check`
 all run: a connection line through a component, along another connection's line, off its connector,
 or diagonal. Written 2026-12-05, after the connection-routing work (`Design/connection-routing.md`,

@@ -251,8 +251,8 @@ move the half of the router that locates connectors, and the report, down into M
 register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
 by default, with a component MLQT cannot see as "cannot tell". Its five decisions are taken (one
 rule per kind, `MLQT.Diagram.*`, a line's end more than one unit off its connector reported, no
-finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built on the B534
-branch** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
+finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built with B534,
+merged into `main` in PR #38** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
 `MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move, and traced: a cache for the run
 took the analyzer from 6.7 s to 1.9 s over MSL, about 2 s on a 3 s check. Checked over Buildings with
 MSL left out: it adds no finding there (546 against 744 with MSL), and the documentation has its

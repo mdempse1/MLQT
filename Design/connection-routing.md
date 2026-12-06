@@ -1,6 +1,6 @@
 # Connection routing — design note
 
-**Status: all six increments done (B534), on the branch, not yet released** - the route-fault report
+**Status: all six increments done (B534), merged into `main` (PR #38), not yet released** - the route-fault report
 (`RouteFaults`, in the layout view), the grid router (`GridSearch`) behind `add_connection` and the
 image, nets (fan-outs share a trunk, and the image dots a branch), the two new operations,
 `route_connections` and `set_connection_points`, with a move routing again a kept line it broke,
