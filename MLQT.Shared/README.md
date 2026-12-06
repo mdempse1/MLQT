@@ -20,9 +20,12 @@ The UI is built using MudBlazor for Material Design components.
 `AppState` is a centralized state container registered as a singleton. Components subscribe to its events for cross-component communication.
 
 ```csharp
-@inject AppState AppState
+// MyPanel.razor.cs - logic goes in the code-behind, and services are [Inject] properties a test can
+// set, never @inject directives (CODING_GUIDELINES.md §Blazor Patterns)
+public partial class MyPanel : IDisposable
+{
+    [Inject] private AppState AppState { get; set; } = null!;
 
-@code {
     protected override void OnInitialized()
     {
         AppState.OnChangeModel += HandleModelChanged;
@@ -30,11 +33,8 @@ The UI is built using MudBlazor for Material Design components.
 
     private async void HandleModelChanged()
     {
-        await InvokeAsync(() =>
-        {
-            // Access AppState.ModelID for the newly selected model
-            StateHasChanged();
-        });
+        // Read AppState.ModelID for the newly selected model
+        await InvokeAsync(StateHasChanged);
     }
 
     public void Dispose()
@@ -140,7 +140,6 @@ that `Layout/MainLayout.razor` hosts.
 | `SettingsRepositories.razor` | Repositories and their per-repository rules: style, formatting, naming, spell-check languages |
 | `SettingsRepositoryDictionary.razor` | A repository's accepted spellings (`.mlqt/dictionary.txt`) |
 | `RuleSeverityRow.razor` | One rule's row in the repository rule settings |
-| `ProgressDialog.razor` | A dialog the application opens and closes while work runs; use it rather than a bound `MudDialog`, which a fast operation leaves on screen |
 
 ### Other folders
 
@@ -162,8 +161,11 @@ CI. `SettingsStyleChecking.razor` was the global page and has been removed.
 - Use **Dense** styling options
 - Use minimal padding and margin spacing
 - RowStack components should have `spacing=0`
-- Use `Typo.body1` for all text except code
-- Use `Typo.body2` for code
+- `Typo.body1` for ordinary text and `Typo.body2` for code, file paths and values beside a label,
+  under a hierarchy of `h6`, `subtitle1`, `subtitle2` and `caption` that `MLQT.Shared/CLAUDE.md`
+  sets out
+- A dialog the application opens and closes while work runs is `MLQT.UI.Theme`'s `ProgressDialog`,
+  not a bound `MudDialog`, which a fast operation leaves on screen
 
 ### Thread Safety in Components
 
@@ -187,13 +189,14 @@ MIT License — see [LICENSE](../LICENSE) for details.
 ## Dependencies
 
 **NuGet Packages:**
-- MudBlazor 9.11.0
 - Microsoft.AspNetCore.Components.Web 10.0.9
 - NLog 6.1.3
+- MudBlazor, through `MLQT.UI.Theme`, which alone pins its version
 
 **Project References:**
 - DymolaInterface
 - MLQT.Services
+- MLQT.UI.Theme
 - ModelicaParser
 - ModelicaGraph
 - OpenModelicaInterface
