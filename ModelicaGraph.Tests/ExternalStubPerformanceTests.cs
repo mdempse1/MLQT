@@ -123,7 +123,8 @@ public class ExternalStubPerformanceTests
             Assert.True(callback("Lib.Middle", "Lib.Leaf"));
             Assert.True(callback("Lib.WithIcon", "Lib.Middle"));
             Assert.False(callback("Lib.NoIcon", "Lib.Leaf"));
-            Assert.False(callback("Lib.Missing", "Lib.Leaf"));
+            // A base that resolves to nothing is not judged: it counts as having an icon.
+            Assert.True(callback("Lib.Missing", "Lib.Leaf"));
         }
     }
 
