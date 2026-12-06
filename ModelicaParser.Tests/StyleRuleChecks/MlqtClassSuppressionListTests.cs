@@ -161,6 +161,23 @@ public class MlqtClassSuppressionListTests
     }
 
     [Fact]
+    public void ARemovalThatWouldBreakTheFile_IsRefused_AndTheFileIsUnchanged()
+    {
+        // A comment after the comma before the last __MLQT argument stands between that argument and
+        // the comma, so the splice finds no comma to take with it and leaves `reason="why", /* c */ )`
+        // - a dangling comma, and a syntax error. The result is re-parsed before it is handed back,
+        // so the user's file is never written with it.
+        const string code = "model Foo\n  annotation(__MLQT(format=false, reason=\"why\", /* c */ suppress=\"A\"));\nend Foo;";
+        Assert.Empty(ModelicaParserHelper.ParseWithErrors(code).errors);
+
+        Assert.False(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error));
+
+        Assert.Equal(code, result);
+        Assert.Equal("the change would have left the file unparseable, so it was not made", error);
+    }
+
+    [Fact]
     public void AClassThatIsNotThere_IsReported()
     {
         Assert.False(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
