@@ -10,33 +10,23 @@ namespace ModelicaParser.StyleRules;
 /// </summary>
 public class OneOfEachSection : VisitorWithModelNameTracking
 {
-    private readonly bool _onePublicSection;
-    private readonly bool _oneProtectedSection;
-    private readonly bool _oneEquationSection;
-    private readonly bool _oneInitialEquationSection;
+    private readonly bool _oneOfEachSection;
     private readonly bool _allowEquationAndAlgorithm;
 
     /// <summary>
     /// Creates a new instance with the specified options and optional base package prefix.
     /// </summary>
-    /// <param name="onePublicSection">Check for single public section.</param>
-    /// <param name="oneProtectedSection">Check for single protected section.</param>
-    /// <param name="oneEquationSection">Check for single equation section.</param>
-    /// <param name="oneInitialEquationSection">Check for single initial equation section.</param>
+    /// <param name="oneOfEachSection">Report a second public, protected, equation, algorithm, initial
+    /// equation or initial algorithm section. One switch, as the setting is: the four flags this took
+    /// were always given the same value.</param>
     /// <param name="allowEquationAndAlgorithm">Allow both equation and algorithm sections.</param>
     /// <param name="basePackage">The package prefix to use when the code doesn't have a within clause.</param>
     public OneOfEachSection(
-        bool onePublicSection,
-        bool oneProtectedSection,
-        bool oneEquationSection,
-        bool oneInitialEquationSection,
+        bool oneOfEachSection,
         bool allowEquationAndAlgorithm,
         string basePackage = "") : base(basePackage)
     {
-        _onePublicSection = onePublicSection;
-        _oneProtectedSection = oneProtectedSection;
-        _oneEquationSection = oneEquationSection;
-        _oneInitialEquationSection = oneInitialEquationSection;
+        _oneOfEachSection = oneOfEachSection;
         _allowEquationAndAlgorithm = allowEquationAndAlgorithm;
     }
 
@@ -101,7 +91,7 @@ public class OneOfEachSection : VisitorWithModelNameTracking
 
     private void CheckPublicSection(modelicaParser.CompositionContext context, SectionTracker tracker)
     {
-        if (tracker.PublicSection == 1 && _onePublicSection)
+        if (tracker.PublicSection == 1 && _oneOfEachSection)
         {
             AddFinding(context.Start.Line, "This class contains more than 1 public section", RuleIds.OneOfEachSection);
         }
@@ -109,7 +99,7 @@ public class OneOfEachSection : VisitorWithModelNameTracking
 
     private void CheckProtectedSection(modelicaParser.CompositionContext context, SectionTracker tracker)
     {
-        if (tracker.ProtectedSection == 1 && _oneProtectedSection)
+        if (tracker.ProtectedSection == 1 && _oneOfEachSection)
         {
             AddFinding(context.Start.Line, "This class contains more than 1 protected section", RuleIds.OneOfEachSection);
         }
@@ -119,7 +109,7 @@ public class OneOfEachSection : VisitorWithModelNameTracking
     {
         if (isInitial)
         {
-            if (tracker.InitialEquationSection == 1 && _oneInitialEquationSection)
+            if (tracker.InitialEquationSection == 1 && _oneOfEachSection)
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 initial equation section", RuleIds.OneOfEachSection);
             }
@@ -129,7 +119,7 @@ public class OneOfEachSection : VisitorWithModelNameTracking
         }
         else
         {
-            if (tracker.EquationSection == 1 && _oneEquationSection)
+            if (tracker.EquationSection == 1 && _oneOfEachSection)
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 equation section", RuleIds.OneOfEachSection);
             }
@@ -143,7 +133,7 @@ public class OneOfEachSection : VisitorWithModelNameTracking
     {
         if (isInitial)
         {
-            if (tracker.InitialAlgorithmSection == 1 && _oneInitialEquationSection)
+            if (tracker.InitialAlgorithmSection == 1 && _oneOfEachSection)
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 initial algorithm section", RuleIds.OneOfEachSection);
             }
@@ -153,7 +143,7 @@ public class OneOfEachSection : VisitorWithModelNameTracking
         }
         else
         {
-            if (tracker.AlgorithmSection == 1 && _oneEquationSection)
+            if (tracker.AlgorithmSection == 1 && _oneOfEachSection)
             {
                 AddFinding(context.Start.Line, "This class contains more than 1 algorithm section", RuleIds.OneOfEachSection);
             }

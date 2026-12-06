@@ -9,17 +9,17 @@ namespace ModelicaParser.StyleRules;
 public class ExtendsClausesAtTop : VisitorWithModelNameTracking
 {
     private readonly Stack<bool> _foundOtherElement = new();
-    private readonly bool _extendsFirst;
     private bool _foundExtends;
 
     /// <summary>
-    /// Creates a new instance with the specified options and optional base package prefix.
+    /// Creates a new instance with an optional base package prefix. Imports come first and extends
+    /// clauses next, the order <c>MLQT.Style.ImportStatementsFirst</c> governs and the formatter
+    /// writes. An <c>extendsFirst</c> switch that put extends ahead of imports was removed: no caller
+    /// ever passed true, and the formatter has no such order.
     /// </summary>
-    /// <param name="extendsFirst">Whether extends clauses should be first</param>
     /// <param name="basePackage">The package prefix to use when the code doesn't have a within clause</param>
-    public ExtendsClausesAtTop(bool extendsFirst, string basePackage = "") : base(basePackage)
+    public ExtendsClausesAtTop(string basePackage = "") : base(basePackage)
     {
-        _extendsFirst = extendsFirst;
     }
 
     protected override void OnClassEntered()
@@ -37,11 +37,7 @@ public class ExtendsClausesAtTop : VisitorWithModelNameTracking
     {
         if (context.import_clause() != null)
         {
-            if (_extendsFirst && !_foundOtherElement.Peek()) {
-                _foundOtherElement.Pop();
-                _foundOtherElement.Push(true);
-            }
-            if (_foundExtends && !_extendsFirst)
+            if (_foundExtends)
             {
                 AddFinding(context.Start.Line,
                     "This class does not have its import statements before its extends clauses",

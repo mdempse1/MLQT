@@ -11,7 +11,7 @@ public class OneOfEachSectionTests
   private List<LogMessage> CheckRule(string code, bool allowEquationAndAlgorithm)
   {
     var parseTree = ModelicaParserHelper.Parse(code);
-    var visitor = new OneOfEachSection(true, true, true, true, allowEquationAndAlgorithm);
+    var visitor = new OneOfEachSection(true, allowEquationAndAlgorithm);
     visitor.Visit(parseTree);
     return visitor.RuleFindings;
   }
@@ -544,7 +544,7 @@ end SimpleModel;
 
     var mix = Assert.Single(mixes);
     Assert.Contains($"both an {kind}algorithm and an {kind}equation section", mix.Summary);
-    Assert.Empty(CheckRule(code, true).Where(f => f.RuleId == RuleIds.DontMixEquationAndAlgorithm));
+    Assert.DoesNotContain(CheckRule(code, true), f => f.RuleId == RuleIds.DontMixEquationAndAlgorithm);
   }
 
   [Fact]

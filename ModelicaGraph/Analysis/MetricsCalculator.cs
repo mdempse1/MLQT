@@ -498,7 +498,7 @@ public sealed class CoverageMeasurer
         if ((wanted & CoverageDimension.ImportsFirst) != 0)
             Run(new ImportStatementsFirst(true, basePackage));
         if ((wanted & CoverageDimension.ExtendsAtTop) != 0)
-            Run(new ExtendsClausesAtTop(false, basePackage));
+            Run(new ExtendsClausesAtTop(basePackage));
         if ((wanted & CoverageDimension.ComponentsBeforeClasses) != 0)
             Run(new ComponentsBeforeClasses(basePackage));
         if ((wanted & CoverageDimension.DeclarationOrder) != 0)
@@ -512,7 +512,7 @@ public sealed class CoverageMeasurer
         {
             var sections = (wanted & CoverageDimension.OneOfEachSection) != 0;
             Run(new OneOfEachSection(
-                sections, sections, sections, sections,
+                sections,
                 allowEquationAndAlgorithm: (wanted & CoverageDimension.EquationAlgorithmNotMixed) == 0,
                 basePackage: basePackage));
         }

@@ -141,7 +141,7 @@ public static class StyleChecking
                     new ImportStatementsFirst(settings.ImportStatementsFirst, basePackage),
                     parsedCode, findings, timings);
 
-                RunRule(new ExtendsClausesAtTop(false, basePackage), parsedCode, findings, timings);
+                RunRule(new ExtendsClausesAtTop(basePackage), parsedCode, findings, timings);
             }
             // Its own switch, unlike ExtendsAtTop above: that one is governed by imports-first and
             // runs whenever it does, while this is a separate convention that happens to share the
@@ -167,7 +167,7 @@ public static class StyleChecking
             if (settings.OneOfEachSection || settings.DontMixEquationAndAlgorithm)
             {
                 RunRule(
-                    new OneOfEachSection(settings.OneOfEachSection, settings.OneOfEachSection, settings.OneOfEachSection, settings.OneOfEachSection, !settings.DontMixEquationAndAlgorithm, basePackage),
+                    new OneOfEachSection(settings.OneOfEachSection, !settings.DontMixEquationAndAlgorithm, basePackage),
                     parsedCode, findings, timings);
             }
             if (settings.DontMixConnections)

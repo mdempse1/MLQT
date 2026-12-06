@@ -9,10 +9,10 @@ namespace ModelicaParser.Tests.StyleRuleChecks;
 
 public class ExtendsFirstTests
 {
-    private List<LogMessage> CheckRule(string code, bool first)
+    private List<LogMessage> CheckRule(string code)
     {
         var parseTree = ModelicaParserHelper.Parse(code);
-        var visitor = new ExtendsClausesAtTop(first);
+        var visitor = new ExtendsClausesAtTop();
         visitor.Visit(parseTree);
         return visitor.RuleFindings;
     }
@@ -31,7 +31,7 @@ end SimpleModel;
 """;
 
         // Act
-        var ruleFindings = CheckRule(code, true);
+        var ruleFindings = CheckRule(code);
 
         // Assert
         Assert.Empty(ruleFindings);
@@ -51,7 +51,7 @@ end SimpleModel;
 """;
 
         // Act
-        var ruleFindings = CheckRule(code, true);
+        var ruleFindings = CheckRule(code);
 
         // Assert
         Assert.Single(ruleFindings);
@@ -74,55 +74,11 @@ end SimpleModel;
 """;
 
         // Act
-        var ruleFindings = CheckRule(code, true);
+        var ruleFindings = CheckRule(code);
 
         // Assert
         Assert.Single(ruleFindings);
         Assert.Contains("This class does not have its extends clauses at the top of the class",ruleFindings[0].Summary);
-    }
-
-    [Fact]
-    public void ExtendsBeforeImport_Correct()
-    {
-        // Arrange
-        var code = """
-model SimpleModel
-  extends BaseClass;
-  import Modelica.Units;
-  Real x "description here";
-equation
-  x=2;
-end SimpleModel;
-""";
-
-        // Act
-        var ruleFindings = CheckRule(code, true);
-
-        // Assert
-        Assert.Empty(ruleFindings);
-    }    
-
-
-    [Fact]
-    public void ExtendsBeforeImport_Wrong()
-    {
-        // Arrange
-        var code = """
-model SimpleModel
-  import Modelica.Units;
-  extends BaseClass;
-  Real x "description here";
-equation
-  x=2;
-end SimpleModel;
-""";
-
-        // Act
-        var ruleFindings = CheckRule(code, true);
-
-        // Assert
-        Assert.Single(ruleFindings);
-        Assert.Contains("This class does not have its extends clauses at the top of the class", ruleFindings[0].Summary);
     }
 
     [Fact]
@@ -140,7 +96,7 @@ end SimpleModel;
 """;
 
         // Act
-        var ruleFindings = CheckRule(code, false);
+        var ruleFindings = CheckRule(code);
 
         // Assert
         Assert.Empty(ruleFindings);
@@ -161,7 +117,7 @@ end SimpleModel;
 """;
 
         // Act
-        var ruleFindings = CheckRule(code, false);
+        var ruleFindings = CheckRule(code);
 
         // Assert
         Assert.Single(ruleFindings);
@@ -182,6 +138,6 @@ end SimpleModel;
 end R;
 """;
 
-        Assert.Empty(CheckRule(code, true));
+        Assert.Empty(CheckRule(code));
     }
 }
