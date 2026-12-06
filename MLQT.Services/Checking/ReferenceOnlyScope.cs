@@ -81,6 +81,34 @@ public static class ReferenceOnlyScope
     }
 
     /// <summary>
+    /// The libraries a check given no target covers: every one loaded that is the user's own - not
+    /// read-only (rebuilt from a vendor's documentation, or supplied from memory) and not loaded for
+    /// reference. In load order.
+    ///
+    /// <para>The MCP server's <c>mlqt_check</c> with no library took every library loaded, so its
+    /// style, spelling and reference checks reported on a reference library's readable classes, which
+    /// no other surface does. A read-only library's classes are all
+    /// <c>ModelNode.IsExternalStub</c>, which the per-class runner skips anyway; leaving the library
+    /// out as well keeps it out of the count of libraries checked.</para>
+    /// </summary>
+    /// <param name="repositories">Null when the caller has none, which leaves only the libraries'
+    /// own flags to answer.</param>
+    public static IReadOnlyList<LoadedLibrary> UsersLibraries(
+        ILibraryDataService libraries, IRepositoryService? repositories)
+    {
+        var referenceOnly = repositories is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : repositories.Repositories
+                .Where(r => r.IsReferenceOnly)
+                .Select(r => r.Id)
+                .ToHashSet(StringComparer.Ordinal);
+
+        return libraries.Libraries
+            .Where(l => !l.IsReadOnly && !IsReference(l, referenceOnly))
+            .ToList();
+    }
+
+    /// <summary>
     /// Whether a library is loaded only for reference — by its own flag, or by the repository it came
     /// from. Public because the question is also asked per library rather than per class: the metrics
     /// history is written per library, and a snapshot describing a vendor's code belongs in no file.

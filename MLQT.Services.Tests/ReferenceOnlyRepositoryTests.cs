@@ -1,4 +1,5 @@
 using ModelicaGraph;
+using ModelicaGraph.DataTypes;
 using MLQT.Services;
 using MLQT.Services.Checking;
 using MLQT.Services.DataTypes;
@@ -458,6 +459,119 @@ public class ReferenceOnlyRepositoryTests : IDisposable
 
         Assert.DoesNotContain("P.A", excluded);
         Assert.DoesNotContain("P", excluded);
+    }
+
+    // ---- the External Resources tab, and a check given no target -------------------------------
+
+    /// <summary>
+    /// A reference to a file nobody has, from <paramref name="modelId"/>: a missing-file warning
+    /// wherever the class's references are read.
+    /// </summary>
+    private string ReferToAMissingFile(LibraryDataService libraries, string modelId)
+    {
+        var graph = libraries.CombinedGraph;
+        var missing = Path.Combine(_dir, "nowhere", modelId + ".mat");
+        var node = graph.GetOrCreateResourceFileNode(missing);
+        graph.AddModelReferencesResource(modelId, node.Id, new ResourceEdge
+        {
+            RawPath = $"modelica://{modelId}/{modelId}.mat",
+            ReferenceType = ResourceReferenceType.LoadResource,
+        });
+        return missing;
+    }
+
+    [Fact]
+    public async Task TheResourcesTab_LeavesOutAReferenceLibrarysReferences_AndKeepsTheUsers()
+    {
+        // The tab read every resource edge in the graph, and dependency analysis makes one for every
+        // class loaded, so a reference library's missing files were counted among the user's warnings
+        // while MLQT.Resource.Missing reported none of them.
+        var h = Build();
+        var reference = await h.Libraries.AddLibraryFromPathAsync(
+            Path.Combine(WriteLibrary("Vendor", "Vend"), "Vend"));
+        reference.IsReferenceOnly = true;
+        var ours = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Ours"), startMonitoring: false, isReferenceOnly: false);
+        await h.Repositories.LoadLibrariesAsync(ours.Repository!.Id);
+        ReferToAMissingFile(h.Libraries, "Vend.A");
+        ReferToAMissingFile(h.Libraries, "P.A");
+
+        using var resources = new ExternalResourceService(h.Libraries, h.Repositories);
+        await resources.AnalyzeResourcesAsync(h.Libraries.CombinedGraph);
+
+        Assert.Equal(["P.A"], resources.GetAllResources().Select(r => r.ModelId));
+        Assert.Equal(["P.A"], resources.GetWarnings().Select(w => w.ModelId).Distinct());
+
+        // The incremental path, which a file refresh takes, the same.
+        await resources.AnalyzeResourcesForModelsAsync(["Vend.A", "P.A"], h.Libraries.CombinedGraph);
+
+        Assert.Equal(["P.A"], resources.GetAllResources().Select(r => r.ModelId));
+        Assert.Equal(["P.A"], resources.GetWarnings().Select(w => w.ModelId).Distinct());
+    }
+
+    [Fact]
+    public async Task TheResourcesTab_LeavesOutAReferenceOnlyRepositorysReferences()
+    {
+        var h = Build();
+        var vendor = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Vendor", "Vend"), startMonitoring: false, isReferenceOnly: true);
+        await h.Repositories.LoadLibrariesAsync(vendor.Repository!.Id);
+        ReferToAMissingFile(h.Libraries, "Vend.A");
+
+        using var resources = new ExternalResourceService(h.Libraries, h.Repositories);
+        await resources.AnalyzeResourcesAsync(h.Libraries.CombinedGraph);
+
+        Assert.Empty(resources.GetAllResources());
+        Assert.Empty(resources.GetWarnings());
+    }
+
+    [Fact]
+    public async Task TheResourcesTab_LeavesOutAnExternalStubsReferences_WithOrWithoutTheServices()
+    {
+        // A stub is known from the graph alone, so even the service made without the library and
+        // repository services leaves it out; the control is the same class not marked.
+        var h = Build();
+        await h.Libraries.AddLibraryFromPathAsync(Path.Combine(WriteLibrary("Ours"), "P"));
+        ReferToAMissingFile(h.Libraries, "P.A");
+
+        using var before = new ExternalResourceService();
+        await before.AnalyzeResourcesAsync(h.Libraries.CombinedGraph);
+        Assert.Single(before.GetWarnings());
+
+        h.Libraries.GetModelById("P.A")!.IsExternalStub = true;
+
+        using var bare = new ExternalResourceService();
+        await bare.AnalyzeResourcesAsync(h.Libraries.CombinedGraph);
+        using var full = new ExternalResourceService(h.Libraries, h.Repositories);
+        await full.AnalyzeResourcesAsync(h.Libraries.CombinedGraph);
+
+        Assert.Empty(bare.GetWarnings());
+        Assert.Empty(full.GetAllResources());
+        Assert.Empty(full.GetWarnings());
+    }
+
+    [Fact]
+    public async Task UsersLibraries_LeaveOutReferenceAndReadOnlyLibraries()
+    {
+        var h = Build();
+        var flagged = await h.Libraries.AddLibraryFromPathAsync(
+            Path.Combine(WriteLibrary("Flagged", "Flag"), "Flag"));
+        flagged.IsReferenceOnly = true;
+        var vendor = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Vendor", "Vend"), startMonitoring: false, isReferenceOnly: true);
+        await h.Repositories.LoadLibrariesAsync(vendor.Repository!.Id);
+        var supplied = await h.Libraries.AddLibraryFromPathAsync(
+            Path.Combine(WriteLibrary("Supplied", "Sup"), "Sup"));
+        supplied.ReadOnlySource = ModelicaGraph.ReadOnlySourceKind.Supplied;
+        var ours = await h.Repositories.AddRepositoryAsync(
+            WriteLibrary("Ours"), startMonitoring: false, isReferenceOnly: false);
+        await h.Repositories.LoadLibrariesAsync(ours.Repository!.Id);
+
+        Assert.Equal(["P"], ReferenceOnlyScope.UsersLibraries(h.Libraries, h.Repositories).Select(l => l.Name));
+
+        // With no repository service only the libraries' own flags answer: the reference-only
+        // repository's library then counts as the user's.
+        Assert.Equal(["Vend", "P"], ReferenceOnlyScope.UsersLibraries(h.Libraries, null).Select(l => l.Name));
     }
 
     // ---- a writable repository whose .mlqt settings file cannot be written (B223) ---------------

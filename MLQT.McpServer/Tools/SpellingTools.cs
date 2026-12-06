@@ -118,7 +118,10 @@ public sealed class SpellingTools
         }
         else
         {
-            targets = _libraries.Libraries.ToList();
+            // The user's own libraries, as the style check takes them with no target.
+            targets = ReferenceOnlyScope.UsersLibraries(_libraries, _repositories).ToList();
+            if (targets.Count == 0)
+                return ToolDiagnostics.NoUsersLibrary("spell-check");
         }
 
         var findings = new List<StyleFindingDto>();

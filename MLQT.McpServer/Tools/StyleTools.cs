@@ -302,7 +302,11 @@ public sealed class StyleTools
         }
         else
         {
-            targets = _libraries.Libraries.ToList();
+            // The user's own libraries: a reference library is loaded so references resolve, and is
+            // checked by no surface. Named, it is checked - the caller asked for it.
+            targets = ReferenceOnlyScope.UsersLibraries(_libraries, _repositories).ToList();
+            if (targets.Count == 0)
+                return ToolDiagnostics.NoUsersLibrary("check");
         }
 
         var graph = _libraries.CombinedGraph;

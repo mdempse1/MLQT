@@ -199,6 +199,15 @@ internal static class ToolDiagnostics
         return null;
     }
 
+    /// <summary>
+    /// The answer to a check given no target when every library loaded is read-only or loaded for
+    /// reference (<c>ReferenceOnlyScope.UsersLibraries</c>): there is nothing of the user's to check,
+    /// which is not the same as a check that found nothing.
+    /// </summary>
+    public static ToolError NoUsersLibrary(string whatFor) =>
+        new($"Nothing to {whatFor}: every library loaded is read-only or loaded for reference, and those " +
+            "are checked only when named. Give libraryId to check one of them.");
+
     /// <summary>Message for tools that need mlqt_dependencies to have run. Adapts to whether a
     /// library is even loaded yet.</summary>
     public static ToolError NotAnalyzed(ILibraryDataService libraries, string whatFor)

@@ -28,7 +28,15 @@ public sealed class ViewTools
 {
     private readonly ILibraryDataService _libraries;
 
-    public ViewTools(ILibraryDataService libraries) => _libraries = libraries;
+    // Only to say which libraries are loaded for reference when the references check is given no
+    // target; null leaves that to the libraries' own flags.
+    private readonly IRepositoryService? _repositories;
+
+    public ViewTools(ILibraryDataService libraries, IRepositoryService? repositories = null)
+    {
+        _libraries = libraries;
+        _repositories = repositories;
+    }
 
     internal object GetClassInterface(
         string classId,
@@ -586,7 +594,8 @@ public sealed class ViewTools
         static int SizeOf(ModelicaParser.DataTypes.BehaviorLine l) => l.Text.Length + l.LeadingComments.Sum(c => c.Length);
     }
 
-    /// <summary>The id of a references check given no target, which covers every library loaded.</summary>
+    /// <summary>The id of a references check given no target, which covers every library loaded that
+    /// is the user's own (<c>ReferenceOnlyScope.UsersLibraries</c>).</summary>
     internal const string EveryLibraryLoaded = "(every library loaded)";
 
     /// <summary>The largest page mlqt_check's references check returns; a bigger limit is clamped, not refused.</summary>
@@ -624,10 +633,14 @@ public sealed class ViewTools
                 return noLib;
             if (libraryId is null)
             {
-                // Every library loaded, as mlqt_check's style and spelling checks take no target. The id
-                // says so rather than listing them: mlqt_session lists what is loaded.
+                // Every library of the user's loaded, as mlqt_check's style and spelling checks take no
+                // target: not a read-only one, nor one loaded for reference. The id says so rather than
+                // listing them: mlqt_session lists what is loaded.
+                var users = ReferenceOnlyScope.UsersLibraries(_libraries, _repositories);
+                if (users.Count == 0)
+                    return ToolDiagnostics.NoUsersLibrary("check");
                 scopeId = EveryLibraryLoaded;
-                scope = _libraries.Libraries.SelectMany(l => l.ModelIds).Select(_libraries.GetModelById).OfType<ModelNode>();
+                scope = users.SelectMany(l => l.ModelIds).Select(_libraries.GetModelById).OfType<ModelNode>();
             }
             else
             {

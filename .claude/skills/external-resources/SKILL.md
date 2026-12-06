@@ -204,6 +204,14 @@ checkout carried its old references beside its new ones. `RemoveModelResourceEdg
 
 Reads from graph, generates warnings, monitors files.
 
+**Only the user's own classes' references.** Dependency analysis makes a resource edge for every class
+loaded, reference libraries included, and the tab used to read them all - so a vendor library's
+missing files were counted among the user's warnings while `MLQT.Resource.Missing`, scoped to the
+checked set, reported none. The edges of a reference library, a reference-only repository and an
+`IsExternalStub` class are now skipped (`ReferenceOnlyScope.ModelIds`, asked once per analysis). The
+host's constructor takes `ILibraryDataService` and `IRepositoryService`; `new ExternalResourceService()`
+skips stubs only. A reference *into* a reference library from the user's class is the user's, and kept.
+
 ```csharp
 await ExternalResourceService.AnalyzeResourcesAsync(graph);
 await ExternalResourceService.AnalyzeResourcesForModelsAsync(modelIds, graph);   // incremental

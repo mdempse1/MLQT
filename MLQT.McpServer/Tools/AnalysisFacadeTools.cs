@@ -39,7 +39,7 @@ public sealed class AnalysisFacadeTools
         _session = session;
         _style = new StyleTools(libraries, codeReview, repositories, customDictionary, dictionaryManager, session, baselineStatus);
         _spelling = new SpellingTools(libraries, repositories, customDictionary, dictionaryManager, resources, session);
-        _views = new ViewTools(libraries);
+        _views = new ViewTools(libraries, repositories);
         _resources = new ResourceTools(libraries, resources, session);
         _dependencies = new DependencyTools(libraries, impact, resources, session);
         _vcs = new VcsTools(libraries, repositories, impact, session);
@@ -47,7 +47,7 @@ public sealed class AnalysisFacadeTools
 
     [McpServerTool(Name = "mlqt_check", ReadOnly = true, OpenWorld = false)]
     [Description("Check Modelica code: one class (classId), a library (libraryId, or nothing for every one " +
-                 "loaded), or source text that is not in a file (source). checks picks what to run, default " +
+                 "loaded but read-only and reference libraries), or source text that is not in a file (source). checks picks what to run, default " +
                  "['style']: 'style' (the repository's style rules), 'spelling' (descriptions and documentation, " +
                  "with suggestions for each word flagged), 'references' (type names that do not resolve) and " +
                  "'resources' (files the loaded libraries refer to that are missing). Each check answers as its " +
@@ -59,7 +59,7 @@ public sealed class AnalysisFacadeTools
                  "This is a style and static check, not a compile check - the simulator does that.")]
     public async Task<object> Check(
         [Description("Optional: one class by full id.")] string? classId = null,
-        [Description("Optional: one library by name or id. With no target at all, every library loaded.")] string? libraryId = null,
+        [Description("Optional: one library by name or id. With no target at all, every library loaded except read-only and reference ones.")] string? libraryId = null,
         [Description("Optional: Modelica source text to check instead of a loaded class.")] string? source = null,
         [Description("Which checks, e.g. ['style', 'spelling']. Default ['style'].")] IReadOnlyList<string>? checks = null,
         [Description("Optional: style rules to use for this call, in the shape mlqt_style_settings returns.")]

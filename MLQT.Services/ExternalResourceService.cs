@@ -3,6 +3,7 @@ using ModelicaGraph;
 using ModelicaGraph.Analysis;
 using ModelicaGraph.DataTypes;
 using ModelicaParser.DataTypes;
+using MLQT.Services.Checking;
 using MLQT.Services.DataTypes;
 using MLQT.Services.Helpers;
 using MLQT.Services.Interfaces;
@@ -36,6 +37,51 @@ public class ExternalResourceService : IExternalResourceService, IDisposable
     private readonly TimeSpan _debounceInterval = TimeSpan.FromMilliseconds(500);
     private readonly List<ResourceFileChange> _pendingResourceChanges = new();
 
+    // Who is the user's: null where this service was made without the services that know, which
+    // leaves only the classes' own IsExternalStub flag to go by.
+    private readonly ILibraryDataService? _libraries;
+    private readonly IRepositoryService? _repositories;
+
+    /// <summary>
+    /// A service that leaves out only classes rebuilt from a vendor's documentation or supplied from
+    /// memory (<c>ModelNode.IsExternalStub</c>), which the graph alone can tell. A host should use
+    /// the other constructor, which leaves out reference libraries too.
+    /// </summary>
+    public ExternalResourceService()
+    {
+    }
+
+    /// <summary>
+    /// A service that leaves out the resource references of code the user has no say over: classes
+    /// rebuilt from a vendor's documentation or supplied from memory, and the classes of every
+    /// library loaded for reference (<see cref="ReferenceOnlyScope"/>).
+    ///
+    /// <para>The tab read every resource edge in the graph, and dependency analysis makes them for
+    /// every class loaded, so a reference library's missing files and absolute paths were counted
+    /// among the user's warnings while <c>MLQT.Resource.Missing</c> - whose decision the tab shares -
+    /// reported none of them. A reference <em>into</em> a reference library from the user's own class
+    /// is the user's, and stays.</para>
+    /// </summary>
+    public ExternalResourceService(ILibraryDataService libraries, IRepositoryService repositories)
+    {
+        _libraries = libraries;
+        _repositories = repositories;
+    }
+
+    /// <summary>
+    /// Whether a class's resource references are left out: asked of each edge's class. Built once
+    /// per analysis, because the reference-only set is a walk over every loaded library.
+    /// </summary>
+    private Func<string, bool> NotTheUsers(DirectedGraph graph)
+    {
+        var referenceOnly = _libraries is not null && _repositories is not null
+            ? ReferenceOnlyScope.ModelIds(_libraries, _repositories)
+            : [];
+
+        return modelId => referenceOnly.Contains(modelId)
+                          || graph.GetNode<ModelNode>(modelId) is { IsExternalStub: true };
+    }
+
     public async Task AnalyzeResourcesAsync(DirectedGraph graph)
     {
         lock (_lock)
@@ -47,8 +93,11 @@ public class ExternalResourceService : IExternalResourceService, IDisposable
         }
 
         // Read resource data from graph nodes and edges
+        var excluded = NotTheUsers(graph);
         foreach (var edge in graph.ResourceEdges)
         {
+            if (excluded(edge.ModelId))
+                continue;
             ProcessResourceEdge(graph, edge);
         }
 
@@ -71,8 +120,11 @@ public class ExternalResourceService : IExternalResourceService, IDisposable
         }
 
         // Read resource edges for the specified models
+        var excluded = NotTheUsers(graph);
         foreach (var modelId in modelIdList)
         {
+            if (excluded(modelId))
+                continue;
             var edges = graph.GetResourceEdgesForModel(modelId);
             foreach (var edge in edges)
             {
@@ -83,8 +135,8 @@ public class ExternalResourceService : IExternalResourceService, IDisposable
         // Also rebuild directory contents from all other models' directory edges
         foreach (var edge in graph.ResourceEdges)
         {
-            if (modelIdList.Contains(edge.ModelId))
-                continue; // Already processed above
+            if (modelIdList.Contains(edge.ModelId) || excluded(edge.ModelId))
+                continue; // Already processed above, or not the user's
 
             var node = graph.GetNode(edge.ResourceNodeId);
             if (node is ResourceDirectoryNode dirNode)

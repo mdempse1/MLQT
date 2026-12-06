@@ -73,6 +73,45 @@ public class MlqtServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task TheResourceService_AHostGets_LeavesOutAReferenceLibrarysReferences()
+    {
+        // ExternalResourceService has two constructors, and only the one taking the library and
+        // repository services knows which libraries are loaded for reference. This is what a host
+        // resolves, so the External Resources tab is held to it here rather than by a journey.
+        using var provider = BuildHostProvider();
+        var libraries = provider.GetRequiredService<ILibraryDataService>();
+        var resources = provider.GetRequiredService<IExternalResourceService>();
+
+        var dir = Path.Combine(Path.GetTempPath(), "mlqt-di-resources", Guid.NewGuid().ToString("N"));
+        var package = Path.Combine(dir, "Vend");
+        Directory.CreateDirectory(package);
+        try
+        {
+            File.WriteAllText(Path.Combine(package, "package.mo"),
+                "within;\npackage Vend\n  model A\n  end A;\nend Vend;\n");
+            var reference = await libraries.AddLibraryFromPathAsync(package);
+            reference.IsReferenceOnly = true;
+
+            var graph = libraries.CombinedGraph;
+            var node = graph.GetOrCreateResourceFileNode(Path.Combine(dir, "missing.mat"));
+            graph.AddModelReferencesResource("Vend.A", node.Id, new ModelicaGraph.DataTypes.ResourceEdge
+            {
+                RawPath = "modelica://Vend/missing.mat",
+                ReferenceType = ModelicaParser.DataTypes.ResourceReferenceType.LoadResource,
+            });
+
+            await resources.AnalyzeResourcesAsync(graph);
+
+            Assert.Empty(resources.GetAllResources());
+            Assert.Empty(resources.GetWarnings());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public void BrowserService_IsPerScope_BecauseItHoldsTheCircuitsJsRuntime()
     {
         using var provider = BuildHostProvider();

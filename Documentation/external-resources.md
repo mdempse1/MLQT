@@ -23,6 +23,8 @@ Modelica models can reference external files in several ways:
 
 MLQT automatically scans all loaded models and extracts these references, resolving `modelica://` URIs to actual file paths on disk.
 
+The tab shows the references **your own code** makes. A [reference library](settings-reference.md#reference-libraries), a repository marked **Reference only**, and an encrypted library are left out: their missing files and absolute paths are not yours to fix, and `MLQT.Resource.Missing` does not report them either. A reference from your code *into* one of them is yours, and is shown.
+
 ### What Is NOT Detected
 
 MLQT does not extract or track the following as external resources:
