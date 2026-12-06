@@ -154,8 +154,9 @@ public sealed class SpellingTools
 
     /// <summary>
     /// The findings as a result, cut to the number a style check shows. Every one was returned, and a
-    /// library check with nothing named covers every library loaded - the dependencies included - so
-    /// one call could hand an agent thousands of findings, none of them recorded for paging.
+    /// check with nothing named covers every library of the user's own that is loaded - a large
+    /// library, or several - so one call could hand an agent thousands of findings, none of them
+    /// recorded for paging.
     /// </summary>
     private static SpellCheckResult Result(IReadOnlyList<StyleFindingDto> findings, string? note) =>
         new([.. findings.Take(StyleTools.MaxReturnedFindings)], note, findings.Count,
