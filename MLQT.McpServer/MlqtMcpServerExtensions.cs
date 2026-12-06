@@ -63,14 +63,14 @@ public static class MlqtMcpServerExtensions
         // The desktop host's list, minus what only a desktop host needs. ISettingsService is the headless
         // JSON-file implementation; IFilePickerService / IPowerManagementService need a window and are
         // unused by the service layer, so they are omitted. Dymola/OpenModelica checking is out of scope
-        // for this server.
+        // for this server. So is IStyleCheckingService, the desktop app's background checker: the tools
+        // check through the shared pipeline (LibraryCheckSession) and nothing here resolved it.
         services.TryAddSingleton<ISettingsService, HeadlessSettingsService>();
         services.TryAddSingleton<ILibraryDataService, LibraryDataService>();
         services.TryAddSingleton<IFileMonitoringService, FileMonitoringService>();
         services.TryAddSingleton<IRepositoryService, RepositoryService>();
         services.TryAddSingleton<ICodeReviewService, CodeReviewService>();
         services.TryAddSingleton<IBaselineStatusService, BaselineStatusService>();
-        services.TryAddSingleton<IStyleCheckingService, StyleCheckingService>();
         services.TryAddSingleton<ICustomDictionaryService, CustomDictionaryService>();
         services.TryAddSingleton<IDictionaryManagerService, DictionaryManagerService>();
         services.TryAddSingleton<IImpactAnalysisService, ImpactAnalysisService>();
