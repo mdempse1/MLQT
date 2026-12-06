@@ -1553,7 +1553,9 @@ public partial class MainLayout : IDisposable
         // Replaces the previous parser findings for exactly these models, so repeated re-analysis
         // can neither duplicate them nor leave behind ones the file no longer has. The style check
         // reads them again when it finishes, because it is what parses a class nothing had (B390).
-        ParserErrorReporter.Refresh(CodeReviewService, models);
+        // A reference library's are left out: it is not checked, and its errors are not the user's to fix.
+        ParserErrorReporter.Refresh(CodeReviewService, models,
+            ReferenceOnlyScope.IsUsersClass(LibraryDataService, RepositoryService));
     }
 
     /// <summary>
@@ -1563,7 +1565,8 @@ public partial class MainLayout : IDisposable
     /// </summary>
     private async Task NotifyParserErrorsIfAnyAsync()
     {
-        var (fatal, recovered) = ParserErrorReporter.Count(LibraryDataService.GetAllModels());
+        var isUsers = ReferenceOnlyScope.IsUsersClass(LibraryDataService, RepositoryService);
+        var (fatal, recovered) = ParserErrorReporter.Count(LibraryDataService.GetAllModels().Where(m => isUsers(m.Id)));
         if (fatal == 0 && recovered == 0)
             return;
 

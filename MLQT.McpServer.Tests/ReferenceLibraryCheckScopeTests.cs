@@ -162,4 +162,26 @@ public class ReferenceLibraryCheckScopeTests
         foreach (var answer in new[] { res.Style, res.Spelling, res.References })
             Assert.Contains("loaded for reference", Assert.IsType<ToolError>(answer).Error);
     }
+
+    [Fact]
+    public async Task ListFindings_LeavesOutAReferenceLibrarysParseErrors()
+    {
+        // The desktop app and the CLI list only the user's; mlqt_list_findings listed every library's.
+        using var host = new TestHost();
+        var broken = Vendors.Replace("Missing.Type m;", "Real m = ;");
+        var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = broken });
+        (await host.Libraries.AddLibraryFromDirectoryAsync(dir)).IsReferenceOnly = true;
+        dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = Ours.Replace("NoSuch.Thing broken;", "Real broken = ;") });
+        await host.Libraries.AddLibraryFromDirectoryAsync(dir);
+        Assert.Contains(host.Libraries.GetAllModels(),   // the fixture must fail to parse in both
+            m => m.Id.StartsWith("V", StringComparison.Ordinal) && m.Definition.ParserErrors.Count > 0);
+
+        var listed = ToolAssert.Ok<FindingsResult>(new StyleTools(
+            host.Libraries, host.CodeReview, host.Repositories,
+            host.CustomDictionary, host.DictionaryManager, host.Session).ListFindings())
+            .Items.Where(i => i.Category == "parse").ToList();
+
+        Assert.Contains(listed, i => i.ModelId.StartsWith("P", StringComparison.Ordinal));
+        Assert.DoesNotContain(listed, i => i.ModelId.StartsWith("V", StringComparison.Ordinal));
+    }
 }

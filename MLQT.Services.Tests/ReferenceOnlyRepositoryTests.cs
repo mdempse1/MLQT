@@ -647,6 +647,35 @@ public class ReferenceOnlyRepositoryTests : IDisposable
         Assert.True(Volatile.Read(ref started) > 0);
     }
 
+    [Fact]
+    public async Task AStyleCheck_ListsTheUsersParseErrors_ButNotAReferenceLibrarys()
+    {
+        // The check re-reads every class's parse errors when it finishes (B390), and listed a
+        // reference library's beside the user's; the CLI never did.
+        var h = Build();
+        var vendor = Path.Combine(WriteLibrary("Vendor", "Vend"), "Vend", "package.mo");
+        File.WriteAllText(vendor, File.ReadAllText(vendor).Replace("x = 1;", "x = ;"));
+        var reference = await h.Libraries.AddLibraryFromPathAsync(Path.GetDirectoryName(vendor)!);
+        reference.IsReferenceOnly = true;
+
+        var ourDir = WriteLibrary("Ours");
+        var mine = Path.Combine(ourDir, "P", "package.mo");
+        File.WriteAllText(mine, File.ReadAllText(mine).Replace("x = 1;", "x = ;"));
+        var ours = await h.Repositories.AddRepositoryAsync(ourDir, startMonitoring: false, isReferenceOnly: false);
+        await h.Repositories.LoadLibrariesAsync(ours.Repository!.Id);
+        ours.Repository!.StyleSettings = new StyleCheckingSettings { ClassHasDescription = true };
+
+        Assert.Contains(h.Libraries.GetAllModels(),   // the vendor's must fail to parse for this to mean anything
+            m => m.Id.StartsWith("Vend", StringComparison.Ordinal) && m.Definition.ParserErrors.Count > 0);
+
+        await h.Checking.CheckModelsAsync(["P.A"], h.Libraries.CombinedGraph);
+        await h.Checking.WaitForCompletionAsync();
+
+        var parsed =h.Review.LogMessages.Where(m => m.Source == LogMessage.ParserSource).ToList();
+        Assert.Contains(parsed, m => m.ModelName.StartsWith("P", StringComparison.Ordinal));
+        Assert.DoesNotContain(parsed, m => m.ModelName.StartsWith("Vend", StringComparison.Ordinal));
+    }
+
     // ---- a writable repository whose .mlqt settings file cannot be written (B223) ---------------
 
     [Fact]

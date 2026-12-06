@@ -988,7 +988,8 @@ public class StyleCheckingService : IStyleCheckingService
             // costs one pass over it, once per run.
             try
             {
-                ParserErrorReporter.Refresh(_codeReviewService, _libraryDataService.GetAllModels().ToList());
+                ParserErrorReporter.Refresh(_codeReviewService, _libraryDataService.GetAllModels().ToList(),
+                    ReferenceOnlyScope.IsUsersClass(_libraryDataService, _repositoryService));
             }
             catch (Exception ex)
             {

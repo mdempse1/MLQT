@@ -193,6 +193,23 @@ public class ParserErrorReporterTests
     }
 
     [Fact]
+    public void Refresh_WithAFilter_ReportsOnlyTheClassesItAccepts_AndClearsTheRest()
+    {
+        // A reference library's parse errors are not listed, and one listed before it was marked
+        // reference goes rather than lingering.
+        var store = new MLQT.Services.CodeReviewService();
+        var ours = NodeWith("Lib.A", new ParserError { Line = 3, Message = "ours" });
+        var theirs = NodeWith("Ref.B", new ParserError { Line = 3, Message = "theirs" });
+        store.AddLogMessages([
+            new LogMessage("Ref.B", "Error", 3, "Parser error", "listed before") { Source = ParserErrorReporter.SourceName },
+        ]);
+
+        ParserErrorReporter.Refresh(store, [ours, theirs], id => id.StartsWith("Lib", StringComparison.Ordinal));
+
+        Assert.Equal(["ours"], store.LogMessages.Select(m => m.Details));
+    }
+
+    [Fact]
     public void FatalParseFailure_IsDistinguishedFromARecoveredError()
     {
         var node = NodeWith("Lib.A", new ParserError

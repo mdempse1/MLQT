@@ -490,7 +490,10 @@ public sealed class StyleTools
             // other finding. Reading ParserErrors here directly used to give it the *file* line,
             // which then sat next to filePath in one array with style findings counted from the
             // class - one field, two conventions.
-            foreach (var finding in ParserErrorReporter.ToFindings(_libraries.GetAllModels()))
+            // The user's classes only, as the desktop app lists them: a library loaded for reference
+            // is not checked, and its parse errors are not the user's to fix.
+            var isUsers = ReferenceOnlyScope.IsUsersClass(_libraries, _repositories);
+            foreach (var finding in ParserErrorReporter.ToFindings(_libraries.GetAllModels().Where(m => isUsers(m.Id))))
             {
                 var status = snapshot?.StatusOf(ParserErrorReporter.ToLogMessage(finding));
                 findings.Add((Item(
