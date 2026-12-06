@@ -247,8 +247,10 @@ internal static class CheckPipeline
             // An encrypted library found inside the repository is loaded for reference but never
             // checked. There is no source in it to have an opinion about — only classes rebuilt
             // from the vendor's documentation — so reporting on it would be reporting on our own
-            // reconstruction.
-            if (library.SourceType == LibrarySourceType.EncryptedDirectory)
+            // reconstruction. Asked as IsReadOnly - "may this be touched?" - not by where it came
+            // from: SourceType only says that, and a read-only library of another kind must be
+            // refused the same way.
+            if (library.IsReadOnly)
             {
                 ReportEncrypted(library, referenceLibraries, loadedFromSource, stderr);
                 encrypted.Add(library.Name);
@@ -324,7 +326,7 @@ internal static class CheckPipeline
                 try
                 {
                     var library = await libraryData.AddLibraryFromPathAsync(path);
-                    if (library.SourceType == LibrarySourceType.EncryptedDirectory)
+                    if (library.IsReadOnly)
                         ReportEncrypted(library, dependencyLibraries, loadedFromSource, stderr);
                     else
                         dependencyLibraries.Add(library.Name);
