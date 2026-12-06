@@ -1534,6 +1534,15 @@ public partial class MainLayout : IDisposable
         => CodeReviewService.AddLogMessages(findings);
 
     /// <summary>
+    /// How many of <paramref name="modelIds"/> a style check will look at: the user's own classes, as
+    /// <c>CheckModelsAsync</c> keeps (<see cref="ReferenceOnlyScope.IsUsersClass"/>).
+    /// "Style checking N model(s)" counted every affected class, those of a reference or read-only
+    /// library included, which the check then dropped.
+    /// </summary>
+    private int ClassesToCheck(IEnumerable<string> modelIds) =>
+        modelIds.Count(ReferenceOnlyScope.IsUsersClass(LibraryDataService, RepositoryService));
+
+    /// <summary>
     /// Re-derives the Parser-sourced findings for <paramref name="modelIds"/> (all models when null)
     /// from the graph and puts them back in the findings list.
     ///
@@ -1882,9 +1891,12 @@ public partial class MainLayout : IDisposable
                 CodeReviewService.RemoveLogMessagesForModels(affectedModelIds);
                 // The clear above takes the parser findings with it — put them back.
                 SurfaceParserErrors(affectedModelIds);
-                await InvokeAsync(() => Snackbar.Add($"Style checking {affectedModelIds.Count} model(s)...", Severity.Normal));
+                var toCheck = ClassesToCheck(affectedModelIds);
+                if (toCheck > 0)
+                    await InvokeAsync(() => Snackbar.Add($"Style checking {toCheck} model(s)...", Severity.Normal));
                 await StyleCheckingService.CheckModelsAsync(affectedModelIds, LibraryDataService.CombinedGraph);
-                await InvokeAsync(() => Snackbar.Add("Style checking complete.", Severity.Success));
+                if (toCheck > 0)
+                    await InvokeAsync(() => Snackbar.Add("Style checking complete.", Severity.Success));
             }
 
             // Re-analyze external resources for affected models (skip if deferred and not yet run)
@@ -1958,7 +1970,9 @@ public partial class MainLayout : IDisposable
                     CodeReviewService.RemoveLogMessagesForModels(affectedModelIds);
                     // The clear above takes the parser findings with it — put them back.
                     SurfaceParserErrors(affectedModelIds);
-                    await InvokeAsync(() => Snackbar.Add($"Style checking {affectedModelIds.Count} model(s)...", Severity.Normal));
+                    var toCheck = ClassesToCheck(affectedModelIds);
+                    if (toCheck > 0)
+                        await InvokeAsync(() => Snackbar.Add($"Style checking {toCheck} model(s)...", Severity.Normal));
                     await StyleCheckingService.CheckModelsAsync(affectedModelIds, LibraryDataService.CombinedGraph);
                 }
 
@@ -2165,7 +2179,7 @@ public partial class MainLayout : IDisposable
             // .GetAwaiter().GetResult() which deadlocks the Blazor sync context.
             if (affectedModelIds.Count > 0)
             {
-                Info("MainLayout", $"Style checking {affectedModelIds.Count} affected model(s)...");
+                Info("MainLayout", $"Style checking {ClassesToCheck(affectedModelIds)} affected model(s)...");
                 CodeReviewService.RemoveLogMessagesForModels(affectedModelIds);
                 // The clear above takes the parser findings with it — put them back.
                 SurfaceParserErrors(affectedModelIds);
