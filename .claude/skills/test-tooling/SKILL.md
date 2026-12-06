@@ -440,7 +440,8 @@ there).
 **For a single run, always pass `-Mutate`**: one file takes about three minutes, most of it the build
 and the baseline test run, and a whole assembly takes many times as long.
 
-**`-All`** mutates the seven assemblies the coverage gate measures other than the two tool interfaces,
+**`-All`** mutates the eight assemblies the coverage gate measures other than the two tool interfaces
+(`MLQT.UI.Theme` judged by `MLQT.Shared.Tests`, which holds its tests),
 smallest first so the early
 ones calibrate the machine before anything committing starts. **It takes about an hour**, not the
 many hours it took before B267: each assembly is now judged by its own suite rather than by every

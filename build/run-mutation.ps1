@@ -111,6 +111,8 @@ Push-Location $repoRoot
 # 'mlqt' is the assembly name of MLQT.Cli, which is why this maps project to test project by name
 # rather than reusing CoverageAssemblies.ps1's assembly-keyed list.
 $MutationProjects = @(
+    # Its tests are in MLQT.Shared.Tests, as the coverage gate measures it.
+    @{ Project = 'MLQT.UI.Theme';   TestProject = 'MLQT.Shared.Tests' }
     @{ Project = 'MLQT.Cli';        TestProject = 'MLQT.Cli.Tests' }
     @{ Project = 'MLQT.McpServer';  TestProject = 'MLQT.McpServer.Tests' }
     @{ Project = 'RevisionControl'; TestProject = 'RevisionControl.Tests' }

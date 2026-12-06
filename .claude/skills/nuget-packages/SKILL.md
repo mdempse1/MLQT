@@ -97,7 +97,7 @@ these two are what replaced them, and they are the whole of the host's dependenc
 
 ### Microsoft.AspNetCore.Components.Web (v10.0.9)
 - **Purpose**: Blazor components for web applications
-- **Used in**: MLQT.Shared
+- **Used in**: MLQT.Shared, MLQT.UI.Theme
 - **License**: [MIT](https://github.com/dotnet/aspnetcore/blob/main/LICENSE.txt)
 - **NuGet**: https://www.nuget.org/packages/Microsoft.AspNetCore.Components.Web
 
@@ -255,7 +255,7 @@ Test packages are marked as development dependencies and don't ship with the app
 
 ### Microsoft.CodeAnalysis.PublicApiAnalyzers (v5.6.0)
 - **Purpose**: Holds a project's public surface to `PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt`, so a change to it is a reviewed diff (RS0016 for an unlisted addition, RS0017 for a listed symbol that is gone)
-- **Used in**: ModelicaParser, ModelicaGraph, RevisionControl, DymolaInterface, OpenModelicaInterface, MLQT.Services, the assemblies built from source outside this repository. Referenced once in `Directory.Build.props`, for any project setting `<TrackPublicApi>true</TrackPublicApi>`
+- **Used in**: ModelicaParser, ModelicaGraph, RevisionControl, DymolaInterface, OpenModelicaInterface, MLQT.Services, MLQT.UI.Theme, the assemblies built from source outside this repository. Referenced once in `Directory.Build.props`, for any project setting `<TrackPublicApi>true</TrackPublicApi>`
 - **Development dependency** (`PrivateAssets="all"`): an analyzer only, it ships nothing
 - **License**: [MIT](https://github.com/dotnet/roslyn/blob/main/License.txt)
 - **NuGet**: https://www.nuget.org/packages/Microsoft.CodeAnalysis.PublicApiAnalyzers

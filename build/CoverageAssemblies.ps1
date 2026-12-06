@@ -14,7 +14,7 @@
       $MlqtBars              the assemblies the gate enforces a per-class bar on. Every one has a
                              suite that runs in CI, so a number here is a number CI can defend.
 
-      $MlqtOwnedAssemblies   everything we wrote. Today the same list: DymolaInterface and
+      $MlqtOwnedAssemblies   everything we measure. Today the same list: DymolaInterface and
                              OpenModelicaInterface were once only here, because their suites drive a
                              live simulation tool and ran in no CI job. Since B399 CI runs the classes
                              of those suites needing no tool, and since B438 the gate measures the two
@@ -23,6 +23,12 @@
 
     Kept as two names because they are still two questions: an assembly of ours with no suite CI
     can run would belong in the second and not the first.
+
+    Not on either list: the three hosts, MLQT.Photino, MLQT.McpTester and MLQT.TestHost. Each is a
+    Program.cs and a few platform services over code that is measured where it lives (MLQT.Shared,
+    MLQT.UI.Theme, MLQT.Services), and no suite runs them as a whole - the journeys drive TestHost
+    out of process, where coverlet does not reach. A host is checked by its /selftest probes and the
+    journeys, not by a coverage number.
 #>
 
 # The gate's per-class bars. ModelicaParser is higher because CLAUDE.md singles it out as critical.
@@ -40,7 +46,8 @@ $MlqtBars = @{
     'OpenModelicaInterface' = 80.0
 }
 
-# Everything we own. Every assembly of ours is gated at present (B438).
+# Everything we measure. Every library and service assembly of ours is gated at present (B438); the
+# three hosts are not measured (see above).
 $MlqtOwnedAssemblies = @($MlqtBars.Keys)
 
 <#

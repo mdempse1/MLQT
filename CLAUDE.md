@@ -64,8 +64,9 @@ in `RELEASING.md`.
 ### Editing files and running commands without a prompt
 
 `.claude/settings.json` pre-approves the routine work here: `dotnet build/test/run/publish/restore`,
-git's read commands plus `add`, `commit`, `mv` and `restore --staged`, the repository's own `build/`
-scripts, `python build/mcp-eval.py analyse|compare|check-tasks`, and the read-only shell tools (`cat`,
+git's read commands plus `add`, `commit`, `mv` and `restore --staged`, the test, coverage, mutation,
+SARIF and packaging scripts in `build/` (not `fetch-svn-tools.ps1`, which downloads, `preview-docs.ps1`
+or `Compare-Findings.ps1`), `python build/mcp-eval.py analyse|compare|check-tasks`, and the read-only shell tools (`cat`,
 `grep`, `sed -n`, `head`, `tail`, `cut`, `sort`, `uniq`, `diff`, `od`, `find`, `wc`). **`git push`,
 `gh pr create|merge`, `gh api`, `gh release` and `python build/mcp-eval.py run` always ask** - they
 publish, or call the model and cost money.
