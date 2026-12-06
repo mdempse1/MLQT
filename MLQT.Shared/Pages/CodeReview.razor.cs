@@ -330,6 +330,14 @@ public partial class CodeReview : IAsyncDisposable
     private bool _isExcludedFromFormatting;
     private bool _togglingExclusion;
 
+    /// <summary>
+    /// Whether the class on show is the user's own source (<see cref="ReferenceOnlyScope.IsUsersClass"/>),
+    /// which every button that writes an <c>__MLQT</c> annotation into its file needs. A class of a
+    /// library loaded for reference is a vendor's file: nothing checks it, so a waiver in it would only
+    /// change a file the user does not own.
+    /// </summary>
+    private bool _isUsersClass;
+
     //Tool logos
     const string _dymolaLogo = @"<svg width=""24"" height=""24"" viewBox=""0 0 24 24"">
         <g>
@@ -908,13 +916,16 @@ public partial class CodeReview : IAsyncDisposable
         _currentRelativeFilePath = null;
         _isExcludedFromFormatting = false;
         _classSuppressList = [];
+        _isUsersClass = false;
 
         if (_currentModelNode == null)
             return;
 
+        _isUsersClass = ReferenceOnlyScope.IsUsersClass(LibraryDataService, RepositoryService)(_currentModelNode.Id);
+
         // Before the repository checks below: a waiver works in a library under no revision control
         // too. On this background thread because reading it can mean parsing the class.
-        if (!_currentModelNode.IsExternalStub)
+        if (_isUsersClass)
             _classSuppressList = ClassSuppressions.For(_currentModelNode.Definition, _currentModelNode.Id)
                 .SuppressListOf(_currentModelNode.Id);
 
@@ -2589,12 +2600,23 @@ document.head.appendChild(style);
     /// Locating by name path also avoids any substring matching and works for short-class `type`
     /// definitions.</para>
     /// </summary>
+    internal static string NotTheUsersClass(string modelId) =>
+        $"{modelId} is in a library loaded for reference, or has no source of its own; MLQT does not annotate it.";
+
     private ClassSourceTarget? ResolveClassSourceTarget(string? modelId)
     {
         var targetNode = string.IsNullOrEmpty(modelId) ? null : LibraryDataService.GetModelById(modelId);
         if (targetNode is null)
         {
             Snackbar.Add("Cannot locate the model to annotate.", MudBlazor.Severity.Warning);
+            return null;
+        }
+
+        // Every annotation writer comes through here, so this is the one place that keeps them all out
+        // of a library loaded for reference, or a class rebuilt from documentation.
+        if (!ReferenceOnlyScope.IsUsersClass(LibraryDataService, RepositoryService)(targetNode.Id))
+        {
+            Snackbar.Add(NotTheUsersClass(targetNode.Id), MudBlazor.Severity.Warning);
             return null;
         }
 

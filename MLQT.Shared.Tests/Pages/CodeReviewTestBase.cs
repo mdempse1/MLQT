@@ -88,6 +88,7 @@ public abstract class CodeReviewTestBase : MlqtComponentTestBase
             CurrentRevision = "a1b2c3d4e5f6",
         };
         Repositories.Setup(r => r.GetRepository(RepositoryId)).Returns(repository);
+        Repositories.SetupGet(r => r.Repositories).Returns([repository]);
         Repositories.Setup(r => r.GetWorkingCopyChanges(RepositoryId)).Returns(() => [.. _changes]);
         Repositories.Setup(r => r.GetFileContentAtRevision(RepositoryId, It.IsAny<string>(), It.IsAny<string?>()))
             .Returns((string _, string path, string? _) => ReadHead(path));
@@ -138,6 +139,9 @@ public abstract class CodeReviewTestBase : MlqtComponentTestBase
             Status = headContent is null ? VcsFileStatus.Added : VcsFileStatus.Modified,
         });
     }
+
+    /// <summary>Marks the one library as loaded only for reference (Settings → Reference Libraries).</summary>
+    protected void MarkLibraryReferenceOnly() => _library.IsReferenceOnly = true;
 
     protected static string FullPath(string relativePath) =>
         Path.Combine(Root, relativePath.Replace('/', Path.DirectorySeparatorChar));
@@ -237,6 +241,12 @@ public abstract class CodeReviewTestBase : MlqtComponentTestBase
 
     protected static AngleSharp.Dom.IElement UnifiedDiffButton(IRenderedComponent<CodeReview> page) =>
         ButtonWithIcon(page, MudBlazor.Icons.Material.Filled.Difference);
+
+    protected static AngleSharp.Dom.IElement FormattingExclusionButton(IRenderedComponent<CodeReview> page) =>
+        ButtonWithIcon(page, MudBlazor.Icons.Material.Filled.FormatClear);
+
+    protected static AngleSharp.Dom.IElement SuppressRulesButton(IRenderedComponent<CodeReview> page) =>
+        page.Find("button.mlqt-suppress-rules-button");
 
     protected static AngleSharp.Dom.IElement SideBySideDiffButton(IRenderedComponent<CodeReview> page) =>
         ButtonWithIcon(page, MudBlazor.Icons.Material.Filled.Compare);
