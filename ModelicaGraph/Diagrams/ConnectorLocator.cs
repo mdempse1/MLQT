@@ -86,6 +86,109 @@ public sealed class ConnectorLocator
         => Locate(Component(ComponentOf(portRef)), portRef);
 
     /// <summary>
+    /// Where a line to <paramref name="portRef"/> arrives when it ends on a bus (an expandable
+    /// connector, <see cref="IsExpandable"/>) - the bus itself or a signal the bus does not draw - and
+    /// which way it leaves; null for any other port, which a line meets at <see cref="Port"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>A library draws each connection to a bus on its own path, arriving a grid step from the
+    /// next, from each side and along the top and bottom; only lines to the same signal share. So each
+    /// net on the bus has a point of its own on the edge of what the bus draws, on the side its other
+    /// end lies towards, facing out of it. Along a side the points are a grid step apart, inside the
+    /// corners, as near the other ends as they can be and in their order, so lines from one side never
+    /// cross on the way in. Decided over every connect of the class and its bases, so a line routed
+    /// alone arrives where it would routed with the rest.</para>
+    ///
+    /// <para>The side is the edge of what the bus draws, within its Placement box, where the fault report
+    /// takes a line to it to end. More nets on a side than it has room for run on past its corners, a
+    /// grid step at a time; that stays on the bus only while it is in the Placement box - eleven to a
+    /// side of the usual 20-unit bus on a grid of 2 - and past that a line ends off it.</para>
+    /// </remarks>
+    public (DiagramPoint Point, DiagramFacing Facing)? Arrival(string portRef)
+    {
+        var bus = ComponentOf(portRef);
+        if (!IsExpandable(bus) || (ModelicaName.Segments(portRef).Count > 1 && ConnectorBox(portRef) is not null))
+            return null;
+        var arrivals = _arrivals.TryGetValue(bus, out var known) ? known : _arrivals[bus] = Arrivals(bus);
+        return arrivals.TryGetValue(NetOf(portRef), out var arrival) ? arrival : null;
+    }
+
+    private readonly Dictionary<string, Dictionary<string, (DiagramPoint, DiagramFacing)>> _arrivals = new(StringComparer.Ordinal);
+
+    // Each net's point on the bus: by side, then along it in the order of the other ends.
+    private Dictionary<string, (DiagramPoint, DiagramFacing)> Arrivals(string bus)
+    {
+        var result = new Dictionary<string, (DiagramPoint, DiagramFacing)>(StringComparer.Ordinal);
+        if (Component(bus) is null || Placements().GetValueOrDefault(bus)?.Box is not { } placement)
+            return result;
+        // What the bus draws, within its Placement box: the fault report takes a line to a bus as
+        // ending on it anywhere in that box, so a point on an edge drawn past it would be off it.
+        var box = DrawnBox(bus) is { } drawn
+                  && Math.Max(drawn[0], placement[0]) < Math.Min(drawn[2], placement[2])
+                  && Math.Max(drawn[1], placement[1]) < Math.Min(drawn[3], placement[3])
+            ? [Math.Max(drawn[0], placement[0]), Math.Max(drawn[1], placement[1]), Math.Min(drawn[2], placement[2]), Math.Min(drawn[3], placement[3])]
+            : placement;
+
+        // Each net once, with the first other end it reaches, in the order the connects are written.
+        var ends = new List<(string Net, DiagramPoint Other)>();
+        foreach (var (portA, portB, _) in SourceConnects().SelectMany(s => s.Connects))
+            foreach (var (mine, other) in new[] { (portA, portB), (portB, portA) })
+            {
+                if (ComponentOf(mine) != bus || ComponentOf(other) == bus
+                    || (ModelicaName.Segments(mine).Count > 1 && ConnectorBox(mine) is not null)
+                    || Port(other) is not { } far)
+                    continue;
+                var net = NetOf(mine);
+                if (!ends.Any(e => e.Net == net))
+                    ends.Add((net, far.Point));
+            }
+
+        var grid = Grid();
+        var (cx, cy) = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+        foreach (var side in ends.GroupBy(e => SideOf(e.Other.X - cx, e.Other.Y - cy)))
+        {
+            var (dx, dy) = side.Key;
+            var across = dx != 0; // arriving from the left or right: the points are spread up the side
+            var (lo, hi) = across ? (box[1], box[3]) : (box[0], box[2]);
+            var at = across ? (dx < 0 ? box[0] : box[2]) : (dy < 0 ? box[1] : box[3]);
+            var ordered = side.OrderBy(e => across ? e.Other.Y : e.Other.X).ToList();
+            var wanted = ordered.Select(e => Math.Clamp(across ? e.Other.Y : e.Other.X, lo, hi)).ToList();
+            var slots = Slots(lo, hi, grid, ordered.Count, (lo + hi) / 2);
+
+            // The run of slots nearest the other ends, taken in their order.
+            var best = Enumerable.Range(0, slots.Count - ordered.Count + 1)
+                .MinBy(s => wanted.Select((w, i) => Math.Abs(slots[s + i] - w)).Sum());
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var along = slots[best + i];
+                result[ordered[i].Net] = (across ? new DiagramPoint(at, along) : new DiagramPoint(along, at), new DiagramFacing(dx, dy));
+            }
+        }
+        return result;
+
+        static (int Dx, int Dy) SideOf(double dx, double dy)
+            => Math.Abs(dx) >= Math.Abs(dy) ? (dx < 0 ? -1 : 1, 0) : (0, dy < 0 ? -1 : 1);
+    }
+
+    // The grid points strictly between lo and hi - a side without its corners - or the one nearest the
+    // middle where there are none; then on past both ends, alternately, until there are enough.
+    private static List<double> Slots(double lo, double hi, double grid, int count, double middle)
+    {
+        const double inside = 1e-6;
+        var slots = new List<double>();
+        for (var v = Math.Ceiling((lo + inside) / grid) * grid; v < hi - inside; v += grid)
+            slots.Add(v);
+        if (slots.Count == 0)
+            slots.Add(Math.Round(middle / grid) * grid);
+        for (var below = true; slots.Count < count; below = !below)
+            if (below)
+                slots.Insert(0, slots[0] - grid);
+            else
+                slots.Add(slots[^1] + grid);
+        return slots;
+    }
+
+    /// <summary>
     /// The box [x1,y1,x2,y2] <paramref name="portRef"/>'s connector is drawn in on the diagram: the
     /// connector's icon placement on its component, mapped as <see cref="Port"/>'s point is. For a
     /// port that is a component itself (one of the class's own connectors), that component's box.
@@ -109,38 +212,75 @@ public sealed class ConnectorLocator
         if (child is not { Extent.Length: >= 4 })
             return null;
 
-        // The connector as its component's icon draws it, then each corner into the diagram.
-        var inIcon = new ComponentPlacement(child.Extent, child.Rotation, child.RotationCentre ?? [0, 0]).Box;
-        var corners = new[] { (inIcon[0], inIcon[1]), (inIcon[2], inIcon[1]), (inIcon[2], inIcon[3]), (inIcon[0], inIcon[3]) }
+        return OnDiagram(component, child);
+    }
+
+    // A connector as its component's icon draws it, each corner mapped into the diagram.
+    private static double[] OnDiagram(DiagramComponent component, DiagramComponent connector)
+    {
+        var inIcon = new ComponentPlacement(connector.Extent, connector.Rotation, connector.RotationCentre ?? [0, 0]).Box;
+        return MappedBox(component, inIcon[0], inIcon[1], inIcon[2], inIcon[3]);
+    }
+
+    // The diagram box of an icon-coordinate box: its corners mapped into the diagram.
+    private static double[] MappedBox(DiagramComponent component, double x1, double y1, double x2, double y2)
+    {
+        var corners = new[] { (x1, y1), (x2, y1), (x2, y2), (x1, y2) }
             .Select(p => DiagramSvgRenderer.ToParent(component, p.Item1, p.Item2))
             .ToList();
         return [corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y)];
     }
 
     /// <summary>
-    /// The box [x1,y1,x2,y2] the component's icon actually draws in on the diagram: the bounds of
-    /// its graphics, labels left out, mapped as its connectors are. Null when it draws nothing but
-    /// labels, or is not placed - its Placement box is then all there is to go by.
+    /// The box [x1,y1,x2,y2] round everything the component draws on the diagram: the union of
+    /// <see cref="DrawnParts"/>. Null when it draws nothing but labels and shows no connector, or is
+    /// not placed - its Placement box is then all there is to go by.
     /// </summary>
-    /// <remarks>
-    /// A Placement box is where the icon's coordinate system goes, not what is drawn in it. A
-    /// machine's terminal box draws only the lower third of its system, and libraries run lines
-    /// through the empty rest; judged by the Placement box, every such line went through it.
-    /// </remarks>
     public double[]? DrawnBox(string componentName)
     {
-        if (Component(componentName) is not { Icon.Graphics: { Count: > 0 } graphics } component)
-            return null;
+        var parts = DrawnParts(componentName);
+        return parts.Count == 0 ? null
+            : [parts.Min(b => b[0]), parts.Min(b => b[1]), parts.Max(b => b[2]), parts.Max(b => b[3])];
+    }
 
-        var points = graphics.Where(g => g.Visible && g is not TextPrimitive).SelectMany(Corners).ToList();
-        if (points.Count == 0)
-            return null;
+    /// <summary>
+    /// The boxes [x1,y1,x2,y2] the component draws in on the diagram, a line through any of which runs
+    /// through it: the bounds of its icon's graphics, labels left out, then each connector it shows,
+    /// mapped as <see cref="ConnectorBox"/> maps them. Empty when it draws nothing but labels and shows
+    /// no connector, or is not placed - its Placement box is then all there is to go by.
+    /// </summary>
+    /// <remarks>
+    /// <para>A Placement box is where the icon's coordinate system goes, not what is drawn in it. A
+    /// machine's terminal box draws only the lower third of its system, and libraries run lines
+    /// through the empty rest; judged by the Placement box, every such line went through it.</para>
+    ///
+    /// <para><b>Its connectors are part of it.</b> Modelica places connectors partly or wholly outside
+    /// the icon's extent - a block's inputs at -120 on a -100..100 icon - and a line run between them
+    /// and the icon crossed the triangles every other line met (B534, an agent's first diagram). Each is
+    /// a box of its own rather than one box round them all, whose corners hold nothing: a flip-flop's
+    /// clock line ran clear of every input and was "through" the box round them. A connector switched
+    /// off by its condition is not drawn, and is no part of it. Where the icon draws nothing but shows
+    /// connectors, its Placement box stands for the graphics.</para>
+    /// </remarks>
+    public IReadOnlyList<double[]> DrawnParts(string componentName)
+    {
+        if (Component(componentName) is not { } component)
+            return [];
 
-        var (x1, y1, x2, y2) = (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
-        var corners = new[] { (x1, y1), (x2, y1), (x2, y2), (x1, y2) }
-            .Select(p => DiagramSvgRenderer.ToParent(component, p.Item1, p.Item2))
-            .ToList();
-        return [corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y)];
+        var connectors = (component.Children ?? []).Where(c => c.Extent is { Length: >= 4 }).Select(c => OnDiagram(component, c)).ToList();
+        var body = GraphicsBox(component)
+                   ?? (connectors.Count > 0 && Placements().TryGetValue(componentName, out var placement) ? placement.Box : null);
+        return body is null ? [] : [body, .. connectors];
+    }
+
+    // The box round what the component's icon graphics draw, labels left out, on the diagram; null
+    // when they draw nothing but labels.
+    private static double[]? GraphicsBox(DiagramComponent component)
+    {
+        var points = (component.Icon?.Graphics ?? []).Where(g => g.Visible && g is not TextPrimitive).SelectMany(Corners).ToList();
+        return points.Count > 0
+            ? MappedBox(component, points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y))
+            : null;
 
         // A primitive's points in the icon's coordinates: its own turned about, then moved to, its origin.
         static IEnumerable<(double X, double Y)> Corners(GraphicsPrimitive g)
@@ -176,6 +316,26 @@ public sealed class ConnectorLocator
         return _isConnector[componentName] =
             EffectiveComponentType(componentName)?.ClassType.Contains("connector", StringComparison.Ordinal) == true;
     }
+
+    /// <summary>
+    /// Whether the class's component <paramref name="componentName"/> is an expandable connector - a
+    /// bus. Its signals are not joined by the bus: a line to <c>bus.speed</c> and one to
+    /// <c>bus.torque</c> are different connections, each drawn on its own path to a point of its own
+    /// on the bus, and only lines to the same signal run together.
+    /// </summary>
+    public bool IsExpandable(string componentName)
+    {
+        if (_isExpandable.TryGetValue(componentName, out var known))
+            return known;
+        return _isExpandable[componentName] = IsConnector(componentName)
+            && EffectiveComponentType(componentName) is { } type && Completeness().IsExpandable(type);
+    }
+
+    private readonly Dictionary<string, bool> _isExpandable = new(StringComparer.Ordinal);
+
+    // Whether every member of the component is on the component's net: a plug's pins, a thermal port's
+    // ports - a connector, but not a bus, whose signals are each their own (IsExpandable).
+    internal bool MembersJoin(string componentName) => IsConnector(componentName) && !IsExpandable(componentName);
 
     /// <summary>
     /// Whether MLQT can see what the component <paramref name="componentName"/> draws: its class
@@ -258,7 +418,7 @@ public sealed class ConnectorLocator
     /// <summary>Which connections are joined, the bases' connects counted.</summary>
     public DiagramNets Nets()
         => _nets ??= new DiagramNets(
-            [.. SourceConnects().SelectMany(s => s.Connects).Select(c => (c.PortA, c.PortB))], IsConnector);
+            [.. SourceConnects().SelectMany(s => s.Connects).Select(c => (c.PortA, c.PortB))], MembersJoin);
 
     /// <summary>
     /// The class's own connect equations, nested ones included, read from its text once for everyone
@@ -399,8 +559,38 @@ public sealed class ConnectorLocator
             : DiagramSvgRenderer.PortOf(comp, connector)
               ?? GuessedPort(comp, ComponentOf(portRef), connector);
 
-        return (new DiagramPoint(port.X, port.Y), new DiagramFacing(port.FacingX, port.FacingY));
+        var point = new DiagramPoint(port.X, port.Y);
+        var facing = new DiagramFacing(port.FacingX, port.FacingY);
+        return (point, connector is null ? facing : OutOfDrawing(comp, point, facing));
     }
+
+    /// <summary>
+    /// The way a connector on or outside an edge of what its component's icon draws faces: out of that
+    /// edge. <see cref="DiagramSvgRenderer.PortOf"/> reads the facing from the icon's coordinate
+    /// system, whose centre need not be the drawing's: a machine's terminal box draws only the lower
+    /// part of its system, and its supply plug on top of the drawing faced down, into the box and the
+    /// machine it sits on, so no line could leave it without crossing one or the other (B534). A
+    /// connector inside the drawing, or on an edge that agrees, keeps the facing it has.
+    /// </summary>
+    private static DiagramFacing OutOfDrawing(DiagramComponent component, DiagramPoint p, DiagramFacing given)
+    {
+        if (GraphicsBox(component) is not { } b)
+            return given;
+
+        // How far the point is out past each edge; a little inside still counts as on it.
+        var tolerance = Math.Min(EdgeTolerance, Math.Min(b[2] - b[0], b[3] - b[1]) / 4);
+        (int Dx, int Dy, double Out)[] edges =
+            [(-1, 0, b[0] - p.X), (1, 0, p.X - b[2]), (0, -1, b[1] - p.Y), (0, 1, p.Y - b[3])];
+        var on = edges.Where(e => e.Out >= -tolerance).ToList();
+        if (on.Count == 0 || on.Any(e => e.Dx == (int)given.Dx && e.Dy == (int)given.Dy))
+            return given;
+        var (dx, dy, _) = on.MaxBy(e => e.Out);
+        return new DiagramFacing(dx, dy);
+    }
+
+    // How far inside an edge of the drawing a connector still counts as on it: a connector's point is
+    // its centre, and a plug drawn across the edge has it a little inside.
+    private const double EdgeTolerance = 1.0;
 
     // A connector the type does not place on its icon: infer its edge from causality (an input sits
     // on the left, an output on the right), else the component centre.

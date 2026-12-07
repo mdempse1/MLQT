@@ -65,8 +65,8 @@ internal static class DiagramGeometry
         /// </remarks>
         public IReadOnlyList<Pt>? Route(string portA, string portB)
         {
-            var a = Locator.Port(portA);
-            var b = Locator.Port(portB);
+            var a = EndOf(portA);
+            var b = EndOf(portB);
             if (a is null || b is null)
                 return null;
 
@@ -140,6 +140,9 @@ internal static class DiagramGeometry
                     (k, wires) => Tries(inputs[k].A, inputs[k].B, inputs[k].Net, inputs[k].Obstacles, wires, inputs[k].Grid),
                     rounds);
                 Untangled += changed;
+                // Two that still cross, the other way round: neither alone could move (Nudger.Uncross).
+                (mine, var swapped) = Nudger.Uncross(nets, mine, settled, Obstacles());
+                Untangled += swapped;
             }
             if (nudge)
             {
@@ -170,7 +173,10 @@ internal static class DiagramGeometry
         /// </summary>
         internal (GridSearch.End A, GridSearch.End B, string Net, IReadOnlyList<GridSearch.Obstacle> Obstacles,
             IReadOnlyList<GridSearch.Wire> Wires, double Grid)? SearchFor(string portA, string portB)
-            => Locator.Port(portA) is { } a && Locator.Port(portB) is { } b ? Search(portA, a, portB, b) : null;
+            => EndOf(portA) is { } a && EndOf(portB) is { } b ? Search(portA, a, portB, b) : null;
+
+        // Where a line to the port ends: its own point on a bus (ConnectorLocator.Arrival), else the port.
+        private (Pt Point, Facing Facing)? EndOf(string portRef) => Locator.Arrival(portRef) ?? Locator.Port(portRef);
 
         private (GridSearch.End A, GridSearch.End B, string Net, IReadOnlyList<GridSearch.Obstacle> Obstacles,
             IReadOnlyList<GridSearch.Wire> Wires, double Grid) Search(
@@ -222,10 +228,12 @@ internal static class DiagramGeometry
             return new GridSearch.End(at.Point, at.Facing, root, Lift: Locator.IsConnector(root));
         }
 
-        // Each placed component, as what its icon draws and its Placement box both, bar the frames
-        // drawn round others; a connector component's own lines lift it in End. Which are frames is
-        // decided on the boxes DiagramLineFaults judges by - what the icon draws, else the Placement
-        // box - so the router never runs through a component the report then says it ran through.
+        // Each placed component, bar the frames drawn round others, as what its icon draws and its
+        // Placement box both, and each connector it shows as an obstacle of its own under its name - a
+        // connector stands outside the extent as often as not, and one box round them all would wall
+        // off the empty corners between them. A connector component's own lines lift it in End. Which
+        // are frames is decided on the boxes DiagramLineFaults judges by - all it draws, else the
+        // Placement box - so the router never runs through a component the report then says it ran through.
         private List<GridSearch.Obstacle> Obstacles()
         {
             if (_obstacles is not null)
@@ -234,8 +242,9 @@ internal static class DiagramGeometry
             var frames = DiagramLineFaults.Frames([.. placed.Select(p => (Name: p.Key, Box: DrawnBox(p.Key) ?? p.Value.Box))]);
             return _obstacles =
             [
-                .. placed.Where(p => !frames.Contains(p.Key)).Select(p => new GridSearch.Obstacle(
-                    p.Key, DrawnBox(p.Key) is { } drawn ? Union(drawn, p.Value.Box) : p.Value.Box)),
+                .. placed.Where(p => !frames.Contains(p.Key)).SelectMany(p => Locator.DrawnParts(p.Key) is { Count: > 0 } parts
+                    ? [new GridSearch.Obstacle(p.Key, Union(parts[0], p.Value.Box)), .. parts.Skip(1).Select(c => new GridSearch.Obstacle(p.Key, c))]
+                    : new[] { new GridSearch.Obstacle(p.Key, p.Value.Box) }),
             ];
 
             static double[] Union(double[] a, double[] b)
