@@ -393,7 +393,10 @@ public sealed class StructureEditTools
             return (new ToolError($"Port '{port}': {res.Error}"), res);
         if (res.Note is not null)
         {
-            notes.Add($"Note: {res.Note}; connector compatibility for port '{port}' was not verified.");
+            if (res.Bus is null)
+                notes.Add($"Note: {res.Note}; connector compatibility for port '{port}' was not verified.");
+            else if (OncePerCall.First($"expandable:{res.Bus}"))
+                notes.Add($"Note: {res.Note}.");
             return (null, res);
         }
         if (res.Connector is { } c && c.ClassType != "connector")

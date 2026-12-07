@@ -311,6 +311,40 @@ public class FormatsWritesTests
         Assert.Contains("is in no repository", res.Note);
     }
 
+    /// <summary>
+    /// What a repository's settings mean for a write is the same on every write until they change, and an
+    /// agent called the note noise after the first. It is said on the first write into the repository, and
+    /// again only once it has stopped being so and become so again, or after a reset.
+    /// </summary>
+    [Fact]
+    public async Task TheSettingsNote_IsSaidOnTheFirstWrite_NotOnEveryOne()
+    {
+        var (host, root) = await Repository(applyFormattingRules: false);
+        using var _ = host;
+        await Session(host).LoadRepository(root);
+        var write = Write(host);
+
+        var first = ToolAssert.Ok<WriteClassResult>(await write.WriteClass([JumbledClass("N1")]));
+        var second = ToolAssert.Ok<WriteClassResult>(await write.WriteClass([JumbledClass("N2")]));
+
+        Assert.Contains("ApplyFormattingRules is off", first.Note);
+        Assert.Null(second.Note);
+
+        // Turned on, written, and turned off again: that is news, and is said.
+        var settings = Assert.Single(host.Repositories.Repositories).StyleSettings!;
+        settings.ApplyFormattingRules = true;
+        Assert.Null(ToolAssert.Ok<WriteClassResult>(await write.WriteClass([JumbledClass("N3")])).Note);
+        settings.ApplyFormattingRules = false;
+        Assert.Contains("ApplyFormattingRules is off",
+            ToolAssert.Ok<WriteClassResult>(await write.WriteClass([JumbledClass("N4")])).Note);
+
+        // A reset forgets what was told.
+        Assert.Null(ToolAssert.Ok<WriteClassResult>(await write.WriteClass([JumbledClass("N5")])).Note);
+        host.Session.Reset();
+        Assert.Contains("ApplyFormattingRules is off",
+            ToolAssert.Ok<WriteClassResult>(await write.WriteClass([JumbledClass("N6")])).Note);
+    }
+
     [Fact]
     public void TheGuidance_NoLongerSaysEditsFormatThemselves()
     {

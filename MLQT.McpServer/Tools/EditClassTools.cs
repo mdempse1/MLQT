@@ -137,6 +137,7 @@ public sealed class EditClassTools
         // from the file, and one whose text an earlier operation's format had changed - a `replace` of
         // `k=2` written as `k = 2` - would not find it (EditFormatting.Defer).
         using (EditFormatting.Defer())
+        using (OncePerCall.Scope())
         {
             for (var i = 0; i < operations.Count; i++)
             {
