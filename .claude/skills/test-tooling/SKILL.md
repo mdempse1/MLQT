@@ -505,6 +505,9 @@ suite alone (B267), so a class moved from the MCP server into ModelicaGraph is j
 `ModelicaGraph.Tests` only, however well the MCP server's tests check it. The December run found
 exactly that: `Diagrams/DiagramPlacements.cs` killed 20% of what it reached, `DiagramComponents.cs`
 37%, most survivors in placement parsing, all of it moved from the MCP server for B535.
+`ModelicaGraph.Tests/Diagrams/` now holds both to their documentation (75% and 83%; what survives
+is static regex initialisers Stryker cannot switch on, depth guards, and cache-or-not switches).
+**When a class moves, look at where its tests are.**
 
 **`DymolaInterface` and `OpenModelicaInterface` stay out of `-All`, by decision (B453).** The
 coverage gate measures them from their suites filtered with B399's `Requires!=Dymola` /
