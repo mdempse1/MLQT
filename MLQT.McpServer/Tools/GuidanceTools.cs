@@ -250,7 +250,8 @@ public sealed class GuidanceTools
               mlqt_get_class with the connections and layout views reviews it, and
               mlqt_get_diagram_image shows it. Document as you go: description strings in the source or
               add_component's description, set_class_description / set_component_description, and
-              set_class_documentation for the HTML help.
+              set_class_documentation for the HTML help. An experiment, an Icon or any other class
+              annotation: set_class_annotation, which merges into the class's one annotation.
 
             Restructure a library:
               mlqt_refactor_class(classId, 'move', newParentId) re-qualifies references to the moved class
@@ -374,7 +375,14 @@ public sealed class GuidanceTools
               {portA, portB}, by the ports as listed, nested ones too; set_component_placement{name, x1, y1,
               x2, y2, rotation?}; route_connections{portA?, portB?, name?} and set_connection_points{portA,
               portB, points} (see the 'diagrams' topic); set_class_description{description}; set_component_description{name,
-              description}; set_class_documentation{info?, revisions?} (the HTML help); suppress_rule{ruleId,
+              description}; set_class_documentation{info?, revisions?} (the HTML help);
+              set_class_annotation{annotation?, remove?} - a class has ONE annotation, so never replace text
+              to add a second annotation(...) before end: this merges into the one there is, or adds it.
+              annotation is what goes inside annotation(...), e.g. 'experiment(StopTime=10, Tolerance=1e-6)';
+              a name already there is merged argument by argument (StopTime changes, Tolerance stays), a
+              value (graphics={...}, info="...") is replaced whole. remove takes dotted names
+              (['experiment.Interval', 'Icon']) and runs first, so remove and give a name to replace it
+              whole. The answer lists what changed. suppress_rule{ruleId,
               component?, reason?} (the finding's own ruleId - see the style topic); accept_spelling{word, reason?}; correct_spelling{word, newWord}. The add
               operations take an optional comment, placed as a // line above the element.
               Restricted-class rules are enforced: equations/connect() only in a model/block/class;

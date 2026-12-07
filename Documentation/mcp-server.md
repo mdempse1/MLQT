@@ -349,6 +349,8 @@ This applies to a `connect(...)` written directly in an equation section. One in
 
 Removing a component with `mlqt_edit_class`'s remove_component also removes every `connect(...)` that names it, nested ones included, and lists them in the result's note — left behind, they would name nothing and the model would no longer translate. Other equations that use the component are left for you to change.
 
+**A class has one annotation, and `set_class_annotation` writes into it.** An experiment, an Icon or a vendor setting added with `replace` as a second `annotation(...);` before `end` would not parse, so it is refused, and the error names this operation. `annotation` is what goes inside `annotation(...)` (the keyword and `;` may be included): a name the class annotation lacks is added, and one it has is merged argument by argument, as Modelica merges modifications, so `experiment(StopTime=10)` changes the stop time and keeps the tolerance already there. A value, such as `graphics={...}` or `info="..."`, replaces the old one whole. `remove` takes dotted names (`["experiment.Interval"]`) and runs first, so removing and giving the same name replaces it whole. An argument left empty goes, and so does an annotation left empty. A class with no annotation gets one before `end`. The external clause's annotation of a function is never written into, and `__MLQT` is left to `suppress_rule` and `accept_spelling`. The answer lists each change.
+
 ## Looking at a diagram
 
 An agent laying out a model places components and wires them up, and is then told in coordinates what
