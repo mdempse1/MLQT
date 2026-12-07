@@ -289,6 +289,7 @@ public class RouteFaultCorpusTests
         var ms = new double[3];
         var failures = new List<string>();
         var better = new List<(string Id, int Without, int With)>();
+        var nudgedFaults = new List<string>();
         int classes = 0, connects = 0, untangled = 0, nudged = 0;
 
         foreach (var node in host.Libraries.CombinedGraph.ModelNodes
@@ -332,8 +333,9 @@ public class RouteFaultCorpusTests
                         for (var j = i + 1; j < routes.Count; j++)
                             if (routes[j] is { } b && router.NetOf(own[i].PortA) != router.NetOf(own[j].PortA))
                                 closeRuns += SideBySide(a, b, near);
+                        // Once a component: its icon and each connector are obstacles of their own.
                         for (var k = 1; k + 2 < a.Count; k++)
-                            hugging += boxes.Count(o => Beside(a[k], a[k + 1], o.Box, near));
+                            hugging += boxes.GroupBy(o => o.Name).Count(g => g.Any(o => Beside(a[k], a[k + 1], o.Box, near)));
                     }
                     return (closeRuns, hugging);
                 }
@@ -367,6 +369,8 @@ public class RouteFaultCorpusTests
                         if (!faults.TryGetValue(fault.Kind, out var counts))
                             faults[fault.Kind] = counts = new int[3];
                         counts[n]++;
+                        if (n == 2)
+                            nudgedFaults.Add($"{fault.Kind}\t{node.Id}: connect({fault.PortA}, {fault.PortB}) - {fault.Detail}");
                     }
                 }
                 var (without, with) = (Crossed(results[0].Router, results[0].Routes), Crossed(results[2].Router, results[2].Routes));
@@ -397,6 +401,9 @@ public class RouteFaultCorpusTests
         report.Add("--- classes whose crossings changed, plain to nudged, most first ---");
         report.AddRange(better.OrderByDescending(b => b.Without - b.With).Take(SamplesPerKind * 2)
             .Select(b => $"{b.Id}: {b.Without} -> {b.With}"));
+        report.Add(string.Empty);
+        report.Add("--- every fault, untangled and nudged ---");
+        report.AddRange(nudgedFaults);
         report.Add(string.Empty);
         report.AddRange(failures);
 

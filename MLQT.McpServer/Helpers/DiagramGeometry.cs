@@ -222,10 +222,12 @@ internal static class DiagramGeometry
             return new GridSearch.End(at.Point, at.Facing, root, Lift: Locator.IsConnector(root));
         }
 
-        // Each placed component, as what its icon draws and its Placement box both, bar the frames
-        // drawn round others; a connector component's own lines lift it in End. Which are frames is
-        // decided on the boxes DiagramLineFaults judges by - what the icon draws, else the Placement
-        // box - so the router never runs through a component the report then says it ran through.
+        // Each placed component, bar the frames drawn round others, as what its icon draws and its
+        // Placement box both, and each connector it shows as an obstacle of its own under its name - a
+        // connector stands outside the extent as often as not, and one box round them all would wall
+        // off the empty corners between them. A connector component's own lines lift it in End. Which
+        // are frames is decided on the boxes DiagramLineFaults judges by - all it draws, else the
+        // Placement box - so the router never runs through a component the report then says it ran through.
         private List<GridSearch.Obstacle> Obstacles()
         {
             if (_obstacles is not null)
@@ -234,8 +236,9 @@ internal static class DiagramGeometry
             var frames = DiagramLineFaults.Frames([.. placed.Select(p => (Name: p.Key, Box: DrawnBox(p.Key) ?? p.Value.Box))]);
             return _obstacles =
             [
-                .. placed.Where(p => !frames.Contains(p.Key)).Select(p => new GridSearch.Obstacle(
-                    p.Key, DrawnBox(p.Key) is { } drawn ? Union(drawn, p.Value.Box) : p.Value.Box)),
+                .. placed.Where(p => !frames.Contains(p.Key)).SelectMany(p => Locator.DrawnParts(p.Key) is { Count: > 0 } parts
+                    ? [new GridSearch.Obstacle(p.Key, Union(parts[0], p.Value.Box)), .. parts.Skip(1).Select(c => new GridSearch.Obstacle(p.Key, c))]
+                    : new[] { new GridSearch.Obstacle(p.Key, p.Value.Box) }),
             ];
 
             static double[] Union(double[] a, double[] b)

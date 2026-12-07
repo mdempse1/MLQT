@@ -43,6 +43,7 @@ ModelicaGraph.Diagrams.ConnectorLocator.ClassCode.get -> string!
 ModelicaGraph.Diagrams.ConnectorLocator.ComponentsBuilt.get -> int
 ModelicaGraph.Diagrams.ConnectorLocator.ConnectorBox(string! portRef) -> double[]?
 ModelicaGraph.Diagrams.ConnectorLocator.DrawnBox(string! componentName) -> double[]?
+ModelicaGraph.Diagrams.ConnectorLocator.DrawnParts(string! componentName) -> System.Collections.Generic.IReadOnlyList<double[]!>!
 ModelicaGraph.Diagrams.ConnectorLocator.Grid() -> double
 ModelicaGraph.Diagrams.ConnectorLocator.InheritedLines() -> System.Collections.Generic.IReadOnlyList<ModelicaGraph.Diagrams.ConnectorLocator.WrittenLine!>!
 ModelicaGraph.Diagrams.ConnectorLocator.IsConnector(string! componentName) -> bool

@@ -452,7 +452,9 @@ bus of the class.
 
 ⊞ **How a diagram's lines are judged** (the `MLQT.Diagram.*` rules). Each `connect` that has a
 `Line` annotation is judged in the diagram's coordinates, against what each component's icon draws
-and where each connector is placed, as MLQT draws the diagram. A `connect` with no `Line` is not a
+and where each connector is placed, as MLQT draws the diagram. A component's connectors are part of
+it, including those placed outside its icon's extent, so a line run between a block's input triangles
+and its icon runs through the block. A `connect` with no `Line` is not a
 finding, because Modelica allows one. Several things are left alone because MLQT cannot be sure of
 them:
 
