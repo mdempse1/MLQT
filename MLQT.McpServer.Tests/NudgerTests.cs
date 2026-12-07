@@ -164,6 +164,17 @@ public class NudgerTests
     }
 
     [Fact]
+    public void ASegmentOnItsOwnNetsTrunk_IsNotSwapped()
+    {
+        // Another line of the upper line's net shares the top of its way up x=88, above where the lower
+        // line would come to: moving the upper line would split the trunk.
+        var (_, changed) = Nudger.Uncross(["upper", "lower"], [Upper(88), Lower(86)],
+            [new Wire("upper", [new(80, -5), new(88, -5), new(88, -4)])], []);
+
+        Assert.Equal(0, changed);
+    }
+
+    [Fact]
     public void LinesOfOneNet_AreNotSwapped()
     {
         var (_, changed) = Nudger.Uncross(["n", "n"], [Upper(88), Lower(86)], [], []);

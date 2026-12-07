@@ -61,10 +61,12 @@ public sealed record DiagramLineFault(
 /// <item>A component with a connector on the line's own net, the base's connects counted: the line
 /// passes through something it is joined to.</item>
 /// <item>Its own end's component when that is a connector - a bus, a plug, one of the class's own
-/// ports - which lines run into.</item>
-/// <item>Its own end's component, for the segment at that end, when the connector's place on it is only
-/// guessed, or when the segment leaves by the nearer edge (<see cref="LeavesByNearerEdge"/>), as a
-/// connector drawn inside its icon - a Feedback block's lower input - is left.</item>
+/// ports - which lines run into, or when the connector's place on it is only guessed, so the line may
+/// meet it anywhere: with the connector's library unloaded, excusing only the segment at that end
+/// reported what the library loaded did not.</item>
+/// <item>Its own end's component, for the segment at that end, when the segment leaves by the nearer
+/// edge (<see cref="LeavesByNearerEdge"/>), as a connector drawn inside its icon - a Feedback block's
+/// lower input - is left.</item>
 /// <item>Its own end's connector, by any segment: a hand-drawn line reaches a connector outside the
 /// icon and jogs a tenth on it, or runs along an array connector to its element, and only what
 /// lies outside that connector is through the component.</item>

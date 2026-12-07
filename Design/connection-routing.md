@@ -134,6 +134,11 @@ almost no cost (a tenth of a step, `GridSearch.TrunkCost`, so the search still p
 two trunks), which is how a person draws a fan-out. Each connect still has its own `Line`, as Modelica
 requires, overlapping its net's others along the trunk.
 
+A member of a connector component is on the component's net - a plug's pins, a thermal port's
+ports - but not a signal of an expandable bus, which is a net by its name: lines to different
+signals are different connections, each on its own path to its own point on the bus (2026-12-07,
+below).
+
 The image draws a dot where a net's lines leave a point in three or more ways, so a branch is visible
 (decision 4): a line turning off a trunk, or three lines leaving one corner. Lines of one net laid
 along each other are one way, so a trunk is no branch until something leaves it. The dot is the

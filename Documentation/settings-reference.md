@@ -456,8 +456,8 @@ and where each connector is placed, as MLQT draws the diagram. A component's con
 it, including those placed outside its icon's extent, so a line run between a block's input triangles
 and its icon runs through the block. Lines to different signals of an expandable bus are different
 connections, so two of them drawn along each other are a finding; lines to the same signal may share.
-A `connect` with no `Line` is not a finding, because Modelica allows one. Several things are left alone because MLQT cannot be sure of
-them:
+A `connect` with no `Line` is not a finding, because Modelica allows one. Several things are left
+alone because MLQT cannot be sure of them:
 
 - a `connect` inside a `for`, `if` or `when`, and a `Line` whose points are an expression
 - a component whose class is not loaded, does not resolve, is encrypted with no recovered icon, or
@@ -465,8 +465,8 @@ them:
 - a component with one of those sitting inside it: the hidden component may be drawn wholly inside
   it, which would make it a frame round other components, and a line may run through a frame
 - where a line ends on a connector whose class is not loaded, or that MLQT cannot find on its
-  component. A signal of an expandable bus need not be declared, and a line to one may end anywhere
-  on the bus
+  component, and how it runs inside that component to get there. A signal of an expandable bus need
+  not be declared, and a line to one may end anywhere on the bus
 - where a line ends on a connector of a `replaceable` component, or of one declared with a
   replaceable class, whose connectors are whatever a redeclaration makes them
 

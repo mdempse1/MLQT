@@ -38,6 +38,9 @@ public class BusSignalRoutingTests
           expandable connector Bus "a bus"
             annotation (Icon(graphics={Rectangle(extent={{-100,60},{100,-60}})}));
           end Bus;
+          expandable connector WideBus "a bus drawn wider than its extent"
+            annotation (Icon(graphics={Rectangle(extent={{-140,-60},{140,60}})}));
+          end WideBus;
           block Src "src"
             RealOutput y1 annotation (Placement(transformation(extent={{100,50},{120,70}})));
             RealOutput y2 annotation (Placement(transformation(extent={{100,-10},{120,10}})));
@@ -53,6 +56,9 @@ public class BusSignalRoutingTests
             Snk snk annotation (Placement(transformation(extent={{20,-60},{40,-40}})));
             Bus bus annotation (Placement(transformation(extent={{80,-10},{100,10}})));
             Pins pins annotation (Placement(transformation(extent={{-90,60},{-70,80}})));
+            Src src2 annotation (Placement(transformation(extent={{-60,40},{-20,80}})));
+            Snk low annotation (Placement(transformation(extent={{80,-60},{100,-40}})));
+            WideBus wide annotation (Placement(transformation(extent={{40,60},{60,80}})));
           equation
             LINES
           end Sys;
@@ -101,6 +107,51 @@ public class BusSignalRoutingTests
         Assert.Equal((80.0, 2.0), ends["connect(src.y1, bus.a)"]);
         Assert.Equal((80.0, 0.0), ends["connect(src.y2, bus.b)"]);
         Assert.Equal((80.0, -2.0), ends["connect(src.y3, bus.c)"]);
+    }
+
+    [Fact]
+    public void ALineFromBelow_ArrivesOnTheBottom_FacingDown()
+    {
+        using var host = new TestHost();
+        // low.u is at (78,-50): further below the bus than to its left.
+        Load(host, "connect(bus.d, low.u);");
+        var locator = new ConnectorLocator(host.Libraries.CombinedGraph, "P.Sys", Source(host));
+
+        var (point, facing) = locator.Arrival("bus.d")!.Value;
+
+        // The bottom edge of what the bus draws, at the slot inside its corner nearest x=78.
+        Assert.Equal(new DiagramPoint(82, -6), point);
+        Assert.Equal((0.0, -1.0), (facing.Dx, facing.Dy));
+        Assert.Null(locator.Arrival("low.u")); // not a bus
+    }
+
+    [Fact]
+    public void MoreSignalsOnASideThanItHasRoomFor_RunOnPastItsCorners_StillOnTheBus()
+    {
+        using var host = new TestHost();
+        // Seven from the left, where the side has five points inside its corners, y -4..4.
+        Load(host, "connect(src.y1, bus.a);", "connect(src.y2, bus.b);", "connect(src.y3, bus.c);",
+            "connect(src2.y1, bus.e);", "connect(src2.y2, bus.f);", "connect(src2.y3, bus.g);", "connect(bus.h, snk.u);");
+        var locator = new ConnectorLocator(host.Libraries.CombinedGraph, "P.Sys", Source(host));
+
+        // Top to bottom as the other ends are: src2's three above, src's three, snk below.
+        var ys = new[] { "bus.e", "bus.f", "bus.g", "bus.a", "bus.b", "bus.c", "bus.h" }
+            .Select(p => locator.Arrival(p)!.Value.Point).ToList();
+        Assert.All(ys, p => Assert.Equal(80, p.X));
+        Assert.Equal([6.0, 4, 2, 0, -2, -4, -6], ys.Select(p => p.Y));
+    }
+
+    [Fact]
+    public async Task ABusDrawnPastItsExtent_IsArrivedAtWithinIt_WhereTheReportTakesItToBe()
+    {
+        using var host = new TestHost();
+        // wide draws x 36..64 and is placed at x 40..60; a line to it ends on it anywhere in 40..60.
+        var tools = Load(host, "connect(src2.y1, wide.s);");
+
+        ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("P.Sys", null, null, null));
+
+        Assert.Equal(40, Lines(Source(host)).Single().Points[^1].X);
+        Assert.Empty(Faults(host));
     }
 
     [Fact]

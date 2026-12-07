@@ -99,7 +99,10 @@ public sealed class ConnectorLocator
     /// cross on the way in. Decided over every connect of the class and its bases, so a line routed
     /// alone arrives where it would routed with the rest.</para>
     ///
-    /// <para>More nets on a side than it has room for run on past its corners.</para>
+    /// <para>The side is the edge of what the bus draws, within its Placement box, where the fault report
+    /// takes a line to it to end. More nets on a side than it has room for run on past its corners, a
+    /// grid step at a time; that stays on the bus only while it is in the Placement box - eleven to a
+    /// side of the usual 20-unit bus on a grid of 2 - and past that a line ends off it.</para>
     /// </remarks>
     public (DiagramPoint Point, DiagramFacing Facing)? Arrival(string portRef)
     {
@@ -116,8 +119,15 @@ public sealed class ConnectorLocator
     private Dictionary<string, (DiagramPoint, DiagramFacing)> Arrivals(string bus)
     {
         var result = new Dictionary<string, (DiagramPoint, DiagramFacing)>(StringComparer.Ordinal);
-        if (Component(bus) is null || (DrawnBox(bus) ?? Placements().GetValueOrDefault(bus)?.Box) is not { } box)
+        if (Component(bus) is null || Placements().GetValueOrDefault(bus)?.Box is not { } placement)
             return result;
+        // What the bus draws, within its Placement box: the fault report takes a line to a bus as
+        // ending on it anywhere in that box, so a point on an edge drawn past it would be off it.
+        var box = DrawnBox(bus) is { } drawn
+                  && Math.Max(drawn[0], placement[0]) < Math.Min(drawn[2], placement[2])
+                  && Math.Max(drawn[1], placement[1]) < Math.Min(drawn[3], placement[3])
+            ? [Math.Max(drawn[0], placement[0]), Math.Max(drawn[1], placement[1]), Math.Min(drawn[2], placement[2]), Math.Min(drawn[3], placement[3])]
+            : placement;
 
         // Each net once, with the first other end it reaches, in the order the connects are written.
         var ends = new List<(string Net, DiagramPoint Other)>();

@@ -190,7 +190,9 @@ internal static class Nudger
     /// swapped, not at all - and no single line can be routed again to say so, since the other holds the
     /// only column it could take. A swap is kept only where the two cross fewer lines between them,
     /// each leg keeps its direction, and neither line newly crosses a component, lies along another
-    /// net's line or has a corner on one. Returns the routes and how many lines it changed.
+    /// net's line or has a corner on one. A segment on a trunk its own net shares stays where it is, or
+    /// the trunk would split, as <see cref="Nudge"/> keeps it. Returns the routes and how many lines it
+    /// changed.
     /// </summary>
     internal static (IReadOnlyList<IReadOnlyList<Pt>?> Routes, int Changed) Uncross(
         IReadOnlyList<string> nets, IReadOnlyList<IReadOnlyList<Pt>?> routes,
@@ -230,7 +232,8 @@ internal static class Nudger
             for (var k = 1; k + 2 < a.Count; k++)
                 for (var m = 1; m + 2 < b.Count; m++)
                 {
-                    if (Orientation(a, k) is not { } ha || Orientation(b, m) is not { } hb || ha != hb)
+                    if (Orientation(a, k) is not { } ha || Orientation(b, m) is not { } hb || ha != hb
+                        || OnOwnTrunk(i, a[k], a[k + 1]) || OnOwnTrunk(j, b[m], b[m + 1]))
                         continue;
                     var (ca, cb) = ha ? (a[k].Y, b[m].Y) : (a[k].X, b[m].X);
                     if (Same(ca, cb) || Moved(a, k, cb, ha) is not { } newA || Moved(b, m, ca, hb) is not { } newB)
@@ -248,6 +251,12 @@ internal static class Nudger
             return false;
         }
 
+        // Whether the segment p-q is on a trunk line i's net shares: moving it would split the trunk.
+        bool OnOwnTrunk(int i, Pt p, Pt q)
+            => settled.Where(w => w.Net == nets[i] && w.Points.Count >= 2).Select(w => w.Points)
+                .Concat(current.Where((r, n) => n != i && nets[n] == nets[i] && r is { Count: >= 2 }).Select(r => (IReadOnlyList<Pt>)r!))
+                .Any(w => DiagramLineFaults.Overlap([p, q], w) is not null);
+
         // Segment k moved across to c, its legs keeping their direction and some length; null where they
         // would not.
         static List<Pt>? Moved(List<Pt> route, int k, double c, bool horizontal)
@@ -264,18 +273,19 @@ internal static class Nudger
         }
 
         // Whether segments k-1..k+1 newly cross a component, or the line newly lies along, or has a corner
-        // on, one of the foreign lines - the other line of the pair among them.
+        // on, one of the foreign lines - the other line of the pair among them, last in both lists, as it
+        // was and as it would be.
         bool Clear(List<Pt> before, List<Pt> after, int k, List<IReadOnlyList<Pt>> foreignBefore, List<IReadOnlyList<Pt>> foreign)
         {
             for (var s = k - 1; s <= k + 1; s++)
                 foreach (var o in obstacles)
                     if (DiagramLineFaults.Crosses(after[s], after[s + 1], o.Box) && !DiagramLineFaults.Crosses(before[s], before[s + 1], o.Box))
                         return false;
-            if (foreign.Count(w => DiagramLineFaults.Overlap(after, w) is not null)
-                > foreignBefore.Count(w => DiagramLineFaults.Overlap(before, w) is not null))
-                return false;
-            foreach (var w in foreign)
+            for (var n = 0; n < foreign.Count; n++)
             {
+                var w = foreign[n];
+                if (DiagramLineFaults.Overlap(after, w) is not null && DiagramLineFaults.Overlap(before, foreignBefore[n]) is null)
+                    return false;
                 if (w.Any(v => OnAny(v, after, k - 1, k + 1)) || OnAny(after[k], w, 0, w.Count - 2) || OnAny(after[k + 1], w, 0, w.Count - 2))
                     return false;
             }
