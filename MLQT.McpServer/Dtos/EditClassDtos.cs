@@ -42,6 +42,11 @@ public sealed class ClassEditOperation
     public string? Info { get; set; }
     public string? Revisions { get; set; }
 
+    // set_class_annotation: the arguments to merge into the class annotation, and the dotted paths of
+    // arguments to remove first
+    public string? Annotation { get; set; }
+    public string[]? Remove { get; set; }
+
     // suppress_rule, accept_spelling, correct_spelling
     public string? RuleId { get; set; }
     public string? Component { get; set; }

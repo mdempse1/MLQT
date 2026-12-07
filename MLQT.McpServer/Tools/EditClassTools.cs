@@ -66,6 +66,7 @@ public sealed class EditClassTools
         ["set_class_description"] = ["description"],
         ["set_component_description"] = ["name", "description"],
         ["set_class_documentation"] = ["info or revisions"],
+        ["set_class_annotation"] = ["annotation or remove"],
         ["suppress_rule"] = ["ruleId"],
         ["accept_spelling"] = ["word"],
         ["correct_spelling"] = ["word", "newWord"],
@@ -94,6 +95,9 @@ public sealed class EditClassTools
                  "points} (points: [[x,y],...], to fine-tune a line; says if it then breaks a rule), " +
                  "set_class_description{description}, " +
                  "set_component_description{name,description}, set_class_documentation{info?,revisions?}, " +
+                 "set_class_annotation{annotation?,remove?} (a class has one annotation: this merges into it, or " +
+                 "adds it - annotation:\"experiment(StopTime=10)\" keeps the rest of an existing experiment; remove: " +
+                 "dotted names, [\"experiment.Interval\"], taken out first), " +
                  "suppress_rule{ruleId,component?,reason?} (ruleId exactly as the finding gives it), " +
                  "accept_spelling{word,reason?} (accepts it in this class " +
                  "and those nested in it; for every class of the repository, mlqt_style_settings' acceptSpellings), " +
@@ -217,6 +221,7 @@ public sealed class EditClassTools
             "set_class_description" => Blank(o.Description) ? "description" : null,
             "set_component_description" => Blank(o.Name) ? "name" : Blank(o.Description) ? "description" : null,
             "set_class_documentation" => o.Info is null && o.Revisions is null ? "info or revisions" : null,
+            "set_class_annotation" => Blank(o.Annotation) && (o.Remove is null || o.Remove.All(Blank)) ? "annotation or remove" : null,
             "suppress_rule" => Blank(o.RuleId) ? "ruleId" : null,
             "accept_spelling" => Blank(o.Word) ? "word" : null,
             "correct_spelling" => Blank(o.Word) ? "word" : string.IsNullOrEmpty(o.NewWord) ? "newWord" : null,
@@ -242,6 +247,7 @@ public sealed class EditClassTools
         "set_class_description" => _documentation.SetClassDescription(classId, o.Description!),
         "set_component_description" => _documentation.SetComponentDescription(classId, o.Name!, o.Description!),
         "set_class_documentation" => _documentation.SetClassDocumentation(classId, o.Info, o.Revisions),
+        "set_class_annotation" => SetClassAnnotation(classId, o.Annotation, o.Remove),
         "suppress_rule" => _suppression.SuppressRule(classId, o.RuleId!, o.Component, o.Reason),
         "accept_spelling" => _suppression.AcceptSpellingInClass(classId, o.Word!, o.Reason),
         "correct_spelling" => _spelling.CorrectSpelling(classId, o.Word!, o.NewWord!),
@@ -316,7 +322,7 @@ public sealed class EditClassTools
                         $"mlqt_get_class's source view and includeAnnotations=true, and include the annotation in new. The file has: {unplaceable}");
                 return await ApplyReplacement(classId, ctx, replaced, found.Count, all,
                     "old matched once the annotations mlqt_get_class's source view hides were allowed for; they were kept in " +
-                    "place. To change an annotation, read the source with includeAnnotations=true.");
+                    "place. To change an annotation, read the source with includeAnnotations=true.", find, with);
             }
         }
 
@@ -334,8 +340,61 @@ public sealed class EditClassTools
                 (wholeWord ? "" : " wholeWord=true leaves it alone where it is part of a longer name."));
 
         var newCode = matcher.Replace(code, with.Replace("$", "$$", StringComparison.Ordinal), all ? -1 : 1);
-        return await ApplyReplacement(classId, ctx, newCode, count, all, null);
+        return await ApplyReplacement(classId, ctx, newCode, count, all, null, find, with);
     }
+
+    /// <summary>
+    /// Merge arguments into the class's own annotation, creating it when there is none, after removing
+    /// the dotted paths in <paramref name="remove"/>. A class has one annotation, so an agent that wrote
+    /// <c>annotation(experiment(...));</c> before <c>end</c> of a class that had one was refused as
+    /// unparseable and had nothing to do instead; this is that something (ClassAnnotationWriter).
+    /// </summary>
+    private async Task<object> SetClassAnnotation(string classId, string? annotation, string[]? remove)
+    {
+        // __MLQT has writers of its own, which keep its lists and reasons as the checker reads them.
+        if (MlqtArgument.IsMatch(annotation ?? string.Empty)
+            || remove?.Any(p => p?.TrimStart().StartsWith("__MLQT", StringComparison.Ordinal) == true) == true)
+            return new ToolError("__MLQT is written by suppress_rule (a rule waiver) and accept_spelling (a word), " +
+                                 "not by set_class_annotation.");
+
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
+        if (error is not null)
+            return error;
+
+        if (!ClassAnnotationWriter.TrySet(ctx!.ClassCode, annotation, remove, out var newCode, out var changes, out var why))
+            return new ToolError($"'{classId}': {why}.");
+
+        var applied = await ClassBodyEditor.ApplyAsync(_libraries, _resources, _session, ctx, newCode, preview: false,
+            $"set the annotation of '{classId}'");
+        return applied is ClassEditResult result
+            ? new StructureEditResult(classId, result.FilePath, result.PreviewOnly, Changed: true, result.AffectedCount,
+                result.NewFileContent, "Class annotation: " + string.Join("; ", changes) + ".")
+            : applied;
+    }
+
+    private static readonly Regex MlqtArgument = new(@"(?<![A-Za-z0-9_])__MLQT\s*\(", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// What to say when a replace that wrote an annotation would not parse: the likeliest reason is a
+    /// second class annotation, which Modelica does not allow - an agent added
+    /// <c>annotation(experiment(...));</c> before <c>end</c> of a class that had one, was told only that
+    /// the class would be unparseable, and had nothing to try instead.
+    /// </summary>
+    internal static string SecondAnnotationHint(string classCode, string oldText, string newText)
+    {
+        static int Count(string text) => AnnotationKeyword.Matches(text).Count;
+        if (Count(newText) <= Count(oldText))
+            return string.Empty;
+
+        var composition = ModelicaParserHelper.Parse(classCode).class_definition().FirstOrDefault()?
+            .class_specifier().long_class_specifier()?.composition();
+        return CompositionAnnotations.Of(composition).ClassLevel.Count == 0
+            ? string.Empty
+            : " The class already has a class annotation, and a class may have only one: to add to it (an " +
+              "experiment, an Icon...), use the set_class_annotation operation, which merges into the one there is.";
+    }
+
+    private static readonly Regex AnnotationKeyword = new(@"(?<![A-Za-z0-9_])annotation\s*\(", RegexOptions.CultureInvariant);
 
     // White space, or a comment, between two tokens.
     private const string Gap = @"(?:\s|//[^\n]*|/\*[\s\S]*?\*/)*";
@@ -394,7 +453,8 @@ public sealed class EditClassTools
 
     /// <summary>Writes a replace's result, with the notes the answer carries.</summary>
     private async Task<object> ApplyReplacement(
-        string classId, ClassEditContext ctx, string newCode, int count, bool all, string? matchNote)
+        string classId, ClassEditContext ctx, string newCode, int count, bool all, string? matchNote,
+        string oldText, string newText)
     {
         // A changed name would leave the graph holding a class that is no longer in the file, and miss
         // every reference to it; that is what mlqt_refactor_class's rename is for.
@@ -406,6 +466,9 @@ public sealed class EditClassTools
                 "which also changes every reference to it.");
 
         var applied = await ClassBodyEditor.ApplyAsync(_libraries, _resources, _session, ctx, newCode, preview: false, "edit the class");
+        if (applied is ToolError refused && refused.Error.Contains("unparseable", StringComparison.Ordinal)
+            && SecondAnnotationHint(ctx.ClassCode, oldText, newText) is { Length: > 0 } hint)
+            return new ToolError(refused.Error + hint);
         // How many, as a note on the answer: replacing more than the caller meant is the risk of all=true.
         // And how old was found when it was not as written, so the agent knows what its copy lacks.
         var notes = new List<string>();

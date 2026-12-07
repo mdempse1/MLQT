@@ -22,4 +22,6 @@ const ModelicaParser.StyleRules.RuleIds.LineThroughComponent = "MLQT.Diagram.Lin
 ModelicaParser.StyleRules.ExtendsClausesAtTop.ExtendsClausesAtTop(string! basePackage = "") -> void
 *REMOVED*ModelicaParser.StyleRules.ExtendsClausesAtTop.ExtendsClausesAtTop(bool extendsFirst, string! basePackage = "") -> void
 ModelicaParser.StyleRules.OneOfEachSection.OneOfEachSection(bool oneOfEachSection, bool allowEquationAndAlgorithm, string! basePackage = "") -> void
+ModelicaParser.Helpers.ClassAnnotationWriter
+static ModelicaParser.Helpers.ClassAnnotationWriter.TrySet(string! classCode, string? arguments, System.Collections.Generic.IReadOnlyList<string!>? remove, out string! newCode, out System.Collections.Generic.IReadOnlyList<string!>! changes, out string? error) -> bool
 *REMOVED*ModelicaParser.StyleRules.OneOfEachSection.OneOfEachSection(bool onePublicSection, bool oneProtectedSection, bool oneEquationSection, bool oneInitialEquationSection, bool allowEquationAndAlgorithm, string! basePackage = "") -> void

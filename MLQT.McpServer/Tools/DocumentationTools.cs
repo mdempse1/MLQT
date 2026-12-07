@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.ComponentModel;
-using Antlr4.Runtime.Tree;
 using ModelContextProtocol.Server;
 using ModelicaParser.Helpers;
 using MLQT.McpServer.Dtos;
@@ -133,98 +132,21 @@ public sealed class DocumentationTools
             _libraries, _resources, _session, ctx, newCode!, preview, $"set documentation of '{classId}'"));
     }
 
+    /// <summary>
+    /// Documentation(info, revisions) merged into the class annotation by the writer set_class_annotation
+    /// uses: the annotation that already holds Documentation, else the class's own, else a new one - never
+    /// the external clause's (B446) - and an argument not given is kept as it was.
+    /// </summary>
     private static (string? NewCode, string? Error) BuildDocumentationEdit(string code, string? info, string? revisions)
     {
-        var longSpec = ModelicaNav.LongSpec(code);
-        var composition = longSpec?.composition();
-        if (longSpec is null || composition is null)
-            return (null, "has no long class body to document (it may be a short class definition).");
-
-        // Merge with any existing info/revisions (kept verbatim from source when not overridden).
-        var docClassMod = FindDocumentationClassModification(composition);
-        var newInfo = info is not null ? ModelicaNav.Quote(info) : GetArgValueRaw(docClassMod, "info", code);
-        var newRevisions = revisions is not null ? ModelicaNav.Quote(revisions) : GetArgValueRaw(docClassMod, "revisions", code);
-
         var parts = new List<string>();
-        if (newInfo is not null) parts.Add("info=" + newInfo);
-        if (newRevisions is not null) parts.Add("revisions=" + newRevisions);
-        var newDoc = "Documentation(" + string.Join(", ", parts) + ")";
+        if (info is not null) parts.Add("info=" + ModelicaNav.Quote(info));
+        if (revisions is not null) parts.Add("revisions=" + ModelicaNav.Quote(revisions));
 
-        var annotation = DocumentationAnnotation(composition);
-        if (annotation is not null)
-        {
-            var docArg = FindArgument(annotation.class_modification(), "Documentation");
-            if (docArg is not null)
-                return (code[..docArg.Start.StartIndex] + newDoc + code[(docArg.Stop.StopIndex + 1)..], null);
-
-            var cm = annotation.class_modification();
-            var at = cm.Start.StartIndex + 1; // after '('
-            var hasArgs = cm.argument_list()?.argument().Length > 0;
-            return (code[..at] + (hasArgs ? newDoc + ", " : newDoc) + code[at..], null);
-        }
-
-        // No class annotation yet — insert one before the class 'end'.
-        var end = FindEndOffset(longSpec);
-        if (end is null)
-            return (null, "could not locate the end of the class.");
-        var ws = end.Value;
-        while (ws > 0 && (code[ws - 1] == ' ' || code[ws - 1] == '\t'))
-            ws--;
-        var endIndent = code[ws..end.Value];
-        var prefix = ws > 0 && code[ws - 1] == '\n' ? string.Empty : "\n";
-        return (code[..ws] + prefix + "annotation (" + newDoc + ");\n" + endIndent + code[end.Value..], null);
-    }
-
-    /// <summary>
-    /// The class annotation Documentation is read from and written to: the one that already holds it,
-    /// else the class's own. Never the external clause's, which is the composition's first annotation
-    /// when the class has no leading one (B446).
-    /// </summary>
-    private static modelicaParser.AnnotationContext? DocumentationAnnotation(modelicaParser.CompositionContext composition)
-    {
-        var annotations = CompositionAnnotations.Of(composition);
-        return annotations.ClassLevel.FirstOrDefault(a => FindArgument(a.class_modification(), "Documentation") is not null)
-               ?? annotations.Class;
-    }
-
-    private static modelicaParser.Class_modificationContext? FindDocumentationClassModification(
-        modelicaParser.CompositionContext composition)
-    {
-        var annotation = DocumentationAnnotation(composition);
-        var docArg = annotation is null ? null : FindArgument(annotation.class_modification(), "Documentation");
-        return docArg?.element_modification_or_replaceable()?.element_modification()?.modification()?.class_modification();
-    }
-
-    private static modelicaParser.ArgumentContext? FindArgument(modelicaParser.Class_modificationContext? cm, string name)
-    {
-        var argList = cm?.argument_list();
-        if (argList is null)
-            return null;
-        foreach (var arg in argList.argument())
-            if (arg.element_modification_or_replaceable()?.element_modification()?.name()?.GetText() == name)
-                return arg;
-        return null;
-    }
-
-    // The raw (quoted, source-verbatim) value of an argument's modification, or null.
-    private static string? GetArgValueRaw(modelicaParser.Class_modificationContext? cm, string name, string code)
-    {
-        var arg = FindArgument(cm, name);
-        var mod = arg?.element_modification_or_replaceable()?.element_modification()?.modification();
-        if (mod is null)
-            return null;
-        var text = code[mod.Start.StartIndex..(mod.Stop.StopIndex + 1)].TrimStart();
-        if (text.StartsWith("=", StringComparison.Ordinal))
-            text = text[1..].TrimStart();
-        return text.Length == 0 ? null : text;
-    }
-
-    private static int? FindEndOffset(modelicaParser.Long_class_specifierContext longSpec)
-    {
-        for (var i = 0; i < longSpec.ChildCount; i++)
-            if (longSpec.GetChild(i) is ITerminalNode t && t.GetText() == "end")
-                return t.Symbol.StartIndex;
-        return null;
+        return ClassAnnotationWriter.TrySet(code, "Documentation(" + string.Join(", ", parts) + ")", remove: null,
+            out var newCode, out _, out var error)
+            ? (newCode, null)
+            : (null, error + ".");
     }
 
     private static object ToResult(string classId, object editOutcome)
