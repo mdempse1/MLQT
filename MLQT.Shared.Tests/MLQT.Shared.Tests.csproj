@@ -24,6 +24,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MLQT.Shared\MLQT.Shared.csproj" />
+    <!-- Reached through MLQT.Shared already; named here because this suite holds UI.Theme's tests,
+         and Stryker mutates only an assembly its test project references directly. Without it
+         run-mutation.ps1 -All reported "Failed to analyze project builds" for MLQT.UI.Theme. -->
+    <ProjectReference Include="..\MLQT.UI.Theme\MLQT.UI.Theme.csproj" />
   </ItemGroup>
 
   <ItemGroup>
