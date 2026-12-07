@@ -141,7 +141,9 @@ graphics and whatever equations the vendor makes visible. Both go through `ReadO
   first statement of every tool that edits a class and of `ClassBodyEditor.Open` (which `batch_edit`
   opens each operation through). Asked late, a tool composes its edit first, and a read-only class
   fails that before it fails the write — a nested supplied class's stored source opens with a banner
-  its file owner's does not repeat — so the caller was told the cache was stale instead.
+  its file owner's does not repeat — so the caller was told the cache was stale instead. It refuses a
+  readable class of a library loaded for reference too (`ReferenceOnlyScope`), so it is given the
+  tool's `IRepositoryService`; `mlqt_format` on a whole reference library refuses it once, up front.
 - **library** — `LoadedLibrary.ReadOnlySource` / `IsReadOnly` (an `EncryptedDirectory` answers
   without being told) and `Version`. Ask `IsReadOnly` for "may this be touched?"; `SourceType` is only
   where a library came from. A supplied library's root is in memory, so `IReadOnlyClassSource.ResourceRoot`

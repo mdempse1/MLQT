@@ -141,7 +141,7 @@ public static class StyleChecking
                     new ImportStatementsFirst(settings.ImportStatementsFirst, basePackage),
                     parsedCode, findings, timings);
 
-                RunRule(new ExtendsClausesAtTop(false, basePackage), parsedCode, findings, timings);
+                RunRule(new ExtendsClausesAtTop(basePackage), parsedCode, findings, timings);
             }
             // Its own switch, unlike ExtendsAtTop above: that one is governed by imports-first and
             // runs whenever it does, while this is a separate convention that happens to share the
@@ -167,7 +167,7 @@ public static class StyleChecking
             if (settings.OneOfEachSection || settings.DontMixEquationAndAlgorithm)
             {
                 RunRule(
-                    new OneOfEachSection(settings.OneOfEachSection, settings.OneOfEachSection, settings.OneOfEachSection, settings.OneOfEachSection, !settings.DontMixEquationAndAlgorithm, basePackage),
+                    new OneOfEachSection(settings.OneOfEachSection, !settings.DontMixEquationAndAlgorithm, basePackage),
                     parsedCode, findings, timings);
             }
             if (settings.DontMixConnections)
@@ -529,6 +529,9 @@ public static class StyleChecking
         public static IconWalkResult Found { get; } = new(true, true);
         public static IconWalkResult NotFound { get; } = new(false, true);
         public static IconWalkResult Truncated { get; } = new(false, false);
+
+        /// <summary>A base nobody can look into: not reported, so it answers as if it had an icon.</summary>
+        public static IconWalkResult CannotTell { get; } = new(true, true);
     }
 
     private static IconWalkResult Walk(
@@ -542,10 +545,12 @@ public static class StyleChecking
             (baseClassName, currentModelFullId),
             key => ResolveModelName(graph, key.Item1, key.Item2));
 
-        // A name that resolves to nothing is a settled answer, not a truncated one: there is no
-        // class here to have an icon.
+        // A base that resolves to nothing is one MLQT cannot see - a library not loaded, most often -
+        // and may well draw an icon. Cannot tell is not reported (the three-state rule), so it counts
+        // as having one; it is a settled answer, not a truncated one. A name the language itself
+        // defines (ExternalObject, Real) is no such base: it is known, and draws nothing.
         if (resolvedId == null)
-            return IconWalkResult.NotFound;
+            return TypeResolver.IsPredefined(baseClassName) ? IconWalkResult.NotFound : IconWalkResult.CannotTell;
 
         if (iconInChain.TryGetValue(resolvedId, out var cached))
             return cached ? IconWalkResult.Found : IconWalkResult.NotFound;
@@ -593,23 +598,13 @@ public static class StyleChecking
     }
 
     /// <summary>
-    /// Resolves a raw class name (possibly relative) to a fully qualified model ID
-    /// by walking up the package hierarchy of the current model.
+    /// An extends clause's base name, as written in <paramref name="currentModelFullId"/>, to the class it
+    /// names - through <see cref="TypeResolver.ResolveBase"/>, the lookup every other reader uses.
+    /// This had a lookup of its own, which tried the name at the root first, read no import and never
+    /// matched a leading dot, so <c>extends .Modelica.Icons.Package</c> and
+    /// <c>import Modelica.Icons; extends Icons.Package</c> found no base and were reported as having no
+    /// icon.
     /// </summary>
-    private static string? ResolveModelName(DirectedGraph graph, string rawName, string currentModelFullId)
-    {
-        // Try the raw name as-is (already fully qualified)
-        if (graph.GetNode<ModelNode>(rawName) != null)
-            return rawName;
-
-        // Walk up the package hierarchy of the current model
-        foreach (var pkg in ModelicaName.EnclosingNamesOf(currentModelFullId))
-        {
-            var qualifiedName = $"{pkg}.{rawName}";
-            if (graph.GetNode<ModelNode>(qualifiedName) != null)
-                return qualifiedName;
-        }
-
-        return null;
-    }
+    private static string? ResolveModelName(DirectedGraph graph, string rawName, string currentModelFullId) =>
+        TypeResolver.ResolveBase(graph, currentModelFullId, rawName, imports: null, ancestors: null)?.Id;
 }

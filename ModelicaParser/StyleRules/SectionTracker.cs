@@ -11,4 +11,10 @@ internal class SectionTracker
     public int InitialEquationSection { get; set; } = 0;
     public int AlgorithmSection { get; set; } = 0;
     public int InitialAlgorithmSection { get; set; } = 0;
+
+    /// <summary>Whether an equation section and an algorithm section have been reported as mixed.</summary>
+    public bool MixReported { get; set; }
+
+    /// <summary>The same for the initial sections.</summary>
+    public bool InitialMixReported { get; set; }
 }

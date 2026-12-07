@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS
-    Runs every test suite in the solution, including the two CI cannot run.
+    Runs every test suite in the solution - the nine test projects and the journeys, ten in all -
+    including the parts of two that CI cannot run.
 
 .DESCRIPTION
-    There was no way to run all the tests locally. `check-coverage.ps1` runs seven of the nine suites
-    - it exists to gate coverage, and the two it omits contribute none - and CI runs the same seven
-    plus the journeys. So `DymolaInterface.Tests` and `OpenModelicaInterface.Tests` were run only by
-    whoever remembered they existed, which for a while was nobody: 207 Dymola tests had never run in
-    any automated context.
+    There was no way to run all the tests locally. When this was written, `check-coverage.ps1` ran
+    seven of the suites and CI the same seven plus the journeys, so `DymolaInterface.Tests` and
+    `OpenModelicaInterface.Tests` were run only by whoever remembered they existed, which for a while
+    was nobody: 207 Dymola tests had never run in any automated context. The coverage gate now runs
+    all nine test projects, those two without their live-tool classes.
 
     CI runs only part of them: the classes that drive a live Dymola or OpenModelica install no runner
     has carry [Trait("Requires", ...)] and are filtered out there, and the rest - wire format, socket

@@ -667,8 +667,9 @@ public sealed class ViewTools
         {
             // A class rebuilt from an encrypted library's help pages is a declaration MLQT wrote, not the
             // vendor's code, and nobody can fix what it names; the per-class runner every other check goes
-            // through skips it too. With no target the check covers every library loaded, encrypted
-            // ones included, so reading them would report the session's vendor builds by default.
+            // through skips it too. A check with no target, or one naming a read-only library, never
+            // reaches one now (ReferenceOnlyScope, CheckScope); this stays for a recovered class a
+            // library of the user's own may still hold, which the check must not judge either.
             if (node.IsExternalStub)
             {
                 recovered++;

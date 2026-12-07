@@ -39,14 +39,30 @@ public class CodeBehindPolicyTests
         return null;
     }
 
-    private static string SharedDirectory() =>
+    /// <summary>
+    /// Every project holding Razor components the policy covers. MLQT.Shared alone at first, so
+    /// McpTester's page grew a 117-line @code block and an @inject that nothing reported.
+    /// </summary>
+    private static readonly string[] ComponentProjects = ["MLQT.Shared", "MLQT.UI.Theme", "MLQT.McpTester"];
+
+    private static string ProjectDirectory(string project) =>
         Path.Combine(RepositoryRoot() ?? throw new InvalidOperationException("MLQT.Shared not found"),
-                     "MLQT.Shared");
+                     project);
 
     private static IEnumerable<string> Files(string pattern) =>
-        Directory.EnumerateFiles(SharedDirectory(), pattern, SearchOption.AllDirectories)
+        ComponentProjects.SelectMany(project =>
+            Directory.EnumerateFiles(ProjectDirectory(project), pattern, SearchOption.AllDirectories))
                  .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
                           && !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
+
+    /// <summary>The namespace a code-behind at <paramref name="path"/> must declare: its project's,
+    /// then each folder below the project's root.</summary>
+    private static string ExpectedNamespace(string path)
+    {
+        var root = RepositoryRoot()!;
+        var relative = Path.GetRelativePath(root, Path.GetDirectoryName(path)!);
+        return relative.Replace(Path.DirectorySeparatorChar, '.').Replace('/', '.');
+    }
 
     /// <summary>Markup files, excluding _Imports.razor, which is directives and no component.</summary>
     private static IEnumerable<string> Markup() =>
@@ -100,6 +116,9 @@ public class CodeBehindPolicyTests
             "Expected MLQT.Shared to be mostly code-behind files. If it is not, either the sweep was "
             + "reverted or these checks are looking in the wrong place.");
         Assert.True(ReadLedger().MaximumCodeBlockLines > 0, "Expected a readable exemptions ledger.");
+        foreach (var project in ComponentProjects)
+            Assert.True(Markup().Any(p => p.StartsWith(ProjectDirectory(project) + Path.DirectorySeparatorChar, StringComparison.Ordinal)),
+                $"Expected the components of {project}.");
     }
 
     [Fact]
@@ -192,8 +211,7 @@ public class CodeBehindPolicyTests
         {
             var text = File.ReadAllText(path);
             var name = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(path));
-            var folder = Path.GetFileName(Path.GetDirectoryName(path)!);
-            var expected = folder == "MLQT.Shared" ? "MLQT.Shared" : $"MLQT.Shared.{folder}";
+            var expected = ExpectedNamespace(path);
 
             if (!Regex.IsMatch(text, $@"\bpartial class {Regex.Escape(name)}\b"))
                 wrong.Add($"{Path.GetFileName(path)}: no 'partial class {name}'");

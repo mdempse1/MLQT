@@ -427,7 +427,7 @@ dotnet tool install --global dotnet-stryker      # once
 ./build/run-mutation.ps1 -Mutate '**/ProjectNameRules.cs'
 ./build/run-mutation.ps1 -Project ModelicaParser -Mutate '**/Helpers/*.cs'
 
-# Every measured assembly, about an hour, resumable - the audit
+# Every measured assembly, about two and a half hours, resumable - the audit
 ./build/run-mutation.ps1 -All
 ./build/run-mutation.ps1 -Summarise          # rebuild the report from runs already done
 ```
@@ -440,12 +440,14 @@ there).
 **For a single run, always pass `-Mutate`**: one file takes about three minutes, most of it the build
 and the baseline test run, and a whole assembly takes many times as long.
 
-**`-All`** mutates the seven assemblies the coverage gate measures other than the two tool interfaces,
-smallest first so the early
-ones calibrate the machine before anything committing starts. **It takes about an hour**, not the
-many hours it took before B267: each assembly is now judged by its own suite rather than by every
-suite that references it, so a run of 24,901 mutants took 52 minutes on 2026-09-22 where 23,634
-took 5h 40m in September's audit. That also means **scores from before and after B267 are not
+**`-All`** mutates the eight assemblies the coverage gate measures other than the two tool interfaces
+(`MLQT.UI.Theme` judged by `MLQT.Shared.Tests`, which holds its tests and so references it directly -
+Stryker mutates only an assembly the suite names, and without the reference it failed with "Failed
+to analyze project builds"), smallest first so the early
+ones calibrate the machine before anything committing starts. **It takes about two and a half
+hours** (38,073 mutants on 2026-12-06; the code grew by half since September's 24,901 in 52 minutes),
+not the many hours it took before B267: each assembly is now judged by its own suite rather than by
+every suite that references it. That also means **scores from before and after B267 are not
 comparable** for any assembly something else depends on. It writes to `MutationReport/`
 (git-ignored) and **is resumable** — a project whose report is already there is skipped, so Ctrl-C and
 run it again to continue. Each project's result is printed as it finishes, and the run ends with
@@ -482,19 +484,30 @@ no observable result while the second, downstream, still runs). **Nor is a ratio
 two worst files of the 2026-09-22 run were theme hex-colour literals and a colour table. Read what
 survived before opening an item on a score.
 
-**The last whole-solution run, for comparison** (2026-09-22, post-B267, 52m 53s, 24,901 mutants).
-*Unreached* is code no test runs, which is the coverage ratchet's business. *Kill on reached* is what
-a suite does with the code it does execute, and it is the number to compare:
+**The last whole-solution run, for comparison** (2026-12-06, 38,073 mutants, 2h 23m of Stryker time;
+*Sept* is the 2026-09-22 run, 24,901 mutants in 53 minutes). *Unreached* is code no test runs, which
+is the coverage ratchet's business. *Kill on reached* is what a suite does with the code it does
+execute, and it is the number to compare:
 
-| Project | Mutants | Unreached | Survived | Kill on reached |
-|---------|--------:|----------:|---------:|----------------:|
-| ModelicaParser | 7,034 | 250 | 1,229 | 81.9% |
-| ModelicaGraph | 2,512 | 196 | 620 | 73.2% |
-| RevisionControl | 1,606 | 340 | 383 | 69.7% |
-| MLQT.Cli | 1,360 | 0 | 438 | 67.8% |
-| MLQT.Services | 3,756 | 535 | 1,039 | 67.7% |
-| MLQT.McpServer | 2,630 | 356 | 847 | 62.8% |
-| MLQT.Shared | 6,003 | 4,375 | 735 | 54.9% |
+| Project | Mutants | Unreached | Survived | Kill on reached | Sept |
+|---------|--------:|----------:|---------:|----------------:|-----:|
+| ModelicaParser | 10,461 | 276 | 1,960 | 80.8% | 81.9% |
+| RevisionControl | 1,896 | 301 | 361 | 77.4% | 69.7% |
+| MLQT.McpServer | 7,689 | 581 | 1,730 | 75.7% | 62.8% |
+| ModelicaGraph | 5,005 | 530 | 1,216 | 72.8% | 73.2% |
+| MLQT.Cli | 1,442 | 0 | 427 | 70.4% | 67.8% |
+| MLQT.Services | 4,976 | 455 | 1,385 | 69.4% | 67.7% |
+| MLQT.UI.Theme | 51 | 0 | 22 | 56.9% | - |
+| MLQT.Shared | 6,553 | 3,696 | 1,245 | 56.4% | 54.9% |
+
+**Code that moves between assemblies leaves its tests behind.** Each assembly is judged by its own
+suite alone (B267), so a class moved from the MCP server into ModelicaGraph is judged by
+`ModelicaGraph.Tests` only, however well the MCP server's tests check it. The December run found
+exactly that: `Diagrams/DiagramPlacements.cs` killed 20% of what it reached, `DiagramComponents.cs`
+37%, most survivors in placement parsing, all of it moved from the MCP server for B535.
+`ModelicaGraph.Tests/Diagrams/` now holds both to their documentation (75% and 83%; what survives
+is static regex initialisers Stryker cannot switch on, depth guards, and cache-or-not switches).
+**When a class moves, look at where its tests are.**
 
 **`DymolaInterface` and `OpenModelicaInterface` stay out of `-All`, by decision (B453).** The
 coverage gate measures them from their suites filtered with B399's `Requires!=Dymola` /
@@ -505,7 +518,7 @@ Dymola started two minutes in. VSTest is not a way round it — xUnit v3 is MTP.
 DymolaInterface` run still works, and warns that it starts the tool. Revisit when a Stryker release
 passes the filter to MTP; `LiveToolTestFilterTests` holds the list until then.
 
-Three things about it are not discoverable and cost an afternoon between them:
+Four things about it are not discoverable and cost an afternoon between them:
 
 - **Where it is run from decides which suites it runs.** Stryker walks up looking for a solution,
   and from the repository root it finds `MLQT.slnx` and switches to solution mode — where it works
@@ -521,6 +534,12 @@ Three things about it are not discoverable and cost an afternoon between them:
   Microsoft.Testing.Platform, and Stryker defaults to VSTest. Without it Stryker fails with "not yet
   supported by Stryker, see issue 3094" naming every test project, which reads as *this repository
   cannot be mutation tested*. It can; the option is in `--help` and not in that message.
+- **A mutant can write outside its test's folder, and the next suite pays.** On 2026-12-06 an
+  MLQT.Cli mutant of `SettingsResolver`'s walk up to a repository's root left
+  `.mlqt/metrics-history.json` in the temp folder and every folder above it, the home folder
+  included. Temp then read as a repository, and MLQT.McpServer's baseline run failed every test
+  creating a library under it - "more than 50% failing tests", nothing to do with its code. The
+  script now refuses to start while such a folder exists, and removes one a run created.
 - **A filter that matches nothing reports every mutant as `Ignored` and a clean score.** The script
   fails loudly on that instead, because a run that mutated nothing looks exactly like a suite that
   caught everything. `-Mutate` is relative to `-Project`, so naming a file from another assembly is

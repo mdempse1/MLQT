@@ -84,6 +84,7 @@ This repository contains the open-source components of MLQT:
 | [MLQT.Cli](MLQT.Cli/) | The headless, cross-platform `mlqt` command — check, baseline, compare, hook — for CI and the command line |
 | [MLQT.McpServer](MLQT.McpServer/) | Headless MCP server exposing MLQT's capabilities to AI agents; reuses the service layer with no UI at all |
 | [MLQT.Shared](MLQT.Shared/) | All Blazor UI: pages, components, layout, application state |
+| [MLQT.UI.Theme](MLQT.UI.Theme/) | MLQT's look as a Razor class library other tools can use: the MudBlazor theme, the stylesheets, the Roboto font and `ProgressDialog`. MLQT.Shared and MLQT.McpTester build on it |
 | [MLQT.Services](MLQT.Services/) | Business logic: library management, repository integration, file monitoring, style checking, impact analysis |
 | [ModelicaParser](ModelicaParser/) | ANTLR 4 parser for Modelica — parsing, formatting, icon extraction, style rules, resource extraction |
 | [ModelicaGraph](ModelicaGraph/) | Directed graph of file/model/resource relationships and dependencies |
@@ -95,13 +96,14 @@ This repository contains the open-source components of MLQT:
 
 The UI, the services, the libraries, the CLI and the MCP server each have a `.Tests` project beside them.
 
-The libraries, `MLQT.Services`, `MLQT.Shared`, `MLQT.McpServer` and `MLQT.McpTester` each have a README with detailed API documentation; the CLI is documented in [Documentation/cli.md](Documentation/cli.md).
+The libraries, `MLQT.Services`, `MLQT.Shared`, `MLQT.UI.Theme`, `MLQT.McpServer` and `MLQT.McpTester` each have a README with detailed API documentation; the CLI is documented in [Documentation/cli.md](Documentation/cli.md).
 
 MLQT is a **Blazor application hosted in a native webview** by [Photino](https://www.tryphotino.io/) — WebView2 on Windows, WebKitGTK on Linux — giving a desktop application with a web-based UI and direct filesystem, Git and SVN access from the same process. All business logic lives in service classes behind interfaces, registered as singletons in dependency injection, and the UI communicates with them via events. Because the logic is decoupled from the UI, the same service layer backs two further headless hosts — the CLI and the MCP server. All three run on Windows and Linux.
 
 ```
 MLQT.Photino (desktop host)      MLQT.Cli          MLQT.McpServer
 └── MLQT.Shared (Blazor UI)          │                   │
+    ├── MLQT.UI.Theme (look)         │                   │
     └── MLQT.Services ───────────────┴───────────────────┘
         ├── ModelicaGraph (dependency graph)
         │   └── ModelicaParser (ANTLR Modelica parser)

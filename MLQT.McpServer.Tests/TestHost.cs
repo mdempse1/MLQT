@@ -42,7 +42,10 @@ public sealed class TestHost : IDisposable
             DictionaryManager,
             CodeReview);
         Impact = new ImpactAnalysisService();
-        Resources = new ExternalResourceService();
+        // The constructor AddMlqtMcpServer's container picks, so a reference library's resources are
+        // left out here as in the server; the parameterless one left out stubs only, and no test could
+        // see the difference.
+        Resources = new ExternalResourceService(Libraries, Repositories);
         Session = new SessionState { Repositories = Repositories };
     }
 

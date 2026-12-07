@@ -34,9 +34,10 @@
     why several files are worth passing in one call rather than one run each.
 
 .PARAMETER All
-    Mutate every measured assembly in turn and write one report over the lot. Takes about an hour
-    (24,901 mutants in 52 minutes on 2026-09-22, since B267 judged each assembly by its own suite)
-    and is resumable: a project whose report is already present is skipped.
+    Mutate every measured assembly in turn and write one report over the lot. Takes about two and a
+    half hours (38,073 mutants on 2026-12-06; 24,901 in 52 minutes on 2026-09-22, since B267 judged
+    each assembly by its own suite) and is resumable: a project whose report is already present is
+    skipped.
 
 .PARAMETER Summarise
     Rebuild the consolidated report from runs already on disk, mutating nothing.
@@ -111,6 +112,8 @@ Push-Location $repoRoot
 # 'mlqt' is the assembly name of MLQT.Cli, which is why this maps project to test project by name
 # rather than reusing CoverageAssemblies.ps1's assembly-keyed list.
 $MutationProjects = @(
+    # Its tests are in MLQT.Shared.Tests, as the coverage gate measures it.
+    @{ Project = 'MLQT.UI.Theme';   TestProject = 'MLQT.Shared.Tests' }
     @{ Project = 'MLQT.Cli';        TestProject = 'MLQT.Cli.Tests' }
     @{ Project = 'MLQT.McpServer';  TestProject = 'MLQT.McpServer.Tests' }
     @{ Project = 'RevisionControl'; TestProject = 'RevisionControl.Tests' }
@@ -119,6 +122,23 @@ $MutationProjects = @(
     @{ Project = 'MLQT.Shared';     TestProject = 'MLQT.Shared.Tests' }
     @{ Project = 'ModelicaParser';  TestProject = 'ModelicaParser.Tests' }
 )
+
+# The .mlqt folders in the temp folder or any folder above it.
+#
+# On 2026-12-06 MLQT.Cli's run left .mlqt/metrics-history.json in the temp folder and in each folder
+# above it up to the home folder: a mutant of SettingsResolver's walk up to a repository's root took
+# an ancestor for the root, and the metrics tests wrote their history there. The temp folder then read
+# as a repository, MLQT.McpServer's baseline run failed every test creating a library under it ("is
+# inside the repository at ...\Temp"), and Stryker gave up on that assembly with "more than 50%
+# failing tests" - while the desktop app and mlqt would have taken the home folder for a repository.
+function Get-StrayMlqtFolders {
+    $directory = [System.IO.DirectoryInfo]::new([System.IO.Path]::GetTempPath())
+    while ($directory) {
+        $candidate = [System.IO.DirectoryInfo]::new((Join-Path $directory.FullName '.mlqt'))
+        if ($candidate.Exists) { $candidate }
+        $directory = $directory.Parent
+    }
+}
 
 function Get-ReportPath([string] $directory) {
     Join-Path $directory 'reports/mutation-report.json'
@@ -270,16 +290,48 @@ function Invoke-Stryker([string] $project, [string] $testProject, [string[]] $mu
     foreach ($pattern in $mutate) { $arguments += @('--mutate', $pattern) }
     if ($Concurrency -gt 0) { $arguments += @('--concurrency', "$Concurrency") }
 
+    # A folder above the temp folder holding .mlqt makes every test that creates a library under
+    # temp fail, so the suite's baseline run fails for no reason in the code: refuse rather than
+    # spend Stryker's start-up finding out.
+    $stray = Get-StrayMlqtFolders
+    if ($stray) {
+        Write-Host "A .mlqt folder above the temp folder makes the whole of temp read as a repository, so" -ForegroundColor Red
+        Write-Host "every test creating a library there fails. Remove it if it is not yours, then run again:" -ForegroundColor Red
+        $stray | ForEach-Object { Write-Host "  $($_.FullName)" -ForegroundColor Red }
+        return 1
+    }
+
+    # A temp folder of the run's own, so whatever a mutant writes where its test never meant it to
+    # go stays in a folder no other run sees, and goes with it.
+    $runTemp = Join-Path ([System.IO.Path]::GetTempPath()) "mlqt-stryker-$project-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $runTemp | Out-Null
+    $savedTemp = @{ TEMP = $env:TEMP; TMP = $env:TMP; TMPDIR = $env:TMPDIR }
+    $started = [DateTime]::UtcNow
+
     # Out-Host, not the pipeline: Stryker's progress is the only sign of life during a run that can
     # last an hour, so it has to reach the console - but it must not be mixed into what this function
     # returns, which is the exit code alone.
     Push-Location $testProjectDirectory
     try {
+        $env:TEMP = $runTemp; $env:TMP = $runTemp; $env:TMPDIR = $runTemp
         & dotnet-stryker @arguments | Out-Host
         return $LASTEXITCODE
     }
     finally {
+        $env:TEMP = $savedTemp.TEMP; $env:TMP = $savedTemp.TMP; $env:TMPDIR = $savedTemp.TMPDIR
         Pop-Location
+        try { Remove-Item -Recurse -Force $runTemp -ErrorAction Stop }
+        catch { Write-Host "Could not remove the run's temp folder $runTemp ($($_.Exception.Message))." -ForegroundColor Yellow }
+
+        # What a mutant left above the temp folder, which no private folder can contain: a mutant
+        # that breaks a walk up to a repository's root writes into every folder on the way. Only a
+        # .mlqt this run created is removed; one that was there before was refused above.
+        foreach ($folder in Get-StrayMlqtFolders) {
+            if ($folder.CreationTimeUtc -lt $started) { continue }
+            Write-Host "A mutant wrote $($folder.FullName) during this run; removing it." -ForegroundColor Yellow
+            try { Remove-Item -Recurse -Force $folder.FullName -ErrorAction Stop }
+            catch { Write-Host "  Could not remove it ($($_.Exception.Message)). Remove it by hand." -ForegroundColor Red }
+        }
     }
 }
 
@@ -306,7 +358,7 @@ try {
 
     if ($All) {
         Write-Host "Mutating every measured assembly into $Output" -ForegroundColor Cyan
-        Write-Host "This takes about an hour. It is resumable: a project whose report is already there is" -ForegroundColor DarkGray
+        Write-Host "This takes about two and a half hours. It is resumable: a project whose report is already there is" -ForegroundColor DarkGray
         Write-Host "skipped, so stopping with Ctrl-C and running again continues where it left off." -ForegroundColor DarkGray
         Write-Host ''
 

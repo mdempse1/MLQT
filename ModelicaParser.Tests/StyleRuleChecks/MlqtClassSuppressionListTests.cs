@@ -161,6 +161,45 @@ public class MlqtClassSuppressionListTests
     }
 
     [Fact]
+    public void ACommentBeforeTheLastArgument_IsKept_AndItsCommaGoes()
+    {
+        // The comment stands between the comma and the argument. A scan back from the argument for
+        // its comma found the comment instead, left `reason="why", /* c */ )` - a dangling comma - and
+        // the re-parse refused the change, so the list could not be cleared at all.
+        const string code = "model Foo\n  annotation(__MLQT(format=false, reason=\"why\", /* c */ suppress=\"A\"));\nend Foo;";
+
+        Assert.True(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error), error);
+
+        Assert.Equal("model Foo\n  annotation(__MLQT(format=false, reason=\"why\" /* c */));\nend Foo;", result);
+    }
+
+    [Fact]
+    public void ALineCommentBeforeTheLastArgument_KeepsItsLineBreak()
+    {
+        // A `//` comment runs to the end of its line: trimming the line break would comment out the
+        // closing brackets.
+        const string code = "model Foo\n  annotation(__MLQT(format=false, reason=\"why\", // the waiver\n    suppress=\"A\"));\nend Foo;";
+
+        Assert.True(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error), error);
+
+        Assert.Equal("model Foo\n  annotation(__MLQT(format=false, reason=\"why\" // the waiver\n));\nend Foo;", result);
+        Assert.Empty(ModelicaParserHelper.ParseWithErrors(result).errors);
+    }
+
+    [Fact]
+    public void ACommentAfterTheFirstArgumentsComma_IsKept()
+    {
+        const string code = "model Foo\n  annotation(__MLQT(suppress=\"A\", /* c */ format=false));\nend Foo;";
+
+        Assert.True(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(
+            code, null, [], null, out var result, out var error), error);
+
+        Assert.Equal("model Foo\n  annotation(__MLQT(/* c */ format=false));\nend Foo;", result);
+    }
+
+    [Fact]
     public void AClassThatIsNotThere_IsReported()
     {
         Assert.False(MlqtSuppressionWriter.TrySetClassSuppressionsToFile(

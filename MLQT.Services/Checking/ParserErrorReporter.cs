@@ -140,7 +140,18 @@ public static class ParserErrorReporter
     /// happened to read again, while the tree badge - which asks the class - showed it at once
     /// (B390, the ordering B352 fixed in <see cref="LibraryCheckSession"/>).</para>
     /// </summary>
-    public static void Refresh(ICodeReviewService store, IReadOnlyCollection<ModelNode> models)
+    public static void Refresh(ICodeReviewService store, IReadOnlyCollection<ModelNode> models) =>
+        Refresh(store, models, _ => true);
+
+    /// <summary>
+    /// As <see cref="Refresh(ICodeReviewService, IReadOnlyCollection{ModelNode})"/>, reporting only the
+    /// classes <paramref name="report"/> accepts - in the app, <see cref="ReferenceOnlyScope.IsUsersClass"/>,
+    /// since a library loaded for reference is not checked and its parse errors are not the user's to
+    /// fix. Every class in <paramref name="models"/> still loses the parser findings it had, so a library
+    /// marked reference after its errors were listed does not keep them.
+    /// </summary>
+    public static void Refresh(
+        ICodeReviewService store, IReadOnlyCollection<ModelNode> models, Func<string, bool> report)
     {
         if (models.Count == 0)
             return;
@@ -148,7 +159,7 @@ public static class ParserErrorReporter
         var ids = models.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         store.RemoveLogMessagesByPredicate(m => m.Source == SourceName && ids.Contains(m.ModelName));
 
-        var messages = ToLogMessages(models);
+        var messages = ToLogMessages(models.Where(m => report(m.Id)));
         if (messages.Count > 0)
             store.AddLogMessages(messages);
     }

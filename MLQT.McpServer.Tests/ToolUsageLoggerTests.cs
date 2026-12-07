@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MLQT.McpServer.Services;
 
 namespace MLQT.McpServer.Tests;
@@ -108,5 +109,106 @@ public sealed class ToolUsageLoggerTests : IDisposable
         var logger = new ToolUsageLogger(_dir);
 
         Assert.Equal(MarkerPath, logger.EnableMarkerPath);
+    }
+
+    [Fact]
+    public void Record_WritesOneJsonLine_WithToolTimingErrorAndSummarisedArguments()
+    {
+        File.WriteAllText(MarkerPath, "");
+        var logger = new ToolUsageLogger(_dir);
+        using var doc = JsonDocument.Parse(
+            "{\"classId\":\"A.B\",\"depth\":3,\"flag\":true,\"source\":\"" + new string('x', 250) + "\"}");
+        var arguments = doc.RootElement.EnumerateObject()
+            .Select(p => new KeyValuePair<string, JsonElement>(p.Name, p.Value)).ToList();
+
+        logger.Record("mlqt_get_class", arguments, elapsedMs: 42, isError: true);
+
+        var lines = File.ReadAllLines(DefaultLogPath);
+        var line = Assert.Single(lines);
+        using var entry = JsonDocument.Parse(line);
+        var root = entry.RootElement;
+        Assert.Equal("mlqt_get_class", root.GetProperty("tool").GetString());
+        Assert.Equal(42, root.GetProperty("ms").GetInt64());
+        Assert.True(root.GetProperty("error").GetBoolean());
+        Assert.True(DateTime.TryParse(root.GetProperty("ts").GetString(), out _));
+
+        var args = root.GetProperty("args");
+        Assert.Equal("A.B", args.GetProperty("classId").GetString());
+        Assert.Equal("3", args.GetProperty("depth").GetString());
+        Assert.Equal("true", args.GetProperty("flag").GetString());
+        // A long value is cut to 200 characters and marked as cut.
+        Assert.Equal(new string('x', 200) + "…", args.GetProperty("source").GetString());
+    }
+
+    [Fact]
+    public void Record_AppendsALinePerCall()
+    {
+        File.WriteAllText(MarkerPath, "");
+        var logger = new ToolUsageLogger(_dir);
+
+        logger.Record("first", null, 1, false);
+        logger.Record("second", null, 2, false);
+
+        var lines = File.ReadAllLines(DefaultLogPath);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("\"first\"", lines[0]);
+        Assert.Contains("\"second\"", lines[1]);
+    }
+
+    [Fact]
+    public void Record_WithNoArguments_WritesNullArgs()
+    {
+        File.WriteAllText(MarkerPath, "");
+        var logger = new ToolUsageLogger(_dir);
+
+        logger.Record("t", new List<KeyValuePair<string, JsonElement>>(), 5, false);
+
+        using var entry = JsonDocument.Parse(Assert.Single(File.ReadAllLines(DefaultLogPath)));
+        Assert.Equal(JsonValueKind.Null, entry.RootElement.GetProperty("args").ValueKind);
+        Assert.False(entry.RootElement.GetProperty("error").GetBoolean());
+    }
+
+    [Fact]
+    public void EnvPath_WhoseDirectoryCannotBeCreated_LeavesLoggingDisabled()
+    {
+        // A file stands where the log's directory would have to be created.
+        var blocker = Path.Combine(_dir, "blocker");
+        File.WriteAllText(blocker, "");
+        Environment.SetEnvironmentVariable(EnvVar, Path.Combine(blocker, "sub", "usage.jsonl"));
+
+        var logger = new ToolUsageLogger(_dir);
+
+        Assert.False(logger.IsEnabled);
+        Assert.Null(logger.LogPath);
+    }
+
+    [Fact]
+    public void Record_WhenTheLogCannotBeWritten_DoesNotThrow()
+    {
+        // The log path is an existing directory, so appending to it fails - and must be swallowed.
+        var asDirectory = Path.Combine(_dir, "is-a-directory");
+        Directory.CreateDirectory(asDirectory);
+        Environment.SetEnvironmentVariable(EnvVar, asDirectory);
+        var logger = new ToolUsageLogger(_dir);
+        Assert.True(logger.IsEnabled);
+
+        var thrown = Record.Exception(() => logger.Record("t", null, 1, true));
+
+        Assert.Null(thrown);
+        Assert.True(Directory.Exists(asDirectory));
+    }
+
+    [Fact]
+    public void DefaultConstructor_LooksInLocalAppDataMlqt_AndHonoursEnvOff()
+    {
+        Environment.SetEnvironmentVariable(EnvVar, "OFF");
+
+        var logger = new ToolUsageLogger();
+
+        Assert.False(logger.IsEnabled);
+        var expected = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MLQT",
+            ToolUsageLogger.EnableMarkerFileName);
+        Assert.Equal(expected, logger.EnableMarkerPath);
     }
 }

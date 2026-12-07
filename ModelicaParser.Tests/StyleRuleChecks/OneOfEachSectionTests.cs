@@ -11,7 +11,7 @@ public class OneOfEachSectionTests
   private List<LogMessage> CheckRule(string code, bool allowEquationAndAlgorithm)
   {
     var parseTree = ModelicaParserHelper.Parse(code);
-    var visitor = new OneOfEachSection(true, true, true, true, allowEquationAndAlgorithm);
+    var visitor = new OneOfEachSection(true, allowEquationAndAlgorithm);
     visitor.Visit(parseTree);
     return visitor.RuleFindings;
   }
@@ -522,6 +522,42 @@ end SimpleModel;
     // Assert
     Assert.NotEmpty(ruleFindings);
   }
+
+  // A mix is reported once a class, whatever the order and however many sections of one kind come
+  // before the other. Asked as "exactly one of the other kind so far", the rule missed the first two
+  // and reported the next two twice.
+  [Theory]
+  [InlineData("algorithm|algorithm|equation", "")]
+  [InlineData("equation|equation|algorithm", "")]
+  [InlineData("equation|algorithm|equation", "")]
+  [InlineData("algorithm|equation|algorithm", "")]
+  [InlineData("algorithm|equation", "")]
+  [InlineData("initial algorithm|initial algorithm|initial equation", "initial ")]
+  [InlineData("initial equation|initial algorithm|initial equation", "initial ")]
+  public void AMix_IsReportedOnce_WhateverTheOrder(string sections, string kind)
+  {
+    var body = string.Join("\n", sections.Split('|').Select(s =>
+        s + "\n  " + (s.EndsWith("algorithm", StringComparison.Ordinal) ? "x := 1;" : "x = 1;")));
+    var code = $"model M\n  Real x;\n{body}\nend M;\n";
+
+    var mixes = CheckRule(code, false).Where(f => f.RuleId == RuleIds.DontMixEquationAndAlgorithm).ToList();
+
+    var mix = Assert.Single(mixes);
+    Assert.Contains($"both an {kind}algorithm and an {kind}equation section", mix.Summary);
+    Assert.DoesNotContain(CheckRule(code, true), f => f.RuleId == RuleIds.DontMixEquationAndAlgorithm);
+  }
+
+  [Fact]
+  public void AMixOfInitialSections_AndOneOfOrdinarySections_AreReportedOnceEach()
+  {
+    var code = "model M\n  Real x;\ninitial equation\n  x = 1;\ninitial algorithm\n  x := 1;\n" +
+               "equation\n  x = 1;\nalgorithm\n  x := 1;\nend M;\n";
+
+    var mixes = CheckRule(code, false).Where(f => f.RuleId == RuleIds.DontMixEquationAndAlgorithm).ToList();
+
+    Assert.Equal(2, mixes.Count);
+  }
+
   // The section counting reads keywords as terminals and an element list by whether it holds any
   // token, rather than rebuilding each child's text (B261 follow-up: that was the whole of this rule's
   // cost on a large user library). These pin the answers the text comparison gave, so the cheaper test cannot

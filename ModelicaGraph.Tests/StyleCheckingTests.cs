@@ -1401,14 +1401,80 @@ end TestModel;
     }
 
     [Fact]
-    public void CreateBaseClassHasIconCallback_BaseClassNotInGraph_ReturnsFalse()
+    public void CreateBaseClassHasIconCallback_BaseClassNotInGraph_CannotTell_SoCountsAsHavingOne()
     {
+        // A base that is not loaded may well draw an icon: cannot tell is not reported (the three-state
+        // rule). This answered "no icon", and a library built on one that was not loaded had every class
+        // reported.
         var graph = new DirectedGraph();
         var callback = StyleChecking.CreateBaseClassHasIconCallback(graph)!;
 
         var result = callback("NonExistent.BaseClass", "MyPackage.MyModel");
 
-        Assert.False(result);
+        Assert.True(result);
+    }
+
+    [Theory]
+    [InlineData("ExternalObject")]
+    [InlineData("Real")]
+    public void CreateBaseClassHasIconCallback_ANameTheLanguageDefines_HasNoIcon(string baseName)
+    {
+        // Not a library that is not loaded: the language's own class, which draws nothing. MSL's
+        // ExternalCombiTable1D extends ExternalObject, and its generated documentation says no icon.
+        var graph = new DirectedGraph();
+        var callback = StyleChecking.CreateBaseClassHasIconCallback(graph)!;
+
+        Assert.False(callback(baseName, "MyPackage.MyModel"));
+    }
+
+    private const string IconBase = """
+        model BaseModel "A base"
+          annotation(Icon(graphics={Rectangle(extent={{-80,-80},{80,80}})}));
+        end BaseModel;
+        """;
+
+    private const string PlainBase = """
+        model BaseModel "A base without an icon"
+        end BaseModel;
+        """;
+
+    [Fact]
+    public void CreateBaseClassHasIconCallback_ALeadingDot_IsLookedUpFromTheTop()
+    {
+        var graph = new DirectedGraph();
+        graph.AddNode(new ModelNode("Icons", "Icons", "package Icons end Icons;"));
+        graph.AddNode(new ModelNode("Icons.BaseModel", "BaseModel", IconBase));
+        graph.AddNode(new ModelNode("Lib", "Lib", "package Lib end Lib;"));
+        graph.AddNode(new ModelNode("Lib.M", "M", "model M extends .Icons.BaseModel; end M;"));
+
+        Assert.True(StyleChecking.CreateBaseClassHasIconCallback(graph)!(".Icons.BaseModel", "Lib.M"));
+    }
+
+    [Fact]
+    public void CreateBaseClassHasIconCallback_ANameAnImportBringsIn_IsFound()
+    {
+        var graph = new DirectedGraph();
+        graph.AddNode(new ModelNode("Vendor", "Vendor", "package Vendor end Vendor;"));
+        graph.AddNode(new ModelNode("Vendor.Icons", "Icons", "package Icons end Icons;"));
+        graph.AddNode(new ModelNode("Vendor.Icons.BaseModel", "BaseModel", IconBase));
+        graph.AddNode(new ModelNode("Lib", "Lib", "package Lib\n  import Vendor.Icons;\nend Lib;"));
+        graph.AddNode(new ModelNode("Lib.M", "M", "model M extends Icons.BaseModel; end M;"));
+
+        Assert.True(StyleChecking.CreateBaseClassHasIconCallback(graph)!("Icons.BaseModel", "Lib.M"));
+    }
+
+    [Fact]
+    public void CreateBaseClassHasIconCallback_TheNearerClass_AnswersBeforeATopLevelOneOfTheSameName()
+    {
+        // Lib.BaseModel has no icon; a top-level BaseModel does. The name means Lib's, which the
+        // lookup that tried the root first got wrong.
+        var graph = new DirectedGraph();
+        graph.AddNode(new ModelNode("BaseModel", "BaseModel", IconBase));
+        graph.AddNode(new ModelNode("Lib", "Lib", "package Lib end Lib;"));
+        graph.AddNode(new ModelNode("Lib.BaseModel", "BaseModel", PlainBase));
+        graph.AddNode(new ModelNode("Lib.M", "M", "model M extends BaseModel; end M;"));
+
+        Assert.False(StyleChecking.CreateBaseClassHasIconCallback(graph)!("BaseModel", "Lib.M"));
     }
 
     [Fact]

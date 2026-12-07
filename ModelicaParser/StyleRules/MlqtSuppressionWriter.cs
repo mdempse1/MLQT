@@ -1,4 +1,5 @@
 using Antlr4.Runtime.Misc;
+using Antlr4.Runtime.Tree;
 using ModelicaParser.Helpers;
 
 namespace ModelicaParser.StyleRules;
@@ -343,6 +344,29 @@ public static class MlqtSuppressionWriter
         return true;
     }
 
+    /// <summary>Where the commas either side of an argument in its list are, when there are any.</summary>
+    private readonly record struct Commas(int? Before, int? After)
+    {
+        /// <summary>
+        /// The separators around <paramref name="argument"/>, read from the list's own children - a
+        /// list is <c>argument (',' c_comment* argument)*</c>, so its terminal children are exactly its
+        /// commas, and a comment written after one is a child between that comma and the argument.
+        /// </summary>
+        public static Commas Around(modelicaParser.Argument_listContext list, modelicaParser.ArgumentContext argument)
+        {
+            var children = list.children;
+            var at = children.IndexOf(argument);
+
+            var before = at - 1;
+            while (before >= 0 && children[before] is modelicaParser.C_commentContext) before--;
+
+            int? CommaAt(int i) => i >= 0 && i < children.Count && children[i] is ITerminalNode t
+                ? t.Symbol.StartIndex
+                : null;
+            return new Commas(CommaAt(before), CommaAt(at + 1));
+        }
+    }
+
     // The located edit target: where and how to add the directive.
     private sealed class Target
     {
@@ -357,6 +381,8 @@ public static class MlqtSuppressionWriter
         public (int Start, int Stop)? ArgumentSpan;    // the whole `format=false` argument
         public (int Start, int Stop)? MlqtSpan;        // the whole `__MLQT(…)` argument
         public (int Start, int Stop)? AnnotationSpan;  // the whole `annotation(…)`, without its `;`
+        public Commas ArgumentCommas;                  // the commas either side of that argument, from the tree
+        public Commas MlqtCommas;                      // and either side of `__MLQT(…)`
         public int MlqtArgCount;
         public int AnnotationArgCount;
         public IReadOnlyList<string> SharedWith = [];  // components whose annotation this one is (ComponentComment.SharedWith)
@@ -422,39 +448,48 @@ public static class MlqtSuppressionWriter
 
             // Still something else inside __MLQT: take just this argument and one separator.
             if (MlqtArgCount > 1)
-                return Splice(code, arg.Start, arg.Stop);
+                return Splice(code, arg.Start, arg.Stop, ArgumentCommas);
 
             if (MlqtSpan is not { } mlqt)
-                return Splice(code, arg.Start, arg.Stop);
+                return Splice(code, arg.Start, arg.Stop, ArgumentCommas);
 
             // __MLQT held nothing else, and neither did the annotation: the annotation goes.
             if (AnnotationArgCount <= 1 && AnnotationSpan is { } annotation)
                 return RemoveAnnotation(code, annotation);
 
-            return Splice(code, mlqt.Start, mlqt.Stop);
+            return Splice(code, mlqt.Start, mlqt.Stop, MlqtCommas);
         }
 
         /// <summary>
         /// Cuts <c>[start..stop]</c> together with the comma that joins it to its neighbours —
         /// the one that follows it, or failing that the one before it, so removing the last item in
         /// a list does not leave a trailing comma.
+        ///
+        /// <para>The commas come from the parse tree, not from scanning the text: a comment may stand
+        /// between a comma and the argument after it (<c>reason="why", /* c */ suppress="A"</c>), and a
+        /// scan back for the comma found the comment, took no comma and left the list with a dangling
+        /// one. The comment is kept, since it may be about something else; only the argument and the
+        /// comma go.</para>
         /// </summary>
-        private static string Splice(string code, int start, int stop)
+        private static string Splice(string code, int start, int stop, Commas commas)
         {
-            var end = stop + 1;
-            while (end < code.Length && char.IsWhiteSpace(code[end])) end++;
-            if (end < code.Length && code[end] == ',')
+            // The grammar has nothing but white space between an argument and the comma after it.
+            if (commas.After is { } after)
             {
-                end++;
+                var end = after + 1;
                 while (end < code.Length && (code[end] == ' ' || code[end] == '\t')) end++;
                 if (end < code.Length && code[end] == '\n') end++;
                 return code[..start] + code[end..];
             }
 
-            var from = start;
-            while (from > 0 && char.IsWhiteSpace(code[from - 1])) from--;
-            if (from > 0 && code[from - 1] == ',')
-                return code[..(from - 1)] + code[(stop + 1)..];
+            if (commas.Before is { } before)
+            {
+                // Blank: the argument and the space before it go. A comment: it stays, less any
+                // spaces it ended with - but not its line break, which a `//` comment needs.
+                var between = code[(before + 1)..start];
+                var kept = string.IsNullOrWhiteSpace(between) ? "" : between.TrimEnd(' ', '\t');
+                return code[..before] + kept + code[(stop + 1)..];
+            }
 
             return code[..start] + code[(stop + 1)..];
         }
@@ -601,6 +636,7 @@ public static class MlqtSuppressionWriter
                     continue;
 
                 target.MlqtSpan = (arg.Start.StartIndex, arg.Stop.StopIndex);
+                target.MlqtCommas = Commas.Around(args, arg);
 
                 var mlqtArgs = elemMod.modification()?.class_modification()?.argument_list();
                 target.MlqtArgsStart = mlqtArgs?.Start.StartIndex;
@@ -613,6 +649,7 @@ public static class MlqtSuppressionWriter
                         continue;
 
                     target.ArgumentSpan = (mlqtArg.Start.StartIndex, mlqtArg.Stop.StopIndex);
+                    target.ArgumentCommas = Commas.Around(mlqtArgs!, mlqtArg);
 
                     // The value expression's last token is the closing quote of "a,b".
                     var expr = m.modification()?.modification_expression();

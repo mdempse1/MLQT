@@ -15,9 +15,15 @@ Dymola/OpenModelica remains the only touch-point with those tools, and it stays 
 
 ---
 
-## Where we are (2026-09-28)
+## Where we are (2026-12-06)
 
-**Phase 1, release feedback, has shipped.** It took the first end-to-end use of the Photino release
+**Phase 2, the Wave-2 analyses, shipped in 2026.6.0 on 2026-11-11**, with the MCP tool consolidation
+(B503); 2026.6.1 followed on 2026-11-16. Both are summarised under [Locked
+sequencing](#locked-sequencing). **Connection routing for the MCP server (B534) and the check for
+badly drawn connection lines (B535) are merged into `main`** (PR #38) and wait for the next release.
+Phase 3, extensibility then the flagships, is next.
+
+**Phase 1, release feedback, shipped before that.** It took the first end-to-end use of the Photino release
 (B168–B203) and everything that working on it opened (B204–B301), grouped into work packages WP0–WP16
 by shared root cause; all sixteen are complete. What it delivered:
 
@@ -93,8 +99,12 @@ measurements). **The MCP tool consolidation (B503) followed on 2026-10-20**: `mc
 was retired into `Documentation/mcp-server.md` (the 16 tools, and the mapping from the 66 for hosts
 and clients), `.claude/skills/mcp-library-loading/SKILL.md` (how dependencies are found and a startup
 script read, and what the measurements taught about getting agents to use the tools), and the server
-instructions and guidance. Git history has the notes themselves if the reasoning behind a delivered
-decision is ever needed.
+instructions and guidance. **Phase 2 (the Wave-2 analyses) followed on 2026-12-06**, once 2026.6.0 had shipped
+it: `phase-2-analyses.md` was retired into `ModelicaGraph/CLAUDE.md` (each analyzer, its three-state
+limits and its measurements), the `external-resources` skill (`ResourceProblems` and the two
+`MLQT.Resource.*` rules), and the [Wave 2](#wave-2--resolution-dependent-built-on-the-confidence-aware-resolver--phase-2)
+rows below, which keep each increment not done and why. Git history has the notes themselves if the
+reasoning behind a delivered decision is ever needed.
 
 ---
 
@@ -142,20 +152,17 @@ beside it ships, and one named only in a package's prose is counted by no item l
 B268 each escaped one of those two ways. Check it when items are opened, not only when a package
 closes.
 
-### 2. Wave-2 analyses — in progress, and the next release waits for it
+### 2. Wave-2 analyses — ✅ shipped 2026-11-11 (2026.6.0)
 
-**Started 2026-10-29.** The next release ships with it whole (decided 2026-10-29), so everything
-below is in that release, and *Before the next release* lists what else it needs. The design is
-`Design/phase-2-analyses.md`: what every analysis shares, then each as built, with the increments
-not done and why. Retire it when the release ships.
-
-**Where it stands (2026-10-29): every analysis has its first increment, built, measured on MSL 4.1
-and Buildings, and reviewed** - external-resource validation, cyclic-dependency detection, the rest
-of broken references (`modelica://` class links), connection integrity (incompatible and duplicate)
-and deprecated-API usage (obsolete classes). Each is off by default. What is left is a choice of
-further increments, each recorded with why it was not done in its row below: connection direction,
-unconnected connectors, and MSL-version compatibility. They all ship off (*Before the next
-release* item 3, decided 2026-10-29).
+**Built from 2026-10-29, shipped whole in 2026.6.0.** Every analysis has its first increment, measured
+on MSL 4.1 and Buildings: external-resource validation, cyclic-dependency detection, the rest of
+broken references (`modelica://` class links), connection integrity (incompatible and duplicate) and
+deprecated-API usage (obsolete classes). Each is an `IGraphAnalyzer` registered in
+`GraphAnalysisRunner.BuiltIn`, which is what puts it in the desktop app, `mlqt check` and the MCP
+server alike, and each reports only a "no", never a "cannot tell". What is left is a choice of further
+increments, each recorded with why it was not done in its row below: connection direction,
+unconnected connectors, connector member dimensions, and MSL-version compatibility. The design note
+was retired once it shipped (see [Retired design notes](#retired-design-notes)).
 
 See §2 below for the three-state resolution model these are built on — it is the thing that keeps a
 reference into an invisible library from flooding a real repository with false errors.
@@ -165,46 +172,21 @@ than an enhancement: MLQT already found missing resources and showed them on the
 tab, but as `ResourceWarning`s rather than `Finding`s, with no rule id, so they never reached `mlqt
 check`, could not be baselined and could not fail a build.
 
-### Before the next release
+### What the 2026.6.0 release settled, and what it left
 
-Agreed on 2026-10-29: what the release needs beyond phase 2. Each item is about whether the
-release works, not about adding to it. `Design/release-checklist.md` still applies on top of these.
+The list agreed on 2026-10-29 for that release is in git history. The protected-build comparison
+against the 16 MCP tools was run (`Design/release-checklist.md` §7 has its timings) and the PublicAPI
+files were moved into `Shipped`. What outlives it:
 
-1. **The protected-build comparison against the 16 MCP tools** (`Design/release-checklist.md` §7).
-   The obfuscated build was verified against the 66 tools, and the consolidation is this release's
-   biggest change for anyone using the MCP server.
-2. **The theme by eye under WebKitGTK.** PR #29 moved all of MLQT's CSS into `MLQT.UI.Theme`, and
-   every automated comparison of it ran in Chromium, which is WebView2's engine. McpTester was
-   opened and checked on Windows on 2026-10-29. Still to check: MLQT and McpTester on Linux, beside
-   a Windows build, which is the method the desktop-host skill records as the one that finds
-   differences.
-3. **Whether phase 2's new rules are on by default.** A decision, not a task. A project gating CI
-   with `mlqt check` and a baseline gets every new finding as new debt on upgrade, so a rule that
-   ships on turns its builds red with nothing in its code changed. Either the new rules ship off,
-   as most of the catalogue does, or the release notes say plainly which are on. **Decided
-   2026-10-29: all of them ship off** - `MLQT.Resource.Missing`, `MLQT.Resource.AbsolutePath`,
-   `MLQT.Structure.DependencyCycle`, `MLQT.Connection.Incompatible`, `MLQT.Connection.Duplicate`
-   and `MLQT.Reference.Obsolete` - so an upgrade changes no project's findings through them; each is
-   switched on in a repository's settings. **And every other rule defaults to off too**:
-   `MLQT.Structure.SingleFilePackage`, on by default since B241, is off from this release. A
-   repository whose settings file recorded it (B244 wrote it on Apply) keeps it, `Warning` on and
-   `Off` off; one whose file never mentions it stops reporting it, which the release notes must say,
-   with the reminder that it is worth switching on. They also owe one existing rule a line:
-   `MLQT.Reference.ModelReferences` now reports fewer links (none into a library that is not
-   loaded), so a baseline taken before it will show accepted debt gone.
-4. **B281: server GC in the desktop app over a long session.** The setting ships in this release,
-   measured in the CLI only. Phase 2's testing over a large library is the long session, so watch
-   the app's memory and responsiveness then.
-5. **The release mechanics:**
-   - move `PublicAPI.Unshipped.txt` into `PublicAPI.Shipped.txt` for all seven tracked assemblies,
-     `MLQT.UI.Theme` among them;
-   - the release notes call out the MCP change from 66 tools to 16, pointing at
-     `Documentation/mcp-server.md` §Moving from the 66 tools;
-   - and say that every rule now defaults to off, `MLQT.Structure.SingleFilePackage` included, per
-     item 3.
-
-Worth doing if there is time, and not a reason to hold the release: B520, the search-match wash
-that follows the operating system's dark mode rather than MLQT's.
+- **Every rule defaults to off** (decided 2026-10-29). A project gating CI with `mlqt check` and a
+  baseline gets every new finding as new debt on upgrade, so a rule that ships on turns its builds
+  red with nothing in its code changed. Phase 2's rules shipped off, and
+  `MLQT.Structure.SingleFilePackage`, on by default since B241, went off with them; a repository
+  whose settings file recorded it keeps it. A new rule ships off the same way.
+- **Not recorded as done, so still to do:** the theme checked by eye under WebKitGTK - MLQT and
+  McpTester on Linux beside a Windows build, the method the desktop-host skill records as the one
+  that finds differences, since every automated comparison of `MLQT.UI.Theme` ran in Chromium - and
+  B281, server GC in the desktop app watched over a long session (see phase 1's candidates).
 
 ### 3. Extensibility, then the flagships
 
@@ -222,7 +204,7 @@ as the plain one does. The rules and their guard tests are in `CODING_GUIDELINES
 Must Survive Obfuscation; the verification is `Design/release-checklist.md` §7. The design note was
 retired with it.
 
-### Alongside: MCP tool consolidation (B503) — done, ships in the next release
+### Alongside: MCP tool consolidation (B503) — ✅ shipped 2026-11-11 (2026.6.0)
 
 The MCP server went from 66 tools to 16 (cut over 2026-10-20). The gaps that sent agents round MLQT
 were closed first: a text-patch edit, a search over code, many classes in one call, a whole-library
@@ -233,8 +215,8 @@ the harness on the 16 is better on aggregate, and both real-world scenarios are 
 and writes with the 66 at their best. `Documentation/mcp-server.md` §Moving from the 66 tools maps
 each old tool for hosts and clients; `.claude/skills/mcp-library-loading/SKILL.md` keeps how loading
 works and what the measurements taught. The plan, `Design/mcp-tool-consolidation.md`, was retired
-when it landed, and its history has every measurement. Before the release, re-run the protected-build
-comparison of `Design/release-checklist.md` §7 against the 16.
+when it landed, and its history has every measurement. The protected-build comparison of
+`Design/release-checklist.md` §7 was re-run against the 16 before the release.
 
 ### Alongside: connection routing for the MCP server (B534) — all 6 increments done, waiting for the release
 
@@ -269,8 +251,8 @@ move the half of the router that locates connectors, and the report, down into M
 register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
 by default, with a component MLQT cannot see as "cannot tell". Its five decisions are taken (one
 rule per kind, `MLQT.Diagram.*`, a line's end more than one unit off its connector reported, no
-finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built on the B534
-branch** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
+finding for a connect with no `Line`, the moved code public in ModelicaGraph). **Built with B534,
+merged into `main` in PR #38** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramLineAnalyzer` and the four
 `MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move, and traced: a cache for the run
 took the analyzer from 6.7 s to 1.9 s over MSL, about 2 s on a 3 s check. Checked over Buildings with
 MSL left out: it adds no finding there (546 against 744 with MSL), and the documentation has its
@@ -489,11 +471,11 @@ to files instead of classes.
 
 | Item | Value | Effort | Notes |
 |------|-------|--------|-------|
-| **Broken references / unresolved `extends` & types** | ⭐⭐⭐ | L | **Names in code shipped 2026-10-25** as `MLQT.Reference.Undeclared` (`UndeclaredNameAnalyzer`): variables, calls, types, bases, imports, members and modification targets, reported only in state 3. **`modelica://` class links done (2026-10-29), ships in the next release**: `MLQT.Reference.ModelReferences` now reports only a link MLQT can tell is broken - not one into a library that is not loaded or a class with an unreadable base - and finds inherited classes. MSL 4.1 went from 7 findings to none; Buildings keeps its 42 real ones. See `Design/phase-2-analyses.md` §5 |
-| **Connection integrity** (unconnected/incompatible/duplicate `connect`, direction) | ⭐⭐⭐ | L | **Incompatible and duplicate done (2026-10-29), ship in the next release.** `MLQT.Connection.Incompatible` and `MLQT.Connection.Duplicate`, off by default, from `ConnectionIntegrityAnalyzer`. Connectors compare by `ConnectorSignature`, which the MCP server's `add_connection` now uses too - its own read an alias connector as unequal to its base and refused the connection. A connector MLQT cannot see, an expandable one or a replaceable port is never judged, nor is a port reached through a component declared as a replaceable class. A duplicate is the same pair under the same branches, so a connect outside an `if` and the same one inside it are not yet reported, although both hold when the condition does. MSL 4.1: 99% of 9,627 connects judged, nothing reported; Buildings: 19 real duplicates. **Direction and unconnected connectors are not done**: the first needs inside/outside and causality through short classes, the second the whole instance. See `Design/phase-2-analyses.md` §2 |
-| **Deprecated-API usage** | ⭐⭐ | M | **Obsolete classes done (2026-10-29), ships in the next release.** `MLQT.Reference.Obsolete`, off by default, from `ObsoleteClassAnalyzer`: a use of a class marked `annotation(obsolete=...)` or inside one, quoting the library's message; uses from inside an obsolete class are not reported. The annotation is now read at load (`ModelNode.ObsoleteMessage`). MSL 4.1: nothing; Buildings: 84, all inside `Buildings.Obsolete`, at 0.2 s. **MSL-version compatibility is not done**: a removed name is already `MLQT.Reference.Undeclared`, and what is left - "renamed in 4.0.0" from the conversion script, or a class added after the declared version - is an increment of its own. See `Design/phase-2-analyses.md` §3 |
-| **Cyclic-dependency detection** | ⭐⭐ | S | **Done (2026-10-29), ships in the next release.** `MLQT.Structure.DependencyCycle`, off by default: top-level libraries that depend on each other, reported on each checked one so every tool gives the same findings, with examples (`experiment(...)`) left out. Cycles between packages inside one library were reported at first (24 in MSL 4.1, 20 in Buildings) and dropped on 2026-10-30: a library's packages ship together, so nobody acts on them. Now 1 in MSL (`Modelica` with `ModelicaServices`) and none in Buildings. See `Design/phase-2-analyses.md` §4 |
-| **External-resource validation** | ⭐⭐⭐ | M | **Done (2026-10-29), ships in the next release.** `MLQT.Resource.Missing` (a file or annotated directory that is not there) and `MLQT.Resource.AbsolutePath`, both off by default, from `ExternalResourceAnalyzer`. They decide through `ResourceProblems`, which the External Resources tab reads too, so the two agree. A missing directory annotation is now recorded (it was dropped). Existence is read from disk when asked, and the Refresh button picks up changed resource files (B521, fixed with it). Removing a class now forgets its resource references, which it never did, so a class loaded again had its old ones too (B522, found by the rule's journey and fixed with it). HTML shown as text in documentation is no longer taken for a reference (B209 had it the other way). Over MSL 4.1 and Buildings it reports five files that really are missing and nothing else. See `Design/phase-2-analyses.md` §1 |
+| **Broken references / unresolved `extends` & types** | ⭐⭐⭐ | L | **Names in code shipped 2026-10-25** as `MLQT.Reference.Undeclared` (`UndeclaredNameAnalyzer`): variables, calls, types, bases, imports, members and modification targets, reported only in state 3. **`modelica://` class links done (2026-10-29), shipped in 2026.6.0**: `MLQT.Reference.ModelReferences` now reports only a link MLQT can tell is broken - not one into a library that is not loaded or a class with an unreadable base - and finds inherited classes. MSL 4.1 went from 7 findings to none; Buildings keeps its 42 real ones. |
+| **Connection integrity** (unconnected/incompatible/duplicate `connect`, direction) | ⭐⭐⭐ | L | **Incompatible and duplicate done (2026-10-29), shipped in 2026.6.0.** `MLQT.Connection.Incompatible` and `MLQT.Connection.Duplicate`, off by default, from `ConnectionIntegrityAnalyzer`. Connectors compare by `ConnectorSignature`, which the MCP server's `add_connection` now uses too - its own read an alias connector as unequal to its base and refused the connection. A connector MLQT cannot see, an expandable one or a replaceable port is never judged, nor is a port reached through a component declared as a replaceable class. A duplicate is the same pair under the same branches, so a connect outside an `if` and the same one inside it are not yet reported, although both hold when the condition does. MSL 4.1: 99% of 9,627 connects judged, nothing reported; Buildings: 19 real duplicates. **Direction and unconnected connectors are not done**: the first needs inside/outside and causality through short classes, the second the whole instance (a connector left open in a partial model is connected in the class that extends it). Nor are the dimensions of a connector's members, which `ConnectorSignature` compares by name only, or sizes written as expressions (`[n1 + n2]`). |
+| **Deprecated-API usage** | ⭐⭐ | M | **Obsolete classes done (2026-10-29), shipped in 2026.6.0.** `MLQT.Reference.Obsolete`, off by default, from `ObsoleteClassAnalyzer`: a use of a class marked `annotation(obsolete=...)` or inside one, quoting the library's message; uses from inside an obsolete class are not reported. The annotation is now read at load (`ModelNode.ObsoleteMessage`). MSL 4.1: nothing; Buildings: 84, all inside `Buildings.Obsolete`, at 0.2 s. **MSL-version compatibility is not done**: a removed name is already `MLQT.Reference.Undeclared`, and what is left - "renamed in 4.0.0" from the conversion script, or a class added after the declared version - is an increment of its own. |
+| **Cyclic-dependency detection** | ⭐⭐ | S | **Done (2026-10-29), shipped in 2026.6.0.** `MLQT.Structure.DependencyCycle`, off by default: top-level libraries that depend on each other, reported on each checked one so every tool gives the same findings, with examples (`experiment(...)`) left out. Cycles between packages inside one library were reported at first (24 in MSL 4.1, 20 in Buildings) and dropped on 2026-10-30: a library's packages ship together, so nobody acts on them. Now 1 in MSL (`Modelica` with `ModelicaServices`) and none in Buildings. |
+| **External-resource validation** | ⭐⭐⭐ | M | **Done (2026-10-29), shipped in 2026.6.0.** `MLQT.Resource.Missing` (a file or annotated directory that is not there) and `MLQT.Resource.AbsolutePath`, both off by default, from `ExternalResourceAnalyzer`. They decide through `ResourceProblems`, which the External Resources tab reads too, so the two agree. A missing directory annotation is now recorded (it was dropped). Existence is read from disk when asked, and the Refresh button picks up changed resource files (B521, fixed with it). Removing a class now forgets its resource references, which it never did, so a class loaded again had its old ones too (B522, found by the rule's journey and fixed with it). HTML shown as text in documentation is no longer taken for a reference (B209 had it the other way). Over MSL 4.1 and Buildings it reports five files that really are missing and nothing else. |
 
 ### Flagships (phase 3; brush the no-simulation boundary — keep inside it)
 

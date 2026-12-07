@@ -29,12 +29,15 @@ public sealed class EditTools
     private static readonly Regex IdentifierRegex = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService? _repositories;
     private readonly IExternalResourceService _resources;
     private readonly SessionState _session;
 
-    public EditTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session)
+    public EditTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session,
+        IRepositoryService? repositories = null)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _resources = resources;
         _session = session;
     }
@@ -44,7 +47,7 @@ public sealed class EditTools
         string newSource,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "update this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "update this class") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(newSource))
@@ -125,7 +128,7 @@ public sealed class EditTools
         bool? standalone = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, parentId, "create a class here") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, parentId, "create a class here") is { } readOnlyClass)
             return readOnlyClass;
 
         if (string.IsNullOrWhiteSpace(source))
@@ -302,7 +305,7 @@ public sealed class EditTools
         string classId,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "delete this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "delete this class") is { } readOnlyClass)
             return readOnlyClass;
 
         var node = _libraries.GetModelById(classId);
@@ -378,9 +381,9 @@ public sealed class EditTools
         string newParentId,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "move this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "move this class") is { } readOnlyClass)
             return readOnlyClass;
-        if (ReadOnlyClassGuard.Refuse(_libraries, newParentId, "move a class into this package") is { } readOnlyTarget)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, newParentId, "move a class into this package") is { } readOnlyTarget)
             return readOnlyTarget;
 
         var node = _libraries.GetModelById(classId);
@@ -1047,7 +1050,7 @@ public sealed class EditTools
         string newName,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "rename this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "rename this class") is { } readOnlyClass)
             return readOnlyClass;
 
         var node = _libraries.GetModelById(classId);
@@ -1288,7 +1291,7 @@ public sealed class EditTools
         string newName,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "rename a component of this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "rename a component of this class") is { } readOnlyClass)
             return readOnlyClass;
 
         var node = _libraries.GetModelById(classId);
@@ -1628,7 +1631,7 @@ public sealed class EditTools
     /// </remarks>
     internal async Task<object> ImportClasses(string parentId, string path, bool replace = false, bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, parentId, "import classes into this package") is { } readOnlyParent)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, parentId, "import classes into this package") is { } readOnlyParent)
             return readOnlyParent;
         if (_libraries.GetModelById(parentId) is null)
             return ToolDiagnostics.ClassNotFound(_libraries, parentId);

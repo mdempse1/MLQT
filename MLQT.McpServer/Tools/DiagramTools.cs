@@ -26,12 +26,15 @@ namespace MLQT.McpServer.Tools;
 public sealed class DiagramTools
 {
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService? _repositories;
     private readonly IExternalResourceService _resources;
     private readonly SessionState _session;
 
-    public DiagramTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session)
+    public DiagramTools(ILibraryDataService libraries, IExternalResourceService resources, SessionState session,
+        IRepositoryService? repositories = null)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _resources = resources;
         _session = session;
     }
@@ -146,10 +149,10 @@ public sealed class DiagramTools
         int rotation = 0,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "place a component") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "place a component") is { } readOnlyClass)
             return readOnlyClass;
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -227,9 +230,9 @@ public sealed class DiagramTools
     /// </summary>
     internal async Task<object> RouteConnections(string classId, string? portA, string? portB, string? name, bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "route connections") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "route connections") is { } readOnlyClass)
             return readOnlyClass;
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 
@@ -314,7 +317,7 @@ public sealed class DiagramTools
     /// </summary>
     internal async Task<object> SetConnectionPoints(string classId, string portA, string portB, IReadOnlyList<double[]> points, bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "set a connection's points") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "set a connection's points") is { } readOnlyClass)
             return readOnlyClass;
         if (points.Count < 2)
             return new ToolError("points needs at least two points, each [x, y].");
@@ -325,7 +328,7 @@ public sealed class DiagramTools
             var bad = points.First(p => p is not { Length: 2 } || p.Any(v => !double.IsFinite(v)));
             return new ToolError($"Each point is [x, y], two numbers; one is {(bad is null ? "null" : $"[{string.Join(", ", bad)}]")}.");
         }
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 

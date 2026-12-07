@@ -86,9 +86,9 @@ public class ReferenceLibraryCheckScopeTests
         await LoadOurs(host);
 
         var res = Assert.IsType<CheckFacadeResult>(
-            await Tools(host).Check(libraryId: "V", checks: ["style", "spelling", "references"]));
+            await Tools(host).Check(libraryId: "V", checks: ["style", "spelling", "references", "resources"]));
 
-        foreach (var answer in new[] { res.Style, res.Spelling, res.References })
+        foreach (var answer in new[] { res.Style, res.Spelling, res.References, res.Resources })
         {
             var error = Assert.IsType<ToolError>(answer).Error;
             Assert.Contains("Library 'V' is loaded for reference", error);
@@ -104,9 +104,9 @@ public class ReferenceLibraryCheckScopeTests
         await LoadOurs(host);
 
         var res = Assert.IsType<CheckFacadeResult>(
-            await Tools(host).Check(classId: "V.C", checks: ["style", "spelling", "references"]));
+            await Tools(host).Check(classId: "V.C", checks: ["style", "spelling", "references", "resources"]));
 
-        foreach (var answer in new[] { res.Style, res.Spelling, res.References })
+        foreach (var answer in new[] { res.Style, res.Spelling, res.References, res.Resources })
             Assert.Contains("Class 'V.C' is in library 'V', which is loaded for reference",
                 Assert.IsType<ToolError>(answer).Error);
 
@@ -157,9 +157,86 @@ public class ReferenceLibraryCheckScopeTests
         await LoadReference(host);
 
         var res = Assert.IsType<CheckFacadeResult>(
-            await Tools(host).Check(checks: ["style", "spelling", "references"]));
+            await Tools(host).Check(checks: ["style", "spelling", "references", "resources"]));
 
-        foreach (var answer in new[] { res.Style, res.Spelling, res.References })
+        foreach (var answer in new[] { res.Style, res.Spelling, res.References, res.Resources })
             Assert.Contains("loaded for reference", Assert.IsType<ToolError>(answer).Error);
+    }
+
+    [Fact]
+    public async Task Resources_AreThoseOfTheTargetOnly()
+    {
+        // The resources check listed every warning loaded, whatever it was given.
+        using var host = new TestHost();
+        foreach (var (name, model) in new[] { ("P", "A"), ("Q", "B") })
+        {
+            var dir = host.WriteLibraryDir(new Dictionary<string, string>
+            {
+                ["package.mo"] = $"within;\npackage {name} \"x\"\n  model {model} \"y\"\n    parameter String f = " +
+                                 $"Modelica.Utilities.Files.loadResource(\"modelica://{name}/Resources/missing.txt\") \"data\";\n" +
+                                 $"  end {model};\nend {name};\n",
+            });
+            await host.Libraries.AddLibraryFromDirectoryAsync(dir);
+        }
+
+        async Task<List<string>> Owners(string? classId = null, string? libraryId = null) =>
+            ToolAssert.Ok<ResourceWarningsResult>(Assert.IsType<CheckFacadeResult>(
+                    await Tools(host).Check(classId: classId, libraryId: libraryId, checks: ["resources"])).Resources!)
+                .Warnings.Select(w => w.ModelId).Distinct().Order().ToList();
+
+        Assert.Equal(["P.A", "Q.B"], await Owners());
+        Assert.Equal(["Q.B"], await Owners(libraryId: "Q"));
+        Assert.Equal(["P.A"], await Owners(classId: "P.A"));
+        Assert.Contains("not in source text",
+            Assert.IsType<ToolError>(Assert.IsType<CheckFacadeResult>(
+                await Tools(host).Check(source: "model M end M;", checks: ["resources"])).Resources).Error);
+    }
+
+    [Fact]
+    public async Task AReferenceLibrarysResources_AreNotAnalysed_ByTheServersResourceService()
+    {
+        // The service AddMlqtMcpServer builds leaves a reference library's resource references out
+        // when it analyses (ReferenceOnlyScope), beneath the tool's own scoping. The test host built
+        // the parameterless service, which leaves out stubs only, so nothing held the server to it.
+        using var host = new TestHost();
+        foreach (var (name, model, reference) in new[] { ("P", "A", false), ("Q", "B", true) })
+        {
+            var dir = host.WriteLibraryDir(new Dictionary<string, string>
+            {
+                ["package.mo"] = $"within;\npackage {name} \"x\"\n  model {model} \"y\"\n    parameter String f = " +
+                                 $"Modelica.Utilities.Files.loadResource(\"modelica://{name}/Resources/missing.txt\") \"data\";\n" +
+                                 $"  end {model};\nend {name};\n",
+            });
+            (await host.Libraries.AddLibraryFromDirectoryAsync(dir)).IsReferenceOnly = reference;
+        }
+
+        var res = ToolAssert.Ok<ResourceWarningsResult>(Assert.IsType<CheckFacadeResult>(
+            await Tools(host).Check(checks: ["resources"])).Resources!);
+
+        Assert.Equal(["P.A"], res.Warnings.Select(w => w.ModelId).Distinct());
+        Assert.Contains(host.Resources.GetWarnings(), w => w.ModelId == "P.A");
+        Assert.DoesNotContain(host.Resources.GetWarnings(), w => w.ModelId == "Q.B");
+    }
+
+    [Fact]
+    public async Task ListFindings_LeavesOutAReferenceLibrarysParseErrors()
+    {
+        // The desktop app and the CLI list only the user's; mlqt_list_findings listed every library's.
+        using var host = new TestHost();
+        var broken = Vendors.Replace("Missing.Type m;", "Real m = ;");
+        var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = broken });
+        (await host.Libraries.AddLibraryFromDirectoryAsync(dir)).IsReferenceOnly = true;
+        dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = Ours.Replace("NoSuch.Thing broken;", "Real broken = ;") });
+        await host.Libraries.AddLibraryFromDirectoryAsync(dir);
+        Assert.Contains(host.Libraries.GetAllModels(),   // the fixture must fail to parse in both
+            m => m.Id.StartsWith("V", StringComparison.Ordinal) && m.Definition.ParserErrors.Count > 0);
+
+        var listed = ToolAssert.Ok<FindingsResult>(new StyleTools(
+            host.Libraries, host.CodeReview, host.Repositories,
+            host.CustomDictionary, host.DictionaryManager, host.Session).ListFindings())
+            .Items.Where(i => i.Category == "parse").ToList();
+
+        Assert.Contains(listed, i => i.ModelId.StartsWith("P", StringComparison.Ordinal));
+        Assert.DoesNotContain(listed, i => i.ModelId.StartsWith("V", StringComparison.Ordinal));
     }
 }

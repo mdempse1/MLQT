@@ -5,6 +5,7 @@ using ModelicaParser.Helpers;
 using MLQT.McpServer.Dtos;
 using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Services;
+using MLQT.Services.Checking;
 using MLQT.Services.DataTypes;
 using MLQT.Services.Interfaces;
 
@@ -30,7 +31,7 @@ public sealed class WriteFormatTools
     {
         _libraries = libraries;
         _repositories = repositories;
-        _edit = new EditTools(libraries, resources, session);
+        _edit = new EditTools(libraries, resources, session, repositories);
         _formatting = new FormattingTools(libraries, repositories, resources, session);
     }
 
@@ -195,6 +196,12 @@ public sealed class WriteFormatTools
             return error;
         if (lib!.IsReadOnly)
             return new ToolError($"'{lib.Name}' is a read-only library; nothing in it can be formatted.");
+        // A vendor's code loaded so references into it resolve, readable or not: never written. Refused
+        // once here, rather than as a failure for every file of it.
+        if (!ReferenceOnlyScope.IsUsersLibrary(lib, _repositories))
+            return new ToolError($"'{lib.Name}' is loaded for reference - a library you use and do not maintain - " +
+                                 "so MLQT does not format it. To format it, load its source as a library of your own: " +
+                                 "a folder or repository that is not marked reference only. Nothing was changed.");
 
         // One class per file, chosen before anything is written: each format reloads its file.
         var oneClassPerFile = _libraries.GetAllModels()

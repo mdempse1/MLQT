@@ -19,3 +19,7 @@ const ModelicaParser.StyleRules.RuleIds.DiagonalLine = "MLQT.Diagram.DiagonalLin
 const ModelicaParser.StyleRules.RuleIds.LineAlongAnotherLine = "MLQT.Diagram.LineAlongAnotherLine" -> string!
 const ModelicaParser.StyleRules.RuleIds.LineEndOffConnector = "MLQT.Diagram.LineEndOffConnector" -> string!
 const ModelicaParser.StyleRules.RuleIds.LineThroughComponent = "MLQT.Diagram.LineThroughComponent" -> string!
+ModelicaParser.StyleRules.ExtendsClausesAtTop.ExtendsClausesAtTop(string! basePackage = "") -> void
+*REMOVED*ModelicaParser.StyleRules.ExtendsClausesAtTop.ExtendsClausesAtTop(bool extendsFirst, string! basePackage = "") -> void
+ModelicaParser.StyleRules.OneOfEachSection.OneOfEachSection(bool oneOfEachSection, bool allowEquationAndAlgorithm, string! basePackage = "") -> void
+*REMOVED*ModelicaParser.StyleRules.OneOfEachSection.OneOfEachSection(bool onePublicSection, bool oneProtectedSection, bool oneEquationSection, bool oneInitialEquationSection, bool allowEquationAndAlgorithm, string! basePackage = "") -> void

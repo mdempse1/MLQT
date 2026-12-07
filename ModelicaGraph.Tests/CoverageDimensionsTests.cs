@@ -429,19 +429,24 @@ public class CoverageDimensionsTests
     {
         // CoverageDimension.Layout is what ForClass drops for a class excluded from formatting, and
         // it is right only while it names the same rules StyleChecking puts behind
-        // isExcludedFromFormatting. The two are in different files and nothing else ties them.
-        var skipped = new[]
-        {
-            CoverageDimension.ImportsFirst,
-            CoverageDimension.ExtendsAtTop,
-            CoverageDimension.InitialSectionsFirst,
-            CoverageDimension.InitialSectionsLast,
-            CoverageDimension.OneOfEachSection,
-            CoverageDimension.EquationAlgorithmNotMixed,
-            CoverageDimension.ConnectionsNotMixed,
-        };
+        // isExcludedFromFormatting - the catalogue's Ordering rules. Read from the catalogue rather
+        // than listed here: a hand-written list is how ComponentsBeforeClasses and DeclarationOrder
+        // went without a dimension while every assertion passed.
+        var orderingRules = ModelicaParser.StyleRules.RuleCatalog.BuiltIn.Values
+            .Where(r => r.Category == "Ordering")
+            .Select(r => r.Id)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+        var layoutRules = Enum.GetValues<CoverageDimension>()
+            .Where(d => d != CoverageDimension.Layout && d != CoverageDimension.None
+                        && System.Numerics.BitOperations.PopCount((uint)d) == 1
+                        && (CoverageDimension.Layout & d) == d)
+            .Select(CoverageDimensions.RuleFor)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
 
-        Assert.Equal(CoverageDimension.Layout, skipped.Aggregate(CoverageDimension.None, (a, d) => a | d));
+        Assert.NotEmpty(orderingRules);
+        Assert.Equal(orderingRules, layoutRules);
 
         // And each of them is a dimension whose rule the checker only runs when the class is not
         // excluded — asserted by running the checker both ways over a class that violates them.
@@ -449,6 +454,8 @@ public class CoverageDimensionsTests
         {
             OneOfEachSection = true,
             ImportStatementsFirst = true,
+            ComponentsBeforeClasses = true,
+            DeclarationOrder = true,
             DontMixEquationAndAlgorithm = true,
             DontMixConnections = true,
             InitialEQAlgoFirst = true,

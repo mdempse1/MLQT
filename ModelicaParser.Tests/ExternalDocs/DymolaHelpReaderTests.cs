@@ -284,6 +284,136 @@ public class DymolaHelpReaderTests : IDisposable
         Assert.Null(ClassNamed(DymolaHelpReader.Read(_root), "Lib.Pack").HasIcon);
     }
 
+    // ── access denied: a file or folder the user may not read ──
+    //
+    // A vendor's install folder is often read-only to the user, and occasionally not readable at all.
+    // Unlike a file held open (an IOException), that is an UnauthorizedAccessException, and each read
+    // must degrade the same way rather than failing the whole library.
+
+    [Fact]
+    public void AHelpFolderThatCannotBeListed_IsAnEmptyDocument()
+    {
+        var help = Path.Combine(_root, "help");
+        Directory.CreateDirectory(help);
+        File.WriteAllText(Path.Combine(help, "Lib.html"), Head + ClassHeading("Lib.A", "A") + "</body></html>");
+        using var denial = AccessDenial.Of(help, directory: true);
+        denial.SkipUnlessDenied(() => Directory.GetFiles(help));
+
+        var document = DymolaHelpReader.Read(help);
+
+        Assert.Same(DymolaHelpDocument.Empty, document);
+    }
+
+    [Fact]
+    public void AFileThatCannotBeRead_IsSkippedRatherThanFailingTheWholeRead()
+    {
+        WriteHelp("Lib.html", ClassHeading("Lib.A", "A"));
+        var denied = WriteHelp("Denied.html", ClassHeading("Lib.B", "B"));
+        using var denial = AccessDenial.Of(denied, directory: false);
+        denial.SkipUnlessDenied(() => File.ReadAllText(denied));
+
+        var document = DymolaHelpReader.Read(_root);
+
+        Assert.Contains(document.Classes, c => c.FullName == "Lib.A");
+        Assert.DoesNotContain(document.Classes, c => c.FullName == "Lib.B");
+        Assert.Equal(1, document.FilesRead);
+        Assert.Equal(1, document.FilesSkipped);
+    }
+
+    [Fact]
+    public void AnIconFileThatCannotBeRead_LeavesThePackageUnknown()
+    {
+        WritePng("blank.png", RandomNumberGenerator.GetBytes(64));
+        var denied = WritePng("pack.png", RandomNumberGenerator.GetBytes(64));
+        WriteCalibratedLibrary("pack.png", "blank.png");
+        using var denial = AccessDenial.Of(denied, directory: false);
+        denial.SkipUnlessDenied(() => File.ReadAllBytes(denied));
+
+        var document = DymolaHelpReader.Read(_root);
+
+        // The file is there, so this is not "no icon file" - but its content cannot be compared with
+        // the placeholder's, so no claim is made either way. The calibrated sibling is unaffected.
+        Assert.Null(ClassNamed(document, "Lib.Pack").HasIcon);
+        Assert.False(ClassNamed(document, "Lib.Leaf").HasIcon);
+    }
+
+    /// <summary>
+    /// Takes read access to a file or folder away from the current user for the length of a test:
+    /// a deny entry for the user's SID on Windows, mode 000 elsewhere. Disposing gives it back, so the
+    /// fixture's own clean-up can delete it.
+    /// </summary>
+    private sealed class AccessDenial : IDisposable
+    {
+        private readonly string _path;
+        private readonly bool _directory;
+
+        private AccessDenial(string path, bool directory)
+        {
+            _path = path;
+            _directory = directory;
+        }
+
+        public static AccessDenial Of(string path, bool directory)
+        {
+            var denial = new AccessDenial(path, directory);
+            if (OperatingSystem.IsWindows())
+                denial.ChangeWindowsRule(add: true);
+            else
+                File.SetUnixFileMode(path, UnixFileMode.None);
+            return denial;
+        }
+
+        /// <summary>
+        /// Skips the test when the denial did not take - run as root, or on a file system that keeps
+        /// no permissions - because the test would then be measuring nothing.
+        /// </summary>
+        public void SkipUnlessDenied(Action read)
+        {
+            try
+            {
+                read();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            Assert.Skip($"read access to '{_path}' could not be denied to this user");
+        }
+
+        public void Dispose()
+        {
+            if (OperatingSystem.IsWindows())
+                ChangeWindowsRule(add: false);
+            else
+                File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private void ChangeWindowsRule(bool add)
+        {
+            var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+            var rule = new System.Security.AccessControl.FileSystemAccessRule(
+                user, System.Security.AccessControl.FileSystemRights.ReadData,
+                System.Security.AccessControl.AccessControlType.Deny);
+
+            if (_directory)
+            {
+                var info = new DirectoryInfo(_path);
+                var acl = info.GetAccessControl();
+                if (add) acl.AddAccessRule(rule); else acl.RemoveAccessRule(rule);
+                info.SetAccessControl(acl);
+            }
+            else
+            {
+                var info = new FileInfo(_path);
+                var acl = info.GetAccessControl();
+                if (add) acl.AddAccessRule(rule); else acl.RemoveAccessRule(rule);
+                info.SetAccessControl(acl);
+            }
+        }
+    }
+
     // ── the document itself ──
 
     [Fact]

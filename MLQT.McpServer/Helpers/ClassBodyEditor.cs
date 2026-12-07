@@ -29,7 +29,8 @@ internal sealed record ClassEditResult(string FilePath, bool PreviewOnly, int Af
 internal static class ClassBodyEditor
 {
     /// <summary>Resolve everything an edit needs. Returns (ctx, null) or (null, ToolError).</summary>
-    public static (ClassEditContext? ctx, object? error) Open(ILibraryDataService libraries, string classId)
+    public static (ClassEditContext? ctx, object? error) Open(
+        ILibraryDataService libraries, IRepositoryService? repositories, string classId)
     {
         var node = libraries.GetModelById(classId);
         if (node is null)
@@ -39,7 +40,7 @@ internal static class ClassBodyEditor
 
         // Before anything is composed against its text - which is what batch_edit relies on, since it
         // opens each operation's class here rather than through a tool.
-        if (ReadOnlyClassGuard.Refuse(libraries, classId, "edit this class") is { } readOnly)
+        if (ReadOnlyClassGuard.Refuse(libraries, repositories, classId, "edit this class") is { } readOnly)
             return (null, readOnly);
 
         var owner = ModelFilePersistence.ResolveFileOwner(libraries, classId);

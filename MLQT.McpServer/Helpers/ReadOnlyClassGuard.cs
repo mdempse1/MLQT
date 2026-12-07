@@ -1,5 +1,6 @@
 using ModelicaGraph;
 using MLQT.McpServer.Dtos;
+using MLQT.Services.Checking;
 using MLQT.Services.Interfaces;
 
 namespace MLQT.McpServer.Helpers;
@@ -23,12 +24,32 @@ internal static class ReadOnlyClassGuard
     /// exist, which the tool reports in its own words).
     /// </summary>
     /// <param name="libraries">The loaded libraries.</param>
+    /// <param name="repositories">The repositories, which say which are loaded only for reference; null
+    /// leaves only the libraries' own flags to answer.</param>
     /// <param name="classId">The class the tool would change, or a package it would add to.</param>
     /// <param name="operation">What the tool was asked to do, for the message: "update this class".</param>
-    public static ToolError? Refuse(ILibraryDataService libraries, string? classId, string operation)
+    /// <remarks>
+    /// <b>A library loaded for reference is refused too</b>, readable or not: it is a vendor's code,
+    /// loaded so references into it resolve, and never written (<see cref="ReferenceOnlyScope"/>). The
+    /// desktop app has never formatted or annotated one; the MCP server edited and formatted a readable
+    /// one, which a host built on <c>AddMlqtMcpServer</c> marking its reference libraries could reach.
+    /// </remarks>
+    public static ToolError? Refuse(
+        ILibraryDataService libraries, IRepositoryService? repositories, string? classId, string operation)
     {
         if (string.IsNullOrEmpty(classId) || libraries.GetModelById(classId) is not { } node)
             return null;
+
+        // Read from source, in a library that is not read-only: so not the user's only if it is a
+        // reference library.
+        if (ReadOnlySources.KindOf(node) is null
+            && libraries.GetOwningLibrary(classId) is { IsReadOnly: false } owner
+            && !ReferenceOnlyScope.IsUsersLibrary(owner, repositories))
+            return new ToolError(
+                $"Cannot {operation}: '{classId}' belongs to library '{owner.Name}', which is loaded for " +
+                "reference - a library you use and do not maintain. MLQT does not change it. To edit it, load " +
+                "its source as a library of your own: a folder or repository that is not marked reference " +
+                "only. Nothing was changed.");
 
         return ReadOnlySources.KindOf(node) switch
         {

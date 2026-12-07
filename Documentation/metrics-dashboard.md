@@ -33,6 +33,8 @@ the more useful pair — it tells you how much work the remaining percent actual
 | **Constant description** | Every *public* constant it declares has a description. |
 | **Unit** | Every `Real`-derived variable it declares — public and protected — either declares a `unit` inline or has a type that fixes one. |
 | **Imports first** / **Extends at top** | Its `import` statements come before everything else, and its `extends` clauses come next. |
+| **Components before classes** | Its component declarations come before its nested class definitions. |
+| **Declarations in order** | Within its components: inputs and outputs, then constants, parameters, variables and components. |
 | **One of each section** | It has at most one `public`, one `protected` and one `equation`/`algorithm` section. |
 | **Initial sections first** / **last** | Its `initial equation`/`initial algorithm` section is on the side the rule asks for. |
 | **Equation/algorithm not mixed** | It does not have both an `equation` and an `algorithm` section. |
@@ -44,7 +46,8 @@ Four things decide whether a dimension is listed at all:
   you saying that gap does not matter here, so the dimension is dropped rather than reported at 40%
   and dragging the average. Turn the rule on and the dimension appears.
 - **The formatter must not be closing the gap.** With **Apply formatting rules** on, the layout
-  dimensions (imports, extends, sections, and both initial-section orders) are rewritten on every
+  dimensions (imports, extends, components before classes, declaration order, sections, and both
+  initial-section orders) are rewritten on every
   save, so reporting them would measure the moment before the save rather than the library. They all
   drop off. The renderer only reorders a class in its one-of-each-section mode, so with
   **One of each section** off the formatter leaves layout alone and the dimensions stay.

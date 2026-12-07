@@ -532,6 +532,37 @@ public class MlqtSuppressionWriterTests
         Assert.NotNull(error);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("has,comma")]
+    [InlineData("has\"quote")]
+    public void SpellingExceptionToFile_RefusesAWordItCannotRecord(string word)
+    {
+        // The file variant guards the same way: nothing is written, and the file comes back as it was,
+        // line endings included.
+        var code = "model Foo\r\n  Real x;\r\nend Foo;\r\n";
+        Assert.False(MlqtSuppressionWriter.TryAddSpellingExceptionToFile(
+            code, null, word, null, out var outCode, out var error));
+
+        Assert.Equal(code, outCode);
+        Assert.Contains("cannot be recorded", error);
+    }
+
+    [Fact]
+    public void AClassWithNoNameTheParserCouldRecover_IsNotLocated()
+    {
+        // `model = ...` leaves the class specifier empty after error recovery, so there is no name to
+        // match a class path against - the edit is refused rather than spliced somewhere arbitrary.
+        const string code = "model = Real;";
+
+        Assert.False(MlqtSuppressionWriter.TryAddSuppression(
+            code, null, "MLQT.Naming.Convention", null, out var outCode, out var error));
+
+        Assert.Equal(code, outCode);
+        Assert.Equal("could not locate the class body", error);
+    }
+
     private static int CountOccurrences(string haystack, string needle)
     {
         var count = 0;

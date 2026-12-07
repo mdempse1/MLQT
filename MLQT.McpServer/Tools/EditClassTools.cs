@@ -22,6 +22,7 @@ namespace MLQT.McpServer.Tools;
 public sealed class EditClassTools
 {
     private readonly ILibraryDataService _libraries;
+    private readonly IRepositoryService _repositories;
     private readonly IExternalResourceService _resources;
     private readonly SessionState _session;
     private readonly StructureEditTools _structure;
@@ -39,12 +40,13 @@ public sealed class EditClassTools
         SessionState session)
     {
         _libraries = libraries;
+        _repositories = repositories;
         _resources = resources;
         _session = session;
-        _structure = new StructureEditTools(libraries, resources, session);
-        _documentation = new DocumentationTools(libraries, resources, session);
-        _diagram = new DiagramTools(libraries, resources, session);
-        _suppression = new SuppressionTools(libraries, resources, session);
+        _structure = new StructureEditTools(libraries, resources, session, repositories);
+        _documentation = new DocumentationTools(libraries, resources, session, repositories);
+        _diagram = new DiagramTools(libraries, resources, session, repositories);
+        _suppression = new SuppressionTools(libraries, resources, session, repositories);
         _spelling = new SpellingTools(libraries, repositories, customDictionary, dictionaryManager, resources, session);
     }
 
@@ -104,7 +106,7 @@ public sealed class EditClassTools
         [Description("Apply, return the resulting file and undo it. Default false.")] bool preview = false)
     {
         // First, as every editing tool does: a read-only class is refused whatever was asked of it.
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "edit this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "edit this class") is { } readOnlyClass)
             return readOnlyClass;
         if (operations is null || operations.Count == 0)
             return new ToolError("operations must be a non-empty array.");
@@ -120,7 +122,7 @@ public sealed class EditClassTools
                 return new ToolError($"Operation {i} ({name}) needs {missing}. It takes: {string.Join(", ", fields)}.");
         }
 
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
         var snapshots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -259,7 +261,7 @@ public sealed class EditClassTools
     /// a replace-all of <c>Ti</c> was refused because it would also have renamed the class <c>TipIn</c>.</param>
     private async Task<object> Replace(string classId, string oldText, string newText, bool all, bool wholeWord = false)
     {
-        var (ctx, error) = ClassBodyEditor.Open(_libraries, classId);
+        var (ctx, error) = ClassBodyEditor.Open(_libraries, _repositories, classId);
         if (error is not null)
             return error;
 

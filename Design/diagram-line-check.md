@@ -1,6 +1,6 @@
 # A check for badly drawn connection lines (B535)
 
-**Status: built on the connection-routing branch, waiting for the release.** The design for turning
+**Status: built, merged into `main` with the connection routing (PR #38), waiting for the release.** The design for turning
 the MCP server's route-fault report into a check that the desktop app, `mlqt check` and `mlqt_check`
 all run: a connection line through a component, along another connection's line, off its connector,
 or diagonal. Written 2026-12-05, after the connection-routing work (`Design/connection-routing.md`,
@@ -32,8 +32,8 @@ A whole-class question answered from the graph is an `IGraphAnalyzer` in `Modeli
 registered once in `GraphAnalysisRunner.BuiltIn`. That one registration puts its findings into the
 desktop app's Code Review, `mlqt check` (SARIF included) and `mlqt_check`, with the same severities,
 fingerprints, `__MLQT` suppression and baselines as everything else, and the settings dialog and the
-Code Review filter are derived from `RuleCatalog`. No surface does work of its own
-(`Design/phase-2-analyses.md`, *What every analysis shares*). The analyzer here is a thin wrapper:
+Code Review filter are derived from `RuleCatalog`. No surface does work of its own, as phase 2
+established. The analyzer here is a thin wrapper:
 for each checked class with connects, run the report and turn each fault into a `Finding`.
 
 Two phase-2 rules carry over unchanged. **Three-state reporting**: only a definite "this line is

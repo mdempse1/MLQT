@@ -144,7 +144,7 @@ public sealed class FormattingTools
         bool? declarationOrder = null,
         bool preview = false)
     {
-        if (ReadOnlyClassGuard.Refuse(_libraries, classId, "format this class") is { } readOnlyClass)
+        if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "format this class") is { } readOnlyClass)
             return readOnlyClass;
 
         var node = _libraries.GetModelById(classId);
