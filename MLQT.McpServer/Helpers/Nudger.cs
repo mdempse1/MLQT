@@ -183,6 +183,122 @@ internal static class Nudger
         }
     }
 
+    /// <summary>
+    /// Two lines that cross, put in the other order: a segment between bends of one and a parallel one
+    /// of the other trade places, as a person draws the two the other way round. Lines into a bus from
+    /// below, the lower point's taken up the column further from it, cross twice; with the columns
+    /// swapped, not at all - and no single line can be routed again to say so, since the other holds the
+    /// only column it could take. A swap is kept only where the two cross fewer lines between them,
+    /// each leg keeps its direction, and neither line newly crosses a component, lies along another
+    /// net's line or has a corner on one. A segment on a trunk its own net shares stays where it is, or
+    /// the trunk would split, as <see cref="Nudge"/> keeps it. Returns the routes and how many lines it
+    /// changed.
+    /// </summary>
+    internal static (IReadOnlyList<IReadOnlyList<Pt>?> Routes, int Changed) Uncross(
+        IReadOnlyList<string> nets, IReadOnlyList<IReadOnlyList<Pt>?> routes,
+        IReadOnlyList<GridSearch.Wire> settled, IReadOnlyList<GridSearch.Obstacle> obstacles)
+    {
+        var current = routes.Select(r => r?.ToList()).ToList();
+        var changed = new HashSet<int>();
+        for (var pass = 0; pass < Passes; pass++)
+        {
+            var any = false;
+            for (var i = 0; i < current.Count; i++)
+                for (var j = i + 1; j < current.Count; j++)
+                    if (current[i] is { Count: >= 4 } a && current[j] is { Count: >= 4 } b && nets[i] != nets[j]
+                        && DiagramLineFaults.Crossings(a, b) > 0 && TrySwap(i, j))
+                    {
+                        changed.UnionWith([i, j]);
+                        any = true;
+                    }
+            if (!any)
+                break;
+        }
+        return ([.. current.Select(r => (IReadOnlyList<Pt>?)r)], changed.Count);
+
+        // The lines of other nets than i's, bar j.
+        List<IReadOnlyList<Pt>> Foreign(int i, int j)
+            => [.. settled.Where(w => w.Points.Count >= 2 && w.Net != nets[i]).Select(w => w.Points)
+                .Concat(current.Select((r, n) => (r, n))
+                    .Where(x => x.n != i && x.n != j && x.r is { Count: >= 2 } && nets[x.n] != nets[i])
+                    .Select(x => (IReadOnlyList<Pt>)x.r!))];
+
+        bool TrySwap(int i, int j)
+        {
+            var (a, b) = (current[i]!, current[j]!);
+            var (foreignA, foreignB) = (Foreign(i, j), Foreign(j, i));
+            var before = DiagramLineFaults.Crossings(a, b)
+                + foreignA.Sum(w => DiagramLineFaults.Crossings(a, w)) + foreignB.Sum(w => DiagramLineFaults.Crossings(b, w));
+            for (var k = 1; k + 2 < a.Count; k++)
+                for (var m = 1; m + 2 < b.Count; m++)
+                {
+                    if (Orientation(a, k) is not { } ha || Orientation(b, m) is not { } hb || ha != hb
+                        || OnOwnTrunk(i, a[k], a[k + 1]) || OnOwnTrunk(j, b[m], b[m + 1]))
+                        continue;
+                    var (ca, cb) = ha ? (a[k].Y, b[m].Y) : (a[k].X, b[m].X);
+                    if (Same(ca, cb) || Moved(a, k, cb, ha) is not { } newA || Moved(b, m, ca, hb) is not { } newB)
+                        continue;
+                    var after = DiagramLineFaults.Crossings(newA, newB)
+                        + foreignA.Sum(w => DiagramLineFaults.Crossings(newA, w)) + foreignB.Sum(w => DiagramLineFaults.Crossings(newB, w));
+                    if (after >= before
+                        || !Clear(a, newA, k, [.. foreignA, b], [.. foreignA, newB])
+                        || !Clear(b, newB, m, [.. foreignB, a], [.. foreignB, newA]))
+                        continue;
+                    current[i] = newA;
+                    current[j] = newB;
+                    return true;
+                }
+            return false;
+        }
+
+        // Whether the segment p-q is on a trunk line i's net shares: moving it would split the trunk.
+        bool OnOwnTrunk(int i, Pt p, Pt q)
+            => settled.Where(w => w.Net == nets[i] && w.Points.Count >= 2).Select(w => w.Points)
+                .Concat(current.Where((r, n) => n != i && nets[n] == nets[i] && r is { Count: >= 2 }).Select(r => (IReadOnlyList<Pt>)r!))
+                .Any(w => DiagramLineFaults.Overlap([p, q], w) is not null);
+
+        // Segment k moved across to c, its legs keeping their direction and some length; null where they
+        // would not.
+        static List<Pt>? Moved(List<Pt> route, int k, double c, bool horizontal)
+        {
+            double Across(Pt v) => horizontal ? v.Y : v.X;
+            var now = Across(route[k]);
+            foreach (var leg in new[] { Across(route[k - 1]), Across(route[k + 2]) })
+                if (Same(leg, now) || Same(leg, c) || Math.Sign(now - leg) != Math.Sign(c - leg))
+                    return null;
+            var moved = route.ToList();
+            moved[k] = horizontal ? route[k] with { Y = c } : route[k] with { X = c };
+            moved[k + 1] = horizontal ? route[k + 1] with { Y = c } : route[k + 1] with { X = c };
+            return moved;
+        }
+
+        // Whether segments k-1..k+1 newly cross a component, or the line newly lies along, or has a corner
+        // on, one of the foreign lines - the other line of the pair among them, last in both lists, as it
+        // was and as it would be.
+        bool Clear(List<Pt> before, List<Pt> after, int k, List<IReadOnlyList<Pt>> foreignBefore, List<IReadOnlyList<Pt>> foreign)
+        {
+            for (var s = k - 1; s <= k + 1; s++)
+                foreach (var o in obstacles)
+                    if (DiagramLineFaults.Crosses(after[s], after[s + 1], o.Box) && !DiagramLineFaults.Crosses(before[s], before[s + 1], o.Box))
+                        return false;
+            for (var n = 0; n < foreign.Count; n++)
+            {
+                var w = foreign[n];
+                if (DiagramLineFaults.Overlap(after, w) is not null && DiagramLineFaults.Overlap(before, foreignBefore[n]) is null)
+                    return false;
+                if (w.Any(v => OnAny(v, after, k - 1, k + 1)) || OnAny(after[k], w, 0, w.Count - 2) || OnAny(after[k + 1], w, 0, w.Count - 2))
+                    return false;
+            }
+            return true;
+        }
+
+        // True for a horizontal segment, false for a vertical one, null for neither.
+        static bool? Orientation(List<Pt> route, int k)
+            => Same(route[k].Y, route[k + 1].Y) && !Same(route[k].X, route[k + 1].X) ? true
+                : Same(route[k].X, route[k + 1].X) && !Same(route[k].Y, route[k + 1].Y) ? false
+                : null;
+    }
+
     // Whether v lies on any of line's segments first..last, ends included.
     private static bool OnAny(Pt v, IReadOnlyList<Pt> line, int first, int last)
     {

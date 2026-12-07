@@ -35,7 +35,8 @@ public sealed record DiagramLineFault(
 /// server's obstacle-avoiding router is tested by, and the diagram line check reports it.</para>
 ///
 /// <para><b>The same diagram the image draws.</b> A component is what its icon draws
-/// (<see cref="ConnectorLocator.DrawnBox"/>: its graphics, labels left out), or its Placement box
+/// (<see cref="ConnectorLocator.DrawnBox"/>: its graphics, labels left out, and the connectors it
+/// shows, which Modelica often places outside its extent), or its Placement box
 /// where the icon draws nothing, inherited components included; a connector is where
 /// <see cref="ConnectorLocator.Port"/> ends a line - the point the image draws it at (B314). A line
 /// is its literal <c>points</c>, read as the image reads them, a point written twice in a row once.</para>
@@ -60,10 +61,15 @@ public sealed record DiagramLineFault(
 /// <item>A component with a connector on the line's own net, the base's connects counted: the line
 /// passes through something it is joined to.</item>
 /// <item>Its own end's component when that is a connector - a bus, a plug, one of the class's own
-/// ports - which lines run into.</item>
-/// <item>Its own end's component, for the segment at that end, when the connector's place on it is only
-/// guessed, or when the segment leaves by the nearer edge (<see cref="LeavesByNearerEdge"/>), as a
-/// connector drawn inside its icon - a Feedback block's lower input - is left.</item>
+/// ports - which lines run into, or when the connector's place on it is only guessed, so the line may
+/// meet it anywhere: with the connector's library unloaded, excusing only the segment at that end
+/// reported what the library loaded did not.</item>
+/// <item>Its own end's component, for the segment at that end, when the segment leaves by the nearer
+/// edge (<see cref="LeavesByNearerEdge"/>), as a connector drawn inside its icon - a Feedback block's
+/// lower input - is left.</item>
+/// <item>Its own end's connector, by any segment: a hand-drawn line reaches a connector outside the
+/// icon and jogs a tenth on it, or runs along an array connector to its element, and only what
+/// lies outside that connector is through the component.</item>
 /// </list>
 /// What is still reported over MSL is real: a line drawn across its own icon to a connector at the
 /// middle, or across a sensor sitting on a shaft.</para>
@@ -120,13 +126,16 @@ public static class DiagramLineFaults
         var placed = locator.Placements();
         // What each component draws, where its icon says; its Placement box where it draws nothing.
         var boxes = placed.Select(p => (Name: p.Key, Box: locator.DrawnBox(p.Key) ?? p.Value.Box)).ToList();
+        // And the parts a line runs through it by: its icon and each connector, each a box of its own.
+        var partsOf = placed.ToDictionary(p => p.Key,
+            p => locator.DrawnParts(p.Key) is { Count: > 0 } parts ? parts : (IReadOnlyList<double[]>)[p.Value.Box], StringComparer.Ordinal);
 
         // A base's connects join nets as the class's own do, though they are the base's to draw: a
         // polyphase source's port runs through the plug adaptor its base connected it to.
         var joins = clauses.Select(c => (c.Clause.PortA, c.Clause.PortB)).ToList();
         joins.AddRange(locator.BaseConnects().Select(c => (c.PortA, c.PortB)));
 
-        var nets = new DiagramNets(joins, locator.IsConnector);
+        var nets = new DiagramNets(joins, locator.MembersJoin);
 
         // The nets each component has a connector on: a line passing through one of them passes
         // through something it is joined to, which reads as what it is.
@@ -222,11 +231,15 @@ public static class DiagramLineFaults
                     $"the line ends at {P(points[^1])}, off '{endPort}', drawn at {Box(e)}", line));
 
             // An end's own component is no obstacle at all when it is a connector - a bus, a plug, one of
-            // the class's own ports - which the lines to it run into; nor, for the segment at that end,
-            // when the connector's place on it is only guessed, so the line may meet it anywhere.
+            // the class's own ports - which the lines to it run into; nor when the connector's place on it
+            // is only guessed, so the line may meet it anywhere and reach it by any segment, as it may a
+            // connector whose place is known. Excusing only the segment at that end, a line that ran a unit
+            // into its component and back was reported with the connector's library unloaded and not with
+            // it loaded.
             var (startRoot, endRoot) = (Root(startPort), Root(endPort));
             var (startFree, endFree) = (locator.IsConnector(startRoot), locator.IsConnector(endRoot));
-            var (startGuessed, endGuessed) = (locator.ConnectorBox(startPort) is null, locator.ConnectorBox(endPort) is null);
+            var (startConnector, endConnector) = (locator.ConnectorBox(startPort), locator.ConnectorBox(endPort));
+            var (startGuessed, endGuessed) = (startConnector is null, endConnector is null);
             for (var i = 0; i + 1 < points.Count; i++)
             {
                 var (p, q) = (points[i], points[i + 1]);
@@ -236,19 +249,26 @@ public static class DiagramLineFaults
 
                 foreach (var (name, box) in boxes)
                 {
-                    if (frames.Contains(name) || !Crosses(p, q, Inset(box)))
+                    if (frames.Contains(name))
+                        continue;
+                    // The first of what it draws the segment runs through, bar the line's own connector
+                    // at an end, which it may reach by any segment.
+                    var part = partsOf[name].FirstOrDefault(b => Crosses(p, q, Inset(b))
+                        && !(name == startRoot && OnlyInto(p, q, Inset(b), startConnector))
+                        && !(name == endRoot && OnlyInto(p, q, Inset(b), endConnector)));
+                    if (part is null)
                         continue;
                     var isEnd = name == startRoot || name == endRoot;
                     if (!isEnd && netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
                         continue;
-                    if ((name == startRoot && startFree) || (name == endRoot && endFree))
+                    if ((name == startRoot && (startFree || startGuessed)) || (name == endRoot && (endFree || endGuessed)))
                         continue;
-                    if (i == 0 && name == startRoot && (startGuessed || LeavesByNearerEdge(p, q, box)))
+                    if (i == 0 && name == startRoot && LeavesByNearerEdge(p, q, box))
                         continue;
-                    if (i == points.Count - 2 && name == endRoot && (endGuessed || LeavesByNearerEdge(q, p, box)))
+                    if (i == points.Count - 2 && name == endRoot && LeavesByNearerEdge(q, p, box))
                         continue;
                     faults.Add(new DiagramLineFault(portA, portB, ThroughComponent, name,
-                        $"the segment {P(p)} to {P(q)} runs through '{name}', drawn at {Box(box)}", line));
+                        $"the segment {P(p)} to {P(q)} runs through '{name}', drawn at {Box(part)}", line));
                 }
             }
 
@@ -284,11 +304,11 @@ public static class DiagramLineFaults
                     || netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
                     continue;
                 for (var i = 0; i + 1 < otherPoints.Count; i++)
-                    if (Crosses(otherPoints[i], otherPoints[i + 1], Inset(box)))
+                    if (partsOf[name].FirstOrDefault(b => Crosses(otherPoints[i], otherPoints[i + 1], Inset(b))) is { } part)
                     {
                         faults.Add(new DiagramLineFault(otherA, otherB, ThroughComponent, name,
                             $"the line inherited from '{baseId}' runs from {P(otherPoints[i])} to {P(otherPoints[i + 1])} through '{name}', " +
-                            $"drawn at {Box(box)}: the line is the base's, so move '{name}'", DeclarationLine(classCode, name), baseId));
+                            $"drawn at {Box(part)}: the line is the base's, so move '{name}'", DeclarationLine(classCode, name), baseId));
                         break;
                     }
             }
@@ -366,11 +386,14 @@ public static class DiagramLineFaults
 
     /// <summary>Whether the segment p-q passes through the inside of box [x1,y1,x2,y2] for some length:
     /// along an edge or touching a corner is not through.</summary>
-    public static bool Crosses(DiagramPoint p, DiagramPoint q, double[] box)
+    public static bool Crosses(DiagramPoint p, DiagramPoint q, double[] box) => Clip(p, q, box) is not null;
+
+    // The part of the segment p-q inside box, if it has some length; null if none has.
+    private static (DiagramPoint From, DiagramPoint To)? Clip(DiagramPoint p, DiagramPoint q, double[] box)
     {
         var (x1, y1, x2, y2) = (box[0] + Epsilon, box[1] + Epsilon, box[2] - Epsilon, box[3] - Epsilon);
         if (x1 >= x2 || y1 >= y2)
-            return false;
+            return null;
 
         // Liang-Barsky: clip the segment to the box and see whether anything of length is left.
         var (dx, dy) = (q.X - p.X, q.Y - p.Y);
@@ -380,7 +403,7 @@ public static class DiagramLineFaults
             if (Math.Abs(edge) < Epsilon)
             {
                 if (distance <= 0)
-                    return false; // parallel to this edge and outside it, or on it
+                    return null; // parallel to this edge and outside it, or on it
                 continue;
             }
 
@@ -390,12 +413,19 @@ public static class DiagramLineFaults
             else
                 t1 = Math.Min(t1, t);
             if (t0 >= t1)
-                return false;
+                return null;
         }
 
         var length = Math.Sqrt(dx * dx + dy * dy);
-        return (t1 - t0) * length > Epsilon;
+        return (t1 - t0) * length > Epsilon
+            ? (new DiagramPoint(p.X + t0 * dx, p.Y + t0 * dy), new DiagramPoint(p.X + t1 * dx, p.Y + t1 * dy))
+            : null;
     }
+
+    // Whether all of the segment p-q that is inside box is on connector: the line reaching its own
+    // connector, which may stand outside the icon, by however many segments it is drawn with.
+    private static bool OnlyInto(DiagramPoint p, DiagramPoint q, double[] box, double[]? connector)
+        => connector is not null && Clip(p, q, box) is var (from, to) && On(from, connector) && On(to, connector);
 
     /// <summary>
     /// How many times one line crosses the other: a segment of each passing through the inside of a

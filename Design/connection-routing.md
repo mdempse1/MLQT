@@ -75,12 +75,15 @@ nudging (§6) turns out to need more than the grid gives. Adding the package wou
 Built once per class, in `DiagramGeometry.Router`, from what it already builds:
 
 - **Obstacles**: every placed component, as the union of what its icon draws and its Placement box
-  (`Placement.Box`, so turned about its origin, B528), inherited ones and the class's own connectors
-  included. Not padded: the space round a box is a cost (§3), as increment 2 found. A frame - a box
-  that holds another component's whole - is no obstacle, and which components are frames is decided on
-  the boxes the fault report judges by (what the icon draws, else the Placement box), so the router and
-  the report agree.
-- **Ports**: each connector's point and facing from `PortOf`, as now. A connector is reached through a
+  (`Placement.Box`, so turned about its origin, B528), with a box of its own for each connector it
+  shows (`ConnectorLocator.DrawnParts`), inherited ones and the class's own connectors included. A connector stands outside the extent as often as not - a
+  block's inputs at -120 of a -100..100 icon - and is part of the component: a line meets one from
+  outside and never runs between the triangles and the icon. Not padded: the space round a box is a
+  cost (§3), as increment 2 found. A frame - a box that holds another component's whole - is no
+  obstacle, and which components are frames is decided on the boxes the fault report judges by (what
+  the icon and its connectors draw, else the Placement box), so the router and the report agree.
+- **Ports**: each connector's point and facing from `PortOf`, as now, except that a connector on or
+  outside an edge of what its icon draws faces out of that edge. A connector is reached through a
   lead along its facing, out of any box it is on or inside, so a line leaves and enters on the
   connector's side. A port with no facing (the component's centre) is left straight out by the nearer
   edge, and the line goes round the rest of the component, since the report excuses only the segment
@@ -130,6 +133,11 @@ routing the net's connections shortest first, each later one reuses the trunk th
 almost no cost (a tenth of a step, `GridSearch.TrunkCost`, so the search still prefers the shorter of
 two trunks), which is how a person draws a fan-out. Each connect still has its own `Line`, as Modelica
 requires, overlapping its net's others along the trunk.
+
+A member of a connector component is on the component's net - a plug's pins, a thermal port's
+ports - but not a signal of an expandable bus, which is a net by its name: lines to different
+signals are different connections, each on its own path to its own point on the bus (2026-12-07,
+below).
 
 The image draws a dot where a net's lines leave a point in three or more ways, so a branch is visible
 (decision 4): a line turning off a trunk, or three lines leaving one corner. Lines of one net laid
@@ -344,6 +352,55 @@ level is not "along" to either the router or the report, so they agree, and maki
 work for when a corpus shows it matters. The elements of an array connector are one net, so lines to
 `x[1]` and `x[2]` share a trunk and a branch dot: the router draws every element at the array's one
 connector, and the report holds the same.
+
+**A component's connectors are part of it** (2026-12-07, from an agent's first diagram). A block
+with five inputs wholly outside its icon's left edge and two on its bottom was taken to be its icon,
+so the line to a bottom input ran down between the input triangles and the icon, across every one,
+and the report saw nothing. `ConnectorLocator.DrawnParts` now gives what the icon draws and one box
+per connector it shows, and both sides use the parts rather than one box round them all: one box
+over-reported (MSL's hand-drawn lines through a component went from 26 to 77), from empty corners
+between an input and the icon and from lines reaching their own connector by more than the last
+segment. So the router has an obstacle per part under the component's name, and the report judges a
+segment against each part, letting a line reach its own end connector by any segment that runs only
+into it (`OnlyInto`). Two MSL machines then found no route to their terminal box's supply plug:
+`DiagramSvgRenderer.PortOf` reads a facing from the icon's coordinate system, and the terminal box
+draws only y -100..-40 with the plug on top at (0,-40), so it faced down, into the box and the
+machine. A connector on or outside an edge of what its icon draws now faces out of that edge
+(`ConnectorLocator.OutOfDrawing`). `ProtrudingConnectorRoutingTests`.
+
+**Measured on MSL 4.1.0** after it: hand-drawn lines through a component 23 (26); routed one by
+one, through a component 4 (8), on another line 1 (1), no fallbacks; each class routed whole, through
+a component 4 (8), on another line 1 (5), crossings 1,143 (1,068) - lines now go round the
+connectors as well. Hugs now count a segment beside any part, connectors included, once per
+component: 2,551, not comparable with the 722 above.
+
+**A bus's signals are different connections** (2026-12-07, from the same agent's diagrams). Every
+member of a connector component was on the component's net, so three outputs wired to three signals
+of an expandable bus were drawn as one trunk into it. That is right for a plug's pins and a thermal
+port's ports, and wrong for a bus, whose signals a library draws each on its own path, arriving a grid
+step from the next; only lines to the same signal share. So a signal of an expandable connector is a
+net by its name (`ConnectorLocator.IsExpandable`; `DiagramNets` is told only the other connectors),
+for the router and the report alike, and the user decided (2026-12-07) that the check reports
+hand-drawn lines to different signals along each other too. Each net on a bus gets a point of its
+own (`ConnectorLocator.Arrival`): on the edge of what the bus draws, on the side the net's other end
+lies towards, facing out of it, a grid step apart inside the corners, in the order of the other ends
+and as near them as the run of points allows - decided over every connect of the class and its bases,
+so a line routed alone arrives where it would with the rest. Two lines into a bus from below then
+crossed twice, the lower point's taken up the column further from the bus, and untangling could not
+help: each was held by the other and by a third line's row. `Nudger.Uncross`, after untangling, swaps
+two crossing lines' parallel segments between bends where that crosses fewer and makes nothing else
+worse, as a person draws the two the other way round. `BusSignalRoutingTests`, `NudgerTests`.
+
+**Measured on MSL 4.1.0** after it: routed one by one, through a component 4, on another line 1, no
+fallbacks; whole classes, crossings 1,142 (1,143; 1,152 with separate nets and before the swaps,
+which changed 9 lines). The check's lines along another line went from 13 to 52 over MSL, every new
+one a bus trunk (RobotR3 19, the battery bus transcription and sensor cells 18, BusUsage 2), and from
+338 to 731 over Buildings. Measuring Buildings with MSL unloaded found 3 lines through a component
+reported only then, from the parts change: a line running a unit into its component and back to its
+port was excused with the port's class loaded (it reaches its own connector) and reported without
+it, where the port's place is guessed and only the segment at that end was excused. A guessed end
+now excuses its own component for every segment of the line, and Buildings alone reports 871, all
+among the 1,183 with MSL.
 
 ## Not in scope
 

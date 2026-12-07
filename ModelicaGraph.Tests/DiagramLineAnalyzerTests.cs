@@ -264,6 +264,21 @@ public class DiagramLineAnalyzerTests
         Assert.Equal(RuleIds.LineEndOffConnector, finding.RuleId);
     }
 
+    // Where l.p is drawn is unknown, so the line may reach it by any segment, as it may a connector whose
+    // place is known. Excusing only the last, a line into its component and back - which reaches its
+    // own known connector without a finding - was reported with the connector's library unloaded only.
+    [Fact]
+    public void ALineToAConnectorWhoseClassIsNotLoaded_MayRunInsideItsComponent_ByAnySegment()
+    {
+        var parts = """
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              D.Loose l annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            """;
+
+        Assert.Empty(Check(Model(parts, "  connect(b.n, l.p) annotation(Line(points={{-30,0},{45,0},{45,2},{40,2}}));"),
+            RuleIds.LineThroughComponent));
+    }
+
     // A signal of an expandable bus is seldom declared; it lands anywhere on the bus, as it did before
     // the check for an unknown port, which first made every undeclared signal "cannot tell".
     [Fact]

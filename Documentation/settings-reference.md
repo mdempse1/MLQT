@@ -452,9 +452,12 @@ bus of the class.
 
 ⊞ **How a diagram's lines are judged** (the `MLQT.Diagram.*` rules). Each `connect` that has a
 `Line` annotation is judged in the diagram's coordinates, against what each component's icon draws
-and where each connector is placed, as MLQT draws the diagram. A `connect` with no `Line` is not a
-finding, because Modelica allows one. Several things are left alone because MLQT cannot be sure of
-them:
+and where each connector is placed, as MLQT draws the diagram. A component's connectors are part of
+it, including those placed outside its icon's extent, so a line run between a block's input triangles
+and its icon runs through the block. Lines to different signals of an expandable bus are different
+connections, so two of them drawn along each other are a finding; lines to the same signal may share.
+A `connect` with no `Line` is not a finding, because Modelica allows one. Several things are left
+alone because MLQT cannot be sure of them:
 
 - a `connect` inside a `for`, `if` or `when`, and a `Line` whose points are an expression
 - a component whose class is not loaded, does not resolve, is encrypted with no recovered icon, or
@@ -462,8 +465,8 @@ them:
 - a component with one of those sitting inside it: the hidden component may be drawn wholly inside
   it, which would make it a frame round other components, and a line may run through a frame
 - where a line ends on a connector whose class is not loaded, or that MLQT cannot find on its
-  component. A signal of an expandable bus need not be declared, and a line to one may end anywhere
-  on the bus
+  component, and how it runs inside that component to get there. A signal of an expandable bus need
+  not be declared, and a line to one may end anywhere on the bus
 - where a line ends on a connector of a `replaceable` component, or of one declared with a
   replaceable class, whose connectors are whatever a redeclaration makes them
 
@@ -484,13 +487,14 @@ it. Anything else is waived on the class, since a `connect` cannot carry an anno
 
 ![Screenshot: The Code Review tab showing a class with one finding from each MLQT.Diagram rule: a line through a component, a line along another connection's line, a line ending off its connector and a diagonal line, each on its connect equation.](Images/settings-reference-9.png)
 
-Over the Modelica Standard Library 4.1.0 the rules report 181 findings: 149 lines off their
+Over the Modelica Standard Library 4.1.0 the rules report 225 findings: 149 lines off their
 connectors (132 of them the transformers' lines to `core`, drawn to the edge of its icon rather than
-to its connectors at the corners), 14 through a component, 13 along another line and 5 diagonal.
-Over Buildings, with MSL loaded, they report 744: 338 along another line, mostly control diagrams
-that run several signal lines down one shared vertical, 322 through a component, 82 off their
-connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 546, every one of them
-among the 744. A library that draws lines to an icon's edge on purpose can turn
+to its connectors at the corners), 52 along another line (39 of them lines to different signals of a
+bus drawn as one trunk, in the robot and battery examples), 19 through a component and 5 diagonal.
+Over Buildings, with MSL loaded, they report 1,183: 731 along another line, mostly control diagrams
+that run several signal lines down one shared vertical or into a bus, 368 through a component, 82
+off their connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 871, every
+one of them among the 1,183. A library that draws lines to an icon's edge on purpose can turn
 `MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four rules add about 2
 seconds to a check that otherwise takes about 3.
 
