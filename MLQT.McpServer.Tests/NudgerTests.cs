@@ -122,4 +122,52 @@ public class NudgerTests
         Assert.Equal(corner, nudged[1]);
         Assert.Null(nudged[2]);
     }
+
+    // Two lines into a bus's left side at x=90, as the router first drew an agent's diagram: the upper
+    // point's line (from a block to the left at y=-50) up the column nearer the bus, the lower point's
+    // (from below) up the one further out - crossing twice.
+    private static List<Pt> Upper(double column) => [new(41, -50), new(column, -50), new(column, -4), new(90, -4)];
+    private static List<Pt> Lower(double column) => [new(90, -6), new(column, -6), new(column, -96), new(10, -96)];
+
+    [Fact]
+    public void TwoLinesCrossingTwice_TradeColumns_AndDoNotCross()
+    {
+        Assert.Equal(2, DiagramLineFaults.Crossings(Upper(88), Lower(86)));
+
+        var (routes, changed) = Nudger.Uncross(["upper", "lower"], [Upper(88), Lower(86)], [], []);
+
+        Assert.Equal(2, changed);
+        Assert.Equal(Upper(86), routes[0]);
+        Assert.Equal(Lower(88), routes[1]);
+    }
+
+    [Fact]
+    public void ASwapIntoAComponent_IsNotMade()
+    {
+        // Something drawn across the outer column's way down at x=88.
+        var (routes, changed) = Nudger.Uncross(["upper", "lower"], [Upper(88), Lower(86)], [],
+            [new Obstacle("block", [87, -82, 95, -78])]);
+
+        Assert.Equal(0, changed);
+        Assert.Equal(Upper(88), routes[0]);
+        Assert.Equal(Lower(86), routes[1]);
+    }
+
+    [Fact]
+    public void ASwapOntoAnotherLine_IsNotMade()
+    {
+        // Another net's line already runs up x=88 below the upper line.
+        var (_, changed) = Nudger.Uncross(["upper", "lower"], [Upper(88), Lower(86)],
+            [new Wire("other", [new(88, -90), new(88, -60)])], []);
+
+        Assert.Equal(0, changed);
+    }
+
+    [Fact]
+    public void LinesOfOneNet_AreNotSwapped()
+    {
+        var (_, changed) = Nudger.Uncross(["n", "n"], [Upper(88), Lower(86)], [], []);
+
+        Assert.Equal(0, changed);
+    }
 }

@@ -65,8 +65,8 @@ internal static class DiagramGeometry
         /// </remarks>
         public IReadOnlyList<Pt>? Route(string portA, string portB)
         {
-            var a = Locator.Port(portA);
-            var b = Locator.Port(portB);
+            var a = EndOf(portA);
+            var b = EndOf(portB);
             if (a is null || b is null)
                 return null;
 
@@ -140,6 +140,9 @@ internal static class DiagramGeometry
                     (k, wires) => Tries(inputs[k].A, inputs[k].B, inputs[k].Net, inputs[k].Obstacles, wires, inputs[k].Grid),
                     rounds);
                 Untangled += changed;
+                // Two that still cross, the other way round: neither alone could move (Nudger.Uncross).
+                (mine, var swapped) = Nudger.Uncross(nets, mine, settled, Obstacles());
+                Untangled += swapped;
             }
             if (nudge)
             {
@@ -170,7 +173,10 @@ internal static class DiagramGeometry
         /// </summary>
         internal (GridSearch.End A, GridSearch.End B, string Net, IReadOnlyList<GridSearch.Obstacle> Obstacles,
             IReadOnlyList<GridSearch.Wire> Wires, double Grid)? SearchFor(string portA, string portB)
-            => Locator.Port(portA) is { } a && Locator.Port(portB) is { } b ? Search(portA, a, portB, b) : null;
+            => EndOf(portA) is { } a && EndOf(portB) is { } b ? Search(portA, a, portB, b) : null;
+
+        // Where a line to the port ends: its own point on a bus (ConnectorLocator.Arrival), else the port.
+        private (Pt Point, Facing Facing)? EndOf(string portRef) => Locator.Arrival(portRef) ?? Locator.Port(portRef);
 
         private (GridSearch.End A, GridSearch.End B, string Net, IReadOnlyList<GridSearch.Obstacle> Obstacles,
             IReadOnlyList<GridSearch.Wire> Wires, double Grid) Search(

@@ -86,6 +86,99 @@ public sealed class ConnectorLocator
         => Locate(Component(ComponentOf(portRef)), portRef);
 
     /// <summary>
+    /// Where a line to <paramref name="portRef"/> arrives when it ends on a bus (an expandable
+    /// connector, <see cref="IsExpandable"/>) - the bus itself or a signal the bus does not draw - and
+    /// which way it leaves; null for any other port, which a line meets at <see cref="Port"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>A library draws each connection to a bus on its own path, arriving a grid step from the
+    /// next, from each side and along the top and bottom; only lines to the same signal share. So each
+    /// net on the bus has a point of its own on the edge of what the bus draws, on the side its other
+    /// end lies towards, facing out of it. Along a side the points are a grid step apart, inside the
+    /// corners, as near the other ends as they can be and in their order, so lines from one side never
+    /// cross on the way in. Decided over every connect of the class and its bases, so a line routed
+    /// alone arrives where it would routed with the rest.</para>
+    ///
+    /// <para>More nets on a side than it has room for run on past its corners.</para>
+    /// </remarks>
+    public (DiagramPoint Point, DiagramFacing Facing)? Arrival(string portRef)
+    {
+        var bus = ComponentOf(portRef);
+        if (!IsExpandable(bus) || (ModelicaName.Segments(portRef).Count > 1 && ConnectorBox(portRef) is not null))
+            return null;
+        var arrivals = _arrivals.TryGetValue(bus, out var known) ? known : _arrivals[bus] = Arrivals(bus);
+        return arrivals.TryGetValue(NetOf(portRef), out var arrival) ? arrival : null;
+    }
+
+    private readonly Dictionary<string, Dictionary<string, (DiagramPoint, DiagramFacing)>> _arrivals = new(StringComparer.Ordinal);
+
+    // Each net's point on the bus: by side, then along it in the order of the other ends.
+    private Dictionary<string, (DiagramPoint, DiagramFacing)> Arrivals(string bus)
+    {
+        var result = new Dictionary<string, (DiagramPoint, DiagramFacing)>(StringComparer.Ordinal);
+        if (Component(bus) is null || (DrawnBox(bus) ?? Placements().GetValueOrDefault(bus)?.Box) is not { } box)
+            return result;
+
+        // Each net once, with the first other end it reaches, in the order the connects are written.
+        var ends = new List<(string Net, DiagramPoint Other)>();
+        foreach (var (portA, portB, _) in SourceConnects().SelectMany(s => s.Connects))
+            foreach (var (mine, other) in new[] { (portA, portB), (portB, portA) })
+            {
+                if (ComponentOf(mine) != bus || ComponentOf(other) == bus
+                    || (ModelicaName.Segments(mine).Count > 1 && ConnectorBox(mine) is not null)
+                    || Port(other) is not { } far)
+                    continue;
+                var net = NetOf(mine);
+                if (!ends.Any(e => e.Net == net))
+                    ends.Add((net, far.Point));
+            }
+
+        var grid = Grid();
+        var (cx, cy) = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+        foreach (var side in ends.GroupBy(e => SideOf(e.Other.X - cx, e.Other.Y - cy)))
+        {
+            var (dx, dy) = side.Key;
+            var across = dx != 0; // arriving from the left or right: the points are spread up the side
+            var (lo, hi) = across ? (box[1], box[3]) : (box[0], box[2]);
+            var at = across ? (dx < 0 ? box[0] : box[2]) : (dy < 0 ? box[1] : box[3]);
+            var ordered = side.OrderBy(e => across ? e.Other.Y : e.Other.X).ToList();
+            var wanted = ordered.Select(e => Math.Clamp(across ? e.Other.Y : e.Other.X, lo, hi)).ToList();
+            var slots = Slots(lo, hi, grid, ordered.Count, (lo + hi) / 2);
+
+            // The run of slots nearest the other ends, taken in their order.
+            var best = Enumerable.Range(0, slots.Count - ordered.Count + 1)
+                .MinBy(s => wanted.Select((w, i) => Math.Abs(slots[s + i] - w)).Sum());
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var along = slots[best + i];
+                result[ordered[i].Net] = (across ? new DiagramPoint(at, along) : new DiagramPoint(along, at), new DiagramFacing(dx, dy));
+            }
+        }
+        return result;
+
+        static (int Dx, int Dy) SideOf(double dx, double dy)
+            => Math.Abs(dx) >= Math.Abs(dy) ? (dx < 0 ? -1 : 1, 0) : (0, dy < 0 ? -1 : 1);
+    }
+
+    // The grid points strictly between lo and hi - a side without its corners - or the one nearest the
+    // middle where there are none; then on past both ends, alternately, until there are enough.
+    private static List<double> Slots(double lo, double hi, double grid, int count, double middle)
+    {
+        const double inside = 1e-6;
+        var slots = new List<double>();
+        for (var v = Math.Ceiling((lo + inside) / grid) * grid; v < hi - inside; v += grid)
+            slots.Add(v);
+        if (slots.Count == 0)
+            slots.Add(Math.Round(middle / grid) * grid);
+        for (var below = true; slots.Count < count; below = !below)
+            if (below)
+                slots.Insert(0, slots[0] - grid);
+            else
+                slots.Add(slots[^1] + grid);
+        return slots;
+    }
+
+    /// <summary>
     /// The box [x1,y1,x2,y2] <paramref name="portRef"/>'s connector is drawn in on the diagram: the
     /// connector's icon placement on its component, mapped as <see cref="Port"/>'s point is. For a
     /// port that is a component itself (one of the class's own connectors), that component's box.
@@ -215,6 +308,26 @@ public sealed class ConnectorLocator
     }
 
     /// <summary>
+    /// Whether the class's component <paramref name="componentName"/> is an expandable connector - a
+    /// bus. Its signals are not joined by the bus: a line to <c>bus.speed</c> and one to
+    /// <c>bus.torque</c> are different connections, each drawn on its own path to a point of its own
+    /// on the bus, and only lines to the same signal run together.
+    /// </summary>
+    public bool IsExpandable(string componentName)
+    {
+        if (_isExpandable.TryGetValue(componentName, out var known))
+            return known;
+        return _isExpandable[componentName] = IsConnector(componentName)
+            && EffectiveComponentType(componentName) is { } type && Completeness().IsExpandable(type);
+    }
+
+    private readonly Dictionary<string, bool> _isExpandable = new(StringComparer.Ordinal);
+
+    // Whether every member of the component is on the component's net: a plug's pins, a thermal port's
+    // ports - a connector, but not a bus, whose signals are each their own (IsExpandable).
+    internal bool MembersJoin(string componentName) => IsConnector(componentName) && !IsExpandable(componentName);
+
+    /// <summary>
     /// Whether MLQT can see what the component <paramref name="componentName"/> draws: its class
     /// resolves, and, where that class is recovered from an encrypted library's documentation, its icon
     /// was recovered too. Otherwise the image draws a dashed box with no connectors, every port on it
@@ -295,7 +408,7 @@ public sealed class ConnectorLocator
     /// <summary>Which connections are joined, the bases' connects counted.</summary>
     public DiagramNets Nets()
         => _nets ??= new DiagramNets(
-            [.. SourceConnects().SelectMany(s => s.Connects).Select(c => (c.PortA, c.PortB))], IsConnector);
+            [.. SourceConnects().SelectMany(s => s.Connects).Select(c => (c.PortA, c.PortB))], MembersJoin);
 
     /// <summary>
     /// The class's own connect equations, nested ones included, read from its text once for everyone

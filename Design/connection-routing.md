@@ -369,6 +369,34 @@ a component 4 (8), on another line 1 (5), crossings 1,143 (1,068) - lines now go
 connectors as well. Hugs now count a segment beside any part, connectors included, once per
 component: 2,551, not comparable with the 722 above.
 
+**A bus's signals are different connections** (2026-12-07, from the same agent's diagrams). Every
+member of a connector component was on the component's net, so three outputs wired to three signals
+of an expandable bus were drawn as one trunk into it. That is right for a plug's pins and a thermal
+port's ports, and wrong for a bus, whose signals a library draws each on its own path, arriving a grid
+step from the next; only lines to the same signal share. So a signal of an expandable connector is a
+net by its name (`ConnectorLocator.IsExpandable`; `DiagramNets` is told only the other connectors),
+for the router and the report alike, and the user decided (2026-12-07) that the check reports
+hand-drawn lines to different signals along each other too. Each net on a bus gets a point of its
+own (`ConnectorLocator.Arrival`): on the edge of what the bus draws, on the side the net's other end
+lies towards, facing out of it, a grid step apart inside the corners, in the order of the other ends
+and as near them as the run of points allows - decided over every connect of the class and its bases,
+so a line routed alone arrives where it would with the rest. Two lines into a bus from below then
+crossed twice, the lower point's taken up the column further from the bus, and untangling could not
+help: each was held by the other and by a third line's row. `Nudger.Uncross`, after untangling, swaps
+two crossing lines' parallel segments between bends where that crosses fewer and makes nothing else
+worse, as a person draws the two the other way round. `BusSignalRoutingTests`, `NudgerTests`.
+
+**Measured on MSL 4.1.0** after it: routed one by one, through a component 4, on another line 1, no
+fallbacks; whole classes, crossings 1,142 (1,143; 1,152 with separate nets and before the swaps,
+which changed 9 lines). The check's lines along another line went from 13 to 52 over MSL, every new
+one a bus trunk (RobotR3 19, the battery bus transcription and sensor cells 18, BusUsage 2), and from
+338 to 731 over Buildings. Measuring Buildings with MSL unloaded found 3 lines through a component
+reported only then, from the parts change: a line running a unit into its component and back to its
+port was excused with the port's class loaded (it reaches its own connector) and reported without
+it, where the port's place is guessed and only the segment at that end was excused. A guessed end
+now excuses its own component for every segment of the line, and Buildings alone reports 871, all
+among the 1,183 with MSL.
+
 ## Not in scope
 
 - **Automatic placement of components.** The guidance says there is none, and the probe shows it is half

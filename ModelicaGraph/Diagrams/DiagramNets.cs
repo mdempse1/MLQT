@@ -6,9 +6,11 @@ namespace ModelicaGraph.Diagrams;
 /// <summary>
 /// Which connections are joined: connects sharing a connector are one net, transitively. A port is
 /// compared without white space and without subscripts, so <c>g[1].p</c> is on <c>g.p</c>'s net,
-/// and a member of a component that is itself a connector - a bus's signal, a plug's pin, one port
-/// of a thermal port - is on that component's net, because a library draws the lines to them
-/// running together into it.
+/// and a member of a component that is itself a connector - a plug's pin, one port of a thermal port
+/// - is on that component's net, because a library draws the lines to them running together into
+/// it. Not a bus's signal: a library draws each signal's lines on a path of their own, so the caller
+/// leaves an expandable connector out (<see cref="ConnectorLocator.IsExpandable"/>), and a signal is
+/// a net by its name, <c>bus.speed</c> apart from <c>bus.torque</c> and from the bus.
 /// </summary>
 public sealed class DiagramNets
 {
@@ -16,7 +18,8 @@ public sealed class DiagramNets
     private readonly Func<string, bool>? _isConnector;
 
     /// <param name="connects">Every connect's two ports, the bases' counted.</param>
-    /// <param name="isConnector">Whether a component of the class is itself a connector.</param>
+    /// <param name="isConnector">Whether every member of a component of the class is on the
+    /// component's net: a connector, but not an expandable one.</param>
     public DiagramNets(IEnumerable<(string PortA, string PortB)> connects, Func<string, bool>? isConnector = null)
     {
         _isConnector = isConnector;

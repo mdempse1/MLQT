@@ -133,7 +133,7 @@ public static class DiagramLineFaults
         var joins = clauses.Select(c => (c.Clause.PortA, c.Clause.PortB)).ToList();
         joins.AddRange(locator.BaseConnects().Select(c => (c.PortA, c.PortB)));
 
-        var nets = new DiagramNets(joins, locator.IsConnector);
+        var nets = new DiagramNets(joins, locator.MembersJoin);
 
         // The nets each component has a connector on: a line passing through one of them passes
         // through something it is joined to, which reads as what it is.
@@ -229,8 +229,11 @@ public static class DiagramLineFaults
                     $"the line ends at {P(points[^1])}, off '{endPort}', drawn at {Box(e)}", line));
 
             // An end's own component is no obstacle at all when it is a connector - a bus, a plug, one of
-            // the class's own ports - which the lines to it run into; nor, for the segment at that end,
-            // when the connector's place on it is only guessed, so the line may meet it anywhere.
+            // the class's own ports - which the lines to it run into; nor when the connector's place on it
+            // is only guessed, so the line may meet it anywhere and reach it by any segment, as it may a
+            // connector whose place is known. Excusing only the segment at that end, a line that ran a unit
+            // into its component and back was reported with the connector's library unloaded and not with
+            // it loaded.
             var (startRoot, endRoot) = (Root(startPort), Root(endPort));
             var (startFree, endFree) = (locator.IsConnector(startRoot), locator.IsConnector(endRoot));
             var (startConnector, endConnector) = (locator.ConnectorBox(startPort), locator.ConnectorBox(endPort));
@@ -256,11 +259,11 @@ public static class DiagramLineFaults
                     var isEnd = name == startRoot || name == endRoot;
                     if (!isEnd && netsOf.TryGetValue(name, out var joined) && joined.Contains(net))
                         continue;
-                    if ((name == startRoot && startFree) || (name == endRoot && endFree))
+                    if ((name == startRoot && (startFree || startGuessed)) || (name == endRoot && (endFree || endGuessed)))
                         continue;
-                    if (i == 0 && name == startRoot && (startGuessed || LeavesByNearerEdge(p, q, box)))
+                    if (i == 0 && name == startRoot && LeavesByNearerEdge(p, q, box))
                         continue;
-                    if (i == points.Count - 2 && name == endRoot && (endGuessed || LeavesByNearerEdge(q, p, box)))
+                    if (i == points.Count - 2 && name == endRoot && LeavesByNearerEdge(q, p, box))
                         continue;
                     faults.Add(new DiagramLineFault(portA, portB, ThroughComponent, name,
                         $"the segment {P(p)} to {P(q)} runs through '{name}', drawn at {Box(part)}", line));
