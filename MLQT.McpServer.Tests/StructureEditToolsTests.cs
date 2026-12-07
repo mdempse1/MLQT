@@ -869,7 +869,7 @@ public class StructureEditToolsTests
         var res = ToolAssert.Ok<StructureEditResult>(
             await LoadConn(host).AddConnection("C.SubBusSys", "controlBus.engineBus.speed", "source1.y"));
         Assert.True(res.Changed);
-        Assert.Contains("'engineBus' is an expandable connector ('C.SubBus'), so 'speed' is declared", res.Note);
+        Assert.Contains("'controlBus.engineBus' is an expandable connector ('C.SubBus'), so a signal it does not declare ('speed'", res.Note);
         Assert.Contains("connect(controlBus.engineBus.speed, source1.y);",
             host.Libraries.GetModelById("C.SubBusSys")!.Definition.ModelicaCode!);
     }

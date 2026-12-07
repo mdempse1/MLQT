@@ -612,7 +612,7 @@ public sealed class GuidanceTools
             - mlqt_write_class always writes a class formatted, with its repository's layout options
               (none in no repository, and none under the default settings: then it lays out each line
               and reorders nothing). Its note says when the layout options are all off, and when
-              ApplyFormattingRules is off.
+              ApplyFormattingRules is off - on the first write into each repository, not on every one.
             - Whether an edit is formatted depends on the repository, and usually it is NOT. Only where
               the repository formats its writes - formatsWrites: true in mlqt_load and mlqt_session, its
               settings' ApplyFormattingRules, off unless the repository turns it on - do mlqt_edit_class

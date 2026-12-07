@@ -163,9 +163,36 @@ public sealed class SessionState
             : $"{(int)age.TotalHours} hours ago";
     }
 
+    // ---- Standing notes, said once -----------------------------------------------------------------
+    //
+    // What a repository's settings mean for a write - ApplyFormattingRules is off, no layout option is
+    // on - is the same on every write until the settings change, and an agent called it noise after the
+    // first. mlqt_load and mlqt_session still report formatsWrites for each repository, so it can be read
+    // again whenever it is needed.
+
+    private readonly HashSet<string> _told = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the standing note under <paramref name="key"/> is yet to be told this session; it
+    /// counts as told from this call on.</summary>
+    internal bool FirstTelling(string key)
+    {
+        lock (_told)
+            return _told.Add(key);
+    }
+
+    /// <summary>Forgets that the note under <paramref name="key"/> was told: what it said is no longer so,
+    /// and if it becomes so again it is news.</summary>
+    internal void Untell(string key)
+    {
+        lock (_told)
+            _told.Remove(key);
+    }
+
     /// <summary>Forgets everything this session knew about what is loaded: <c>mlqt_session</c>'s reset.</summary>
     internal void Reset()
     {
+        lock (_told)
+            _told.Clear();
         LibraryOrigins.Clear();
         FoundInTheInstall.Clear();
         SearchInstall = null;

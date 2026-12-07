@@ -25,12 +25,14 @@ public sealed class WriteFormatTools
     private readonly IRepositoryService _repositories;
     private readonly EditTools _edit;
     private readonly FormattingTools _formatting;
+    private readonly SessionState _session;
 
     public WriteFormatTools(ILibraryDataService libraries, IRepositoryService repositories,
         IExternalResourceService resources, SessionState session)
     {
         _libraries = libraries;
         _repositories = repositories;
+        _session = session;
         _edit = new EditTools(libraries, resources, session, repositories);
         _formatting = new FormattingTools(libraries, repositories, resources, session);
     }
@@ -43,8 +45,9 @@ public sealed class WriteFormatTools
                  "in order, so a later one can go in a package an earlier one created; if one fails, the ones " +
                  "before it stay written and none after it is tried. To change part of a class, use " +
                  "mlqt_edit_class instead. Every class written is formatted with its repository's layout, " +
-                 "whatever ApplyFormattingRules says; the answer's note says when that layout reorders nothing, or " +
-                 "when ApplyFormattingRules is off, so mlqt_edit_class will not format. preview=true returns each file without writing (each class is then " +
+                 "whatever ApplyFormattingRules says; the first write into a repository says, in its note, when that " +
+                 "layout reorders nothing, or when ApplyFormattingRules is off, so mlqt_edit_class will not format " +
+                 "(mlqt_session's formatsWrites says it at any time). preview=true returns each file without writing (each class is then " +
                  "previewed on its own). Instead of classes, importFrom (a .mo file or a folder of them, written by " +
                  "a script or a data generator) and importInto (a package stored as a folder) bring generated " +
                  "classes in without passing their text: each gets a file of its own in the package, the package's " +
@@ -71,7 +74,7 @@ public sealed class WriteFormatTools
             {
                 var imported = await _edit.ImportClasses(importInto.Trim(), importFrom.Trim(), replace, preview);
                 return imported is WriteClassResult result
-                    ? result with { Note = RepositorySettings.AfterWrite(TargetsOf([importInto.Trim()])) }
+                    ? result with { Note = RepositorySettings.AfterWrite(TargetsOf([importInto.Trim()]), session: _session) }
                     : imported;
             }
         }
@@ -146,7 +149,7 @@ public sealed class WriteFormatTools
                 sharedFile.Add(id);
         }
         return new WriteClassResult(preview, written,
-            RepositorySettings.AfterWrite(TargetsOf(written.Select(w => w.ClassId)), sharedFile));
+            RepositorySettings.AfterWrite(TargetsOf(written.Select(w => w.ClassId)), sharedFile, _session));
 
         ToolError Failed(int index, string why) => new(
             $"Class {index} was not written: {why}" +

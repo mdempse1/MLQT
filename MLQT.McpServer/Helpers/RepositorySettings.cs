@@ -1,4 +1,5 @@
 using ModelicaGraph;
+using MLQT.McpServer.Services;
 using MLQT.Services.DataTypes;
 using MLQT.Services.Interfaces;
 
@@ -80,15 +81,33 @@ public static class RepositorySettings
     /// <param name="targets">Each library written into, with its repository; null for none.</param>
     /// <param name="sharedFile">The classes written into a file other classes share where writes are not
     /// formatted: formatting renders the whole file, so they were left as composed.</param>
+    /// <param name="session">When given, what the settings mean for a write is said once a session for
+    /// each repository or library, and again only after it stopped being so: it is the same on every write,
+    /// and an agent called it noise after the first. What happened to the classes in a shared file is said
+    /// every time, since it is about this write.</param>
     internal static string? AfterWrite(
-        IEnumerable<(LoadedLibrary Library, Repository? Repository)> targets, IReadOnlyCollection<string>? sharedFile = null)
+        IEnumerable<(LoadedLibrary Library, Repository? Repository)> targets, IReadOnlyCollection<string>? sharedFile = null,
+        SessionState? session = null)
     {
         var distinct = targets.DistinctBy(t => t.Library.Id).ToList();
         var inRepositories = distinct.Where(t => t.Repository?.StyleSettings is not null)
             .Select(t => t.Repository!).DistinctBy(r => r.Id).ToList();
-        var noLayout = inRepositories.Where(r => !HasLayout(r.StyleSettings!)).ToList();
-        var noFormatting = inRepositories.Where(r => !FormatsWrites(r.StyleSettings)).ToList();
-        var noRepository = distinct.Where(t => t.Repository?.StyleSettings is null).Select(t => t.Library).ToList();
+        var noLayout = inRepositories.Where(r => Standing(!HasLayout(r.StyleSettings!), $"noLayout:{r.Id}")).ToList();
+        var noFormatting = inRepositories.Where(r => Standing(!FormatsWrites(r.StyleSettings), $"noFormatting:{r.Id}")).ToList();
+        var noRepository = distinct.Where(t => Standing(t.Repository?.StyleSettings is null, $"noRepository:{t.Library.Id}"))
+            .Select(t => t.Library).ToList();
+
+        // Whether a standing note is to be said: when it is so, and not already told; forgotten when not
+        // so, so that if it becomes so again it is said again.
+        bool Standing(bool isSo, string key)
+        {
+            if (session is null)
+                return isSo;
+            if (isSo)
+                return session.FirstTelling(key);
+            session.Untell(key);
+            return false;
+        }
 
         static string Named(IEnumerable<Repository> repositories) =>
             string.Join(", ", repositories.Select(r => $"repository '{r.Name}'"));

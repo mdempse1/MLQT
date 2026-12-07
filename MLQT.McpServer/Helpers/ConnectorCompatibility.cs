@@ -8,7 +8,10 @@ using ModelicaParser.Helpers;
 namespace MLQT.McpServer.Helpers;
 
 /// <summary>The outcome of resolving a connection endpoint (e.g. "sine1.y") to its connector class.</summary>
-internal sealed record PortResolution(ModelNode? Connector, string? Error, string? Note);
+/// <param name="Bus">For a signal an expandable connector does not declare, that connector as the
+/// port reference reaches it (<c>controlBus</c>, <c>controlBus.engineBus</c>): the note is about the bus,
+/// not the signal, so it is said once for each bus a call connects to (<see cref="OncePerCall"/>).</param>
+internal sealed record PortResolution(ModelNode? Connector, string? Error, string? Note, string? Bus = null);
 
 /// <summary>
 /// Resolves a connection endpoint to its connector class and decides whether two endpoints are
@@ -80,9 +83,16 @@ internal static class ConnectorCompatibility
             // tool's promise to refuse only what the rule reports. Only a member the bus does not
             // declare: a declared sub-bus (VehicleInterfaces' controlBus.engineBus) is walked into, so
             // the note names the signal that is new rather than the sub-bus that is not.
+            // Worded for the bus, since an agent wiring a bus connects many signals to it in one call and
+            // was told the same thing for each of them.
             if (member is null && i > 0 && signatures.IsExpandable(owner))
+            {
+                var bus = string.Join(".", segments[..i]);
                 return new PortResolution(null, null,
-                    $"'{segments[i - 1]}' is an expandable connector ('{currentId}'), so '{segments[i]}' is declared by connecting it");
+                    $"'{bus}' is an expandable connector ('{currentId}'), so a signal it does not declare ('{segments[i]}', " +
+                    "and any other this call connects to it) is declared by connecting it, and has no declared type to " +
+                    "check the connection against", bus);
+            }
             if (member is null)
                 return new PortResolution(null, $"'{segments[i]}' is not a component of '{currentId}'.", null);
 

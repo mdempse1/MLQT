@@ -408,6 +408,52 @@ public class EditClassToolsTests
         Assert.Contains("extent={{-40,-10},{-20,10}}", text.Replace(" ", ""));
     }
 
+    /// <summary>
+    /// Wiring a bus is one add_connection per signal, and each said the bus was expandable, so the answer
+    /// carried the same note once per signal. It is said once for each bus a call connects to.
+    /// </summary>
+    [Fact]
+    public async Task SignalsConnectedToOneExpandableBus_AreNotedOncePerCall_AndEachBusOnce()
+    {
+        const string bus = """
+            within;
+            package B "b"
+              connector RealOutput = output Real;
+              block Source "src"
+                RealOutput y1;
+                RealOutput y2;
+                RealOutput y3;
+              end Source;
+              expandable connector Bus
+              end Bus;
+              model Sys "a system"
+                Bus bus;
+                Bus otherBus;
+                Source source1;
+              end Sys;
+            end B;
+            """;
+        using var host = new TestHost();
+        var tools = Load(host, Lf(bus));
+
+        var res = ToolAssert.Ok<EditClassResult>(await tools.EditClass("B.Sys",
+        [
+            new() { Op = "add_connection", PortA = "bus.speed", PortB = "source1.y1" },
+            new() { Op = "add_connection", PortA = "bus.torque", PortB = "source1.y2" },
+            new() { Op = "add_connection", PortA = "otherBus.power", PortB = "source1.y3" },
+        ]));
+
+        Assert.Equal(2, res.Notes.Count(n => n.Contains("expandable connector", StringComparison.Ordinal)));
+        Assert.Contains(res.Notes, n => n.StartsWith("Operation 0:", StringComparison.Ordinal) && n.Contains("'bus' is an expandable"));
+        Assert.Contains(res.Notes, n => n.StartsWith("Operation 2:", StringComparison.Ordinal) && n.Contains("'otherBus' is an expandable"));
+        Assert.Contains("connect(bus.torque, source1.y2);", Source(host, "B.Sys"));
+
+        // The next call is told again: the note is about this answer's connections.
+        var again = ToolAssert.Ok<EditClassResult>(await tools.EditClass("B.Sys",
+            [new() { Op = "add_connection", PortA = "bus.gear", PortB = "source1.y3" }]));
+        Assert.Contains(again.Notes, n => n.Contains("'bus' is an expandable"));
+    }
+
     [Fact]
     public async Task AReadOnlyOrMissingClass_IsRefusedBeforeTheOperationsAreRead()
     {
