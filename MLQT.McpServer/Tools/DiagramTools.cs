@@ -294,9 +294,12 @@ public sealed class DiagramTools
         // An end off its connector, or a diagonal, is not this call's to mend (decision 2 of the routing
         // design), and an agent left about twenty such lines believing every line had been seen to (a
         // 2026-12 session's report): name them, and the call that does route them.
+        // A line this call routed for another fault was drawn afresh, ends included, so it is not one of them.
         if (before.Where(f => f.Kind is RouteFaults.EndOffConnector or RouteFaults.Diagonal
                               && connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
-                .Select(f => $"connect({f.PortA}, {f.PortB})").Distinct().ToList() is { Count: > 0 } offOrDiagonal)
+                .Select(f => $"connect({f.PortA}, {f.PortB})")
+                .Where(c => !outcome.Changed.Contains(c))
+                .Distinct().ToList() is { Count: > 0 } offOrDiagonal)
             notes.Add($"Left as drawn, since this call routes only lines through a component, along another line or with " +
                       $"no points: {offOrDiagonal.Count} with an end off its connector or a diagonal segment " +
                       $"({string.Join(", ", offOrDiagonal)}). Route one with portA and portB, or a component's with name.");

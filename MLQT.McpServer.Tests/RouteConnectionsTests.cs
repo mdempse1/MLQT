@@ -115,6 +115,22 @@ public class RouteConnectionsTests
     }
 
     [Fact]
+    public async Task GivenNothing_ALineRoutedForAnotherFault_IsNotNamedAsLeft()
+    {
+        // Through blk and ending nine units short of a.u: routed for the first, which mends the second.
+        using var host = new TestHost();
+        var tools = Load(host, "connect(src.y, a.u) annotation (Line(points={{-39,0},{30,0}}, color={0,0,127}));");
+        Assert.Contains(Faults(host), f => f.Kind == RouteFaults.EndOffConnector);
+        Assert.Contains(Faults(host), f => f.Kind == RouteFaults.ThroughComponent);
+
+        var res = ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("R.Sys", null, null, null));
+
+        Assert.True(res.Changed);
+        Assert.Empty(Faults(host));
+        Assert.DoesNotContain("Left as drawn", res.Note ?? "");
+    }
+
+    [Fact]
     public async Task GivenNothing_AConnectWithNoLine_OrALineWithNoPoints_IsDrawn()
     {
         using var host = new TestHost();
