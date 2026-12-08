@@ -171,8 +171,7 @@ public sealed class EditClassTools
             // it back, and say what was thrown, in which operation, and that nothing was changed.
             await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
             var which = at < operations.Count ? $"Operation {at} ({OpName(operations[at].Op)})" : "Formatting the file";
-            var where = ex.TargetSite is { DeclaringType: { } type } site ? $" in {type.Name}.{site.Name}" : string.Empty;
-            return new ToolError($"{which} failed inside MLQT: {ex.GetType().Name}{where}: {ex.Message} This is a defect " +
+            return new ToolError($"{which} failed inside MLQT: {FailureSite.Describe(ex)} This is a defect " +
                                  "in MLQT, not in what was asked; report it with the call. Nothing was changed.");
         }
 

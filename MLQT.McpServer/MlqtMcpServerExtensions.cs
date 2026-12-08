@@ -180,8 +180,7 @@ public static class MlqtMcpServerExtensions
     /// </summary>
     internal static CallToolResult UnexpectedFailure(string toolName, Exception ex)
     {
-        var where = ex.TargetSite is { DeclaringType: { } type } site ? $" in {type.Name}.{site.Name}" : string.Empty;
-        var error = $"{toolName} failed inside MLQT: {ex.GetType().Name}{where}: {ex.Message} This is a defect in MLQT, " +
+        var error = $"{toolName} failed inside MLQT: {Helpers.FailureSite.Describe(ex)} This is a defect in MLQT, " +
                     "not in what was asked; report it with the call. Whether the call changed a file before it failed " +
                     "is not known: read the class again (mlqt_get_class) before trying again.";
         return new CallToolResult
