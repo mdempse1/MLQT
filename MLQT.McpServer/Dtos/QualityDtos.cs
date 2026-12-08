@@ -323,7 +323,8 @@ public sealed record FindingTally(string Name, int Count);
 
 /// <summary>
 /// Every finding of a check counted by where it stands against the baseline, and how many the view
-/// asked for left out. <see cref="Unclassified"/> are findings of classes whose repository has no
+/// asked for left out - of the findings a ruleId and classPrefix kept, where the call gave them, as
+/// findingCount is. <see cref="Unclassified"/> are findings of classes whose repository has no
 /// baseline, which every view shows. Null on a result when no loaded repository has a baseline.
 /// </summary>
 public sealed record BaselineSummary(

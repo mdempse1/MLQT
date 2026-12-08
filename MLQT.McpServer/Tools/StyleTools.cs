@@ -202,7 +202,7 @@ public sealed class StyleTools
         var findings = StyleCheckRunner.RunStateless(source, effective, context);
         // Text in no file is in no baseline.
         return ToCheckResult(findings, modelsChecked: 1, baseline: null, view: null,
-            rulesNote: NoRuleNote(effective, passed: settings is not null, repository), query: query);
+            rulesNote: NoRuleNote(effective, passed: settings is not null, repository), query: query, recorded: false);
     }
 
     internal object CheckClass(
@@ -786,16 +786,17 @@ public sealed class StyleTools
     private static CheckResult ToCheckResult(
         IReadOnlyList<LogMessage> findings, int modelsChecked, BaselineStatusSnapshot? baseline, string? view,
         IReadOnlyList<string>? warnings = null, Func<IEnumerable<LogMessage>, string?>? noteFor = null,
-        string? rulesNote = null, FindingQuery? query = null)
+        string? rulesNote = null, FindingQuery? query = null, bool recorded = true)
     {
         query ??= FindingQuery.Default;
-        var classified = findings.Select(f => (Finding: f, Status: baseline?.StatusOf(f))).ToList();
+        // The rule and class filters first, so everything in the reply - findingCount, the counts and the
+        // baseline's - is about what was asked; the view then says which of those are shown.
+        var classified = findings
+            .Where(f => query.Keeps(f.RuleId, f.ModelName))
+            .Select(f => (Finding: f, Status: baseline?.StatusOf(f))).ToList();
         // Filtered before the cap, so a library carrying thousands of accepted findings still returns
-        // the few new ones rather than the first 200 of its debt; and so are the rule and class filters,
-        // so findingCount is the count of what was asked about.
-        var kept = classified
-            .Where(c => Shows(view ?? "all", c.Status) && query.Keeps(c.Finding.RuleId, c.Finding.ModelName))
-            .ToList();
+        // the few new ones rather than the first 200 of its debt.
+        var kept = classified.Where(c => Shows(view ?? "all", c.Status)).ToList();
         var capped = query.Summary ? [] : kept
             .Take(MaxReturnedFindings)
             .Select(c => new StyleFindingDto(c.Finding.ModelName, c.Finding.Severity, c.Finding.LineNumber,
@@ -805,8 +806,10 @@ public sealed class StyleTools
             .ToList();
         // Then cut to the reply's budget: 200 findings of a diagram rule were 99,248 characters.
         var shown = ReplyBudget.Take(capped, query.MaxCharacters);
-        var cut = ReplyBudget.CutNote(shown.Count, capped.Count, query.MaxCharacters,
-            "Read the rest with mlqt_list_findings and the same ruleId and classPrefix, or ask for summary=true first.");
+        // A check of text is recorded nowhere, so mlqt_list_findings has nothing of it to page through.
+        var cut = ReplyBudget.CutNote(shown.Count, capped.Count, query.MaxCharacters, recorded
+            ? "Read the rest with mlqt_list_findings and the same ruleId and classPrefix, or ask for summary=true first."
+            : "A check of text is not recorded: narrow it with ruleId, or ask for summary=true, to see the rest.");
         var counts = query.Summary ? FindingQuery.Count(kept.Select(c => (c.Finding.RuleId, c.Finding.ModelName))) : null;
 
         var summary = baseline is not { HasBaseline: true }

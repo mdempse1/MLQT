@@ -55,6 +55,21 @@ public class ReplyBudgetTests
     }
 
     [Fact]
+    public async Task ACheckOfText_CutToTheBudget_DoesNotSendTheAgentToListFindings()
+    {
+        // A check of text is recorded nowhere, so mlqt_list_findings could not page on through it.
+        using var host = new TestHost();
+        var tools = Load(host);
+        var parameters = string.Join("\n", Enumerable.Range(0, 80).Select(i => $"  parameter Real k{i} = 1;"));
+
+        var cut = StyleOf(await tools.Check(source: $"model T \"t\"\n{parameters}\nend T;", settings: TwoRules, maxCharacters: 2_000));
+
+        Assert.True(cut.Truncated);
+        Assert.DoesNotContain("mlqt_list_findings", cut.Note);
+        Assert.Contains("summary=true", cut.Note);
+    }
+
+    [Fact]
     public async Task ACheck_NarrowsByRuleAndClass_AndCountsWhatItKept()
     {
         using var host = new TestHost();
