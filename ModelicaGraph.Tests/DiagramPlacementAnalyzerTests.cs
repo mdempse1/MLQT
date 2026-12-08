@@ -132,13 +132,44 @@ public class DiagramPlacementAnalyzerTests
     }
 
     [Fact]
-    public void AFrameRoundAComponent_AndTwoConditionalAlternatives_AreNotOverlaps()
+    public void AComponentDroppedWhollyOnALargerOne_IsAnOverlap()
+    {
+        // One component inside another is not a frame round a group: it is one dropped on the other.
+        var findings = Check("""
+            model Test
+              P.Two big annotation(Placement(transformation(extent={{-60,-60},{60,60}})));
+              P.Two small annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+            end Test;
+            """, RuleIds.ComponentOverlap);
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("small", finding.ElementPath);
+        Assert.Equal("big", finding.Discriminator);
+    }
+
+    [Fact]
+    public void ABoxPlacedRoundAComponentAlreadyThere_IsAFrame()
+    {
+        // Declared after the one it holds, as MSL's InverseBlockConstraints is round the block it inverts.
+        var findings = Check("""
+            model Test
+              P.Two small annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+              P.Two big annotation(Placement(transformation(extent={{-60,-60},{60,60}})));
+            end Test;
+            """, RuleIds.ComponentOverlap);
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void AFrameRoundAGroup_AndTwoConditionalAlternatives_AreNotOverlaps()
     {
         var findings = Check("""
             model Test
               parameter Boolean useA = true;
               P.Two frame annotation(Placement(transformation(extent={{-60,-60},{60,60}})));
-              P.Two inner annotation(Placement(transformation(extent={{-10,-10},{10,10}})));
+              P.Two inner annotation(Placement(transformation(extent={{-40,-10},{-20,10}})));
+              P.Two inner2 annotation(Placement(transformation(extent={{20,-10},{40,10}})));
               P.Two a if useA annotation(Placement(transformation(extent={{70,70},{90,90}})));
               P.Two b if not useA annotation(Placement(transformation(extent={{70,70},{90,90}})));
             end Test;

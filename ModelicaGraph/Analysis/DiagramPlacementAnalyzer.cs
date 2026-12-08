@@ -24,9 +24,11 @@ namespace ModelicaGraph.Analysis;
 /// second is reported, naming the first; one over an inherited component is reported at itself.</para>
 ///
 /// <para><b>Not an overlap:</b> boxes that meet within one unit either way, as a line's end may stop
-/// short of its connector; one box wholly inside a larger one, which is a frame drawn round other
-/// components; and two components both declared with a condition (<c>if</c>), which are often
-/// alternatives drawn in one place.</para>
+/// short of its connector; a box wholly inside a frame - a larger box wholly holding two or more
+/// components, drawn round a group, or one placed after the component it wholly holds, drawn round it
+/// as MSL's <c>InverseBlockConstraints</c> is round the block it inverts (a component placed inside one
+/// already there is dropped on it, and is reported); and two components both declared with a condition
+/// (<c>if</c>), which are often alternatives drawn in one place.</para>
 /// </remarks>
 internal sealed class DiagramPlacementAnalyzer : IGraphAnalyzer
 {
@@ -111,7 +113,14 @@ internal sealed class DiagramPlacementAnalyzer : IGraphAnalyzer
         if (enabled.Contains(RuleIdsRef.ComponentOverlap))
         {
             var placed = locator.Placements().ToList();
-            var conditional = Conditional(graph, model, types);
+            var boxes = placed.Select(p => p.Value.Box).ToList();
+            // A frame is drawn round a group: a box wholly holding two or more others. One holding a single
+            // component is that component dropped on another, which is what this rule is for.
+            var frames = Enumerable.Range(0, boxes.Count)
+                .Where(k => Enumerable.Range(0, boxes.Count).Count(m => m != k && Holds(boxes[k], boxes[m])) >= 2)
+                .ToHashSet();
+            // Read only when an overlap is found: most classes have none, and this walks the bases.
+            var conditional = new Lazy<HashSet<string>>(() => Conditional(graph, model, types));
             for (var i = 0; i < placed.Count; i++)
                 for (var j = i + 1; j < placed.Count; j++)
                 {
@@ -119,14 +128,19 @@ internal sealed class DiagramPlacementAnalyzer : IGraphAnalyzer
                     var (aOwn, bOwn) = (declared.TryGetValue(a.Key, out var da), declared.TryGetValue(b.Key, out var db));
                     if (!aOwn && !bOwn)
                         continue;
-                    if (conditional.Contains(a.Key) && conditional.Contains(b.Key))
-                        continue;
-                    var (boxA, boxB) = (a.Value.Box, b.Value.Box);
-                    if (!Overlap(boxA, boxB))
+                    var (boxA, boxB) = (boxes[i], boxes[j]);
+                    if (!Overlap(boxA, boxB, frames.Contains(i), frames.Contains(j)))
                         continue;
 
                     // The one to move: the class's own, and of two of its own, the one declared second.
                     var aMoves = aOwn && (!bOwn || da.Index > db.Index);
+                    // One wholly inside the other, where the outer is the one placed later, is a box drawn
+                    // round what was there - MSL's InverseBlockConstraints round the block it inverts - not
+                    // a component dropped on another.
+                    if ((aMoves && Holds(boxA, boxB)) || (!aMoves && Holds(boxB, boxA)))
+                        continue;
+                    if (conditional.Value.Contains(a.Key) && conditional.Value.Contains(b.Key))
+                        continue;
                     var (mover, other) = aMoves ? (a.Key, b.Key) : (b.Key, a.Key);
                     var (moverBox, otherBox) = aMoves ? (boxA, boxB) : (boxB, boxA);
                     findings.Add(new Finding
@@ -159,15 +173,22 @@ internal sealed class DiagramPlacementAnalyzer : IGraphAnalyzer
         => box[0] >= extent[0] - Tolerance && box[1] >= extent[1] - Tolerance
            && box[2] <= extent[2] + Tolerance && box[3] <= extent[3] + Tolerance;
 
-    // More than a unit of each box over the other both ways, and neither a frame round the other: one
-    // wholly inside a box larger by more than a unit is drawn round it; two the same size are stacked.
-    private static bool Overlap(double[] a, double[] b)
+    // Whether outer wholly holds inner and is larger: two the same size are stacked, not one in the other.
+    private static bool Holds(double[] outer, double[] inner) => Inside(inner, outer) && !SameSize(inner, outer);
+
+    // More than a unit of each box over the other both ways, unless one is wholly inside the other and
+    // that other is a frame. Two the same size are stacked.
+    private static bool Overlap(double[] a, double[] b, bool aIsFrame, bool bIsFrame)
     {
         var width = Math.Min(a[2], b[2]) - Math.Max(a[0], b[0]);
         var height = Math.Min(a[3], b[3]) - Math.Max(a[1], b[1]);
         if (width <= Tolerance || height <= Tolerance)
             return false;
-        return SameSize(a, b) || !(Inside(a, b) || Inside(b, a));
+        if (Holds(b, a))
+            return !bIsFrame;
+        if (Holds(a, b))
+            return !aIsFrame;
+        return true;
     }
 
     private static bool SameSize(double[] a, double[] b)
