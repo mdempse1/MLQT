@@ -129,6 +129,21 @@ public class SpellingCorrectorTests
     }
 
     [Fact]
+    public void ReplaceWordInStrings_DoesNotTouchTtKbdOrSamp()
+    {
+        var code = "model Foo\n" +
+            "  annotation(Documentation(info=\"<html><p>An exmaple:</p>" +
+            "<tt>exmaple.mo</tt> <kbd>exmaple</kbd> <samp>exmaple</samp></html>\"));\n" +
+            "end Foo;";
+
+        var (corrected, count) = SpellingCorrector.ReplaceWordInStrings(code, "exmaple", "example");
+
+        Assert.Contains("An example:", corrected);
+        Assert.Contains("<tt>exmaple.mo</tt> <kbd>exmaple</kbd> <samp>exmaple</samp>", corrected);
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
     public void ReplaceWordInStrings_CorrectsRevisionsDocumentation()
     {
         var code = "model Foo\n" +

@@ -227,7 +227,9 @@ public static partial class TextExtractor
         """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex AddressRegex();
 
-    [GeneratedRegex(@"<(code|pre)[^>]*>.*?</\1>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    // HTML's elements for computer text: code and pre, and the tt, kbd and samp that older Modelica
+    // documentation writes a file name, a command or a tool's name in.
+    [GeneratedRegex(@"<(code|pre|tt|kbd|samp)\b[^>]*>.*?</\1>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex CodeBlockRegex();
 
     [GeneratedRegex(@"<[^>]+>")]

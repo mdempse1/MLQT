@@ -23,9 +23,10 @@ public static class SpellingCorrector
     private static readonly Regex HtmlTagRegex =
         new(@"<[^>]+>", RegexOptions.Compiled);
 
-    // Matches entire <code>...</code> / <pre>...</pre> blocks (code samples, not prose).
+    // Matches entire <code>, <pre>, <tt>, <kbd> and <samp> blocks (computer text, not prose), as the
+    // spell check skips them (TextExtractor), so a correction never rewrites what was never checked.
     private static readonly Regex CodeBlockRegex =
-        new(@"<(code|pre)[^>]*>.*?</\1>",
+        new(@"<(code|pre|tt|kbd|samp)\b[^>]*>.*?</\1>",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
     /// <summary>
