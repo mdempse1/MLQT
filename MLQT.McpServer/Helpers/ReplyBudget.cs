@@ -49,6 +49,10 @@ internal static class ReplyBudget
         return kept;
     }
 
+    /// <summary>What <paramref name="items"/> cost of a budget, counted as <see cref="Take{T}"/> counts it.</summary>
+    public static int SizeOf<T>(IEnumerable<T> items) =>
+        items.Sum(item => JsonSerializer.Serialize(item, McpServerJson.Options).Length + 1);
+
     /// <summary>The note for a list the budget cut, or null when it did not.</summary>
     public static string? CutNote(int shown, int wanted, int maxCharacters, string howToGoOn) =>
         shown >= wanted

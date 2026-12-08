@@ -70,6 +70,31 @@ public class ReplyBudgetTests
     }
 
     [Fact]
+    public async Task EveryPartOfACheck_SharesOneBudget()
+    {
+        // Sixty classes each using a class that is not there: unresolved references enough to fill a page.
+        using var host = new TestHost();
+        var classes = string.Join("\n", Enumerable.Range(0, 60).Select(i =>
+            $"  model M{i} \"m\"\n    Missing.Part{i} part \"p\";\n  end M{i};"));
+        var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = $"within;\npackage Q \"q\"\n{classes}\nend Q;\n" });
+        await host.Libraries.AddLibraryFromDirectoryAsync(dir);
+        var tools = new AnalysisFacadeTools(host.Libraries, host.Repositories, host.Resources, host.CodeReview,
+            host.CustomDictionary, host.DictionaryManager, host.Impact, host.Session);
+
+        var all = Assert.IsType<ReferenceValidationResult>(Assert.IsType<CheckFacadeResult>(
+            await tools.Check(libraryId: "Q", checks: ["references"], maxCharacters: 1_000_000)).References);
+        var cut = Assert.IsType<ReferenceValidationResult>(Assert.IsType<CheckFacadeResult>(
+            await tools.Check(libraryId: "Q", checks: ["references"], maxCharacters: 2_000)).References);
+
+        Assert.True(all.Unresolved.Count >= 60);
+        Assert.True(cut.Unresolved.Count < all.Unresolved.Count);
+        Assert.Equal(cut.Unresolved.Count, cut.Count);
+        Assert.Equal(all.UnresolvedCount, cut.UnresolvedCount);   // the count is every one, cut or not
+        Assert.True(Size(cut.Unresolved) <= 2_000);
+        Assert.Contains($"The next page starts at offset {cut.Count}", cut.Note);
+    }
+
+    [Fact]
     public async Task ACheck_NarrowsByRuleAndClass_AndCountsWhatItKept()
     {
         using var host = new TestHost();

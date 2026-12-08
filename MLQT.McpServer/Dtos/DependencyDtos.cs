@@ -51,9 +51,11 @@ public sealed record ResourceWarningDto(
     string WarningType,
     string Message);
 
+/// <param name="Note">Set when mlqt_check's character budget, not the limit, ended the page.</param>
 public sealed record ResourceWarningsResult(
     int Total,
     bool ResourcesAnalyzed,
     int Offset,
     int Count,
-    IReadOnlyList<ResourceWarningDto> Warnings);
+    IReadOnlyList<ResourceWarningDto> Warnings,
+    string? Note = null);
