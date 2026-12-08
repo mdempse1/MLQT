@@ -33,6 +33,7 @@ public class StyleSettingsTests
 
         var res = ToolAssert.Ok<StyleSettingsResult>(style.GetStyleSettings());
         Assert.Contains(".mlqt", res.Source);
+        Assert.Null(res.Note);
         Assert.False(res.Settings.ClassHasDocumentationInfo); // fresh repo -> defaults
     }
 

@@ -77,7 +77,13 @@ public sealed class StyleTools
 
         var settings = repo?.StyleSettings ?? new StyleCheckingSettings();
         var source = repo is not null ? "repository .mlqt/settings.json" : "built-in defaults (no repository loaded)";
-        return new StyleSettingsResult(repo?.Id, repo?.Name, source, StyleSettingsInput.From(settings),
+        // Said in words: after a restart MLQT is empty, and defaults with every rule off read as the
+        // repository's settings to an agent that does not notice the source.
+        var note = repo is not null ? null
+            : "No repository is loaded, so these are MLQT's built-in defaults, not your repository's settings. " +
+              "MLQT starts empty after a restart: load the library with mlqt_load, and its .mlqt/settings.json " +
+              "is read again. Changing settings needs a loaded repository.";
+        return new StyleSettingsResult(repo?.Id, repo?.Name, source, note, StyleSettingsInput.From(settings),
             AcceptedSpellings(repo?.LocalPath));
     }
 

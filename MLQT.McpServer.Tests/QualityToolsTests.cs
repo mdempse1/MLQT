@@ -62,6 +62,9 @@ public class QualityToolsTests
         var res = ToolAssert.Ok<StyleSettingsResult>(Style(host).GetStyleSettings());
         Assert.False(res.Settings.ClassHasDescription);
         Assert.False(res.Settings.SpellCheckDescription);
+        Assert.Null(res.RepositoryId);
+        Assert.Contains("No repository is loaded", res.Note);
+        Assert.Contains("mlqt_load", res.Note);
     }
 
     [Fact]

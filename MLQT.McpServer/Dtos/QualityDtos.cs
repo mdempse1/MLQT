@@ -244,10 +244,13 @@ public sealed class StyleSettingsInput
 
 /// <param name="AcceptedSpellings">The words the repository's spell check accepts everywhere in it, from
 /// its <c>.mlqt/dictionary.txt</c> - empty with no repository, which has no such list.</param>
+/// <param name="Note">With no repository loaded, that these are the built-in defaults and not the
+/// repository's settings - an agent after a restart took them for its own, which they look like.</param>
 public sealed record StyleSettingsResult(
     string? RepositoryId,
     string? Repository,
     string Source,
+    string? Note,
     StyleSettingsInput Settings,
     IReadOnlyList<string> AcceptedSpellings);
 
