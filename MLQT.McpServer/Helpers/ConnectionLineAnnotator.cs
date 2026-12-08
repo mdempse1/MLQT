@@ -290,7 +290,16 @@ internal static class ConnectionLineAnnotator
             .Select(i => Write(reshaped[i], i < old.Count ? drawn[i] : null));
         var text = string.Join(line.Separator, middle);
 
-        if (old.Count - back > front)
+        if (old.Count - back > front && text.Length == 0)
+        {
+            // Old points dropped and none put in their place - a connector moved onto a bend of its own
+            // line: take them out with the separator before them (after them, at the front), or the
+            // line is left `{...},}` and the file will not parse (a 2026-12 session's report).
+            var start = front > 0 ? drawn[front - 1].Stop : drawn[0].Start;
+            var stop = front > 0 ? drawn[old.Count - back - 1].Stop : drawn[old.Count - back].Start;
+            yield return (start, stop - start, string.Empty);
+        }
+        else if (old.Count - back > front)
         {
             // Some old points in the middle: replace them, first to last.
             var (first, last) = (drawn[front], drawn[old.Count - back - 1]);
