@@ -99,6 +99,10 @@ public sealed class StyleSettingsInput
     public bool? CheckLineEndsOffConnectors { get; set; }
     [Description("Reports a connection line segment that is neither horizontal nor vertical.")]
     public bool? CheckDiagonalLines { get; set; }
+    [Description("Reports a component placed beyond the diagram's coordinate system. A connector of the class is not judged.")]
+    public bool? CheckComponentsOutsideDiagram { get; set; }
+    [Description("Reports two components placed over each other on the diagram, one a base class places included.")]
+    public bool? CheckComponentOverlaps { get; set; }
 
     [Description("The tools whose own built-in functions and flags checkUndeclaredNames accepts as declared: " +
                  "\"Dymola\" (classDirectory(), Advanced.* and Hidden.* flags, Dymola_AST_*), \"OpenModelica\" " +
@@ -169,6 +173,8 @@ public sealed class StyleSettingsInput
         new(RuleIds.LineAlongAnotherLine, i => i.CheckLinesAlongOtherLines, (i, v) => i.CheckLinesAlongOtherLines = v),
         new(RuleIds.LineEndOffConnector, i => i.CheckLineEndsOffConnectors, (i, v) => i.CheckLineEndsOffConnectors = v),
         new(RuleIds.DiagonalLine, i => i.CheckDiagonalLines, (i, v) => i.CheckDiagonalLines = v),
+        new(RuleIds.ComponentOutsideDiagram, i => i.CheckComponentsOutsideDiagram, (i, v) => i.CheckComponentsOutsideDiagram = v),
+        new(RuleIds.ComponentOverlap, i => i.CheckComponentOverlaps, (i, v) => i.CheckComponentOverlaps = v),
     ];
 
     /// <summary>The rules this input can set, for the test that holds it to <see cref="RuleCatalog"/>.</summary>

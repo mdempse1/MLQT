@@ -343,6 +343,8 @@ enable it, and you can pick any level you like in place of the one shown.
 | `MLQT.Diagram.LineAlongAnotherLine` | Warning | A connection's line drawn along another connection's line that it is not joined to, so the diagram reads as one wire where there are two. The other line may be the class's own or one a base class draws. One finding for the `connect`, naming every line it runs along. ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.LineEndOffConnector` | Warning | A line that ends more than one unit outside the connector it joins, so it stops short of the connector or runs past it. Names the port. ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.DiagonalLine` | Warning | A line with a segment that is neither horizontal nor vertical. One finding for the `connect`, listing each diagonal segment. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.ComponentOutsideDiagram` | Warning | A component the class declares placed beyond its diagram's coordinate system (the class's own, or the one it inherits; `{{-100,-100},{100,100}}` where none is stated), by more than one unit. A connector of the class is not judged: Modelica draws them on or beyond the edge. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.ComponentOverlap` | Warning | Two components placed over each other, one a base class places included. Judged on the Placement boxes: a component wholly inside a larger one is taken for a frame, and two both declared with a condition are left alone, as alternatives. The finding is at the component the class can move - of two of its own, the one declared second - and names the other. ⊞ | GUI, CLI, MCP |
 | `MLQT.Reference.Obsolete` | Warning | A use of a class its library marks `annotation(obsolete="...")`, or of anything inside a package marked that way: a component's type, a base class, a function called, an import or a constant. The message quotes the library's, which usually names the replacement. ⊘ † | GUI, CLI, MCP |
 
 § **Imports are scoped to the whole subtree.** Modelica looks a simple name up in the class itself and
@@ -667,7 +669,9 @@ severity above) — equivalent to choosing the default severity in the dialog:
     "CheckLinesThroughComponents": true,
     "CheckLinesAlongOtherLines": true,
     "CheckLineEndsOffConnectors": true,
-    "CheckDiagonalLines": true
+    "CheckDiagonalLines": true,
+    "CheckComponentsOutsideDiagram": true,
+    "CheckComponentOverlaps": true
 }
 ```
 

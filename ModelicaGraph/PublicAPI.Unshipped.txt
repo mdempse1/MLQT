@@ -172,6 +172,10 @@ ModelicaGraph.Diagrams.DiagramLineFault.InheritedFrom.get -> string?
 ModelicaGraph.Diagrams.DiagramLineFault.InheritedFrom.init -> void
 ModelicaGraph.StyleCheckingSettings.CheckDiagonalLines.get -> bool
 ModelicaGraph.StyleCheckingSettings.CheckDiagonalLines.set -> void
+ModelicaGraph.StyleCheckingSettings.CheckComponentsOutsideDiagram.get -> bool
+ModelicaGraph.StyleCheckingSettings.CheckComponentsOutsideDiagram.set -> void
+ModelicaGraph.StyleCheckingSettings.CheckComponentOverlaps.get -> bool
+ModelicaGraph.StyleCheckingSettings.CheckComponentOverlaps.set -> void
 ModelicaGraph.StyleCheckingSettings.CheckLineEndsOffConnectors.get -> bool
 ModelicaGraph.StyleCheckingSettings.CheckLineEndsOffConnectors.set -> void
 ModelicaGraph.StyleCheckingSettings.CheckLinesAlongOtherLines.get -> bool

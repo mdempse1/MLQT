@@ -65,6 +65,10 @@ public static class RuleIds
     public const string LineEndOffConnector = "MLQT.Diagram.LineEndOffConnector";
     public const string DiagonalLine = "MLQT.Diagram.DiagonalLine";
 
+    // Where a class places its components on its diagram.
+    public const string ComponentOutsideDiagram = "MLQT.Diagram.ComponentOutsideDiagram";
+    public const string ComponentOverlap = "MLQT.Diagram.ComponentOverlap";
+
     // A class the library marks obsolete, used (phase 2).
     public const string ObsoleteClass = "MLQT.Reference.Obsolete";
 

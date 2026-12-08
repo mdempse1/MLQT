@@ -748,6 +748,16 @@ public class StyleCheckingSettings
         get => IsRuleEnabled(RuleIds.DiagonalLine);
         set => SetRuleEnabled(RuleIds.DiagonalLine, value);
     }
+    public bool CheckComponentsOutsideDiagram
+    {
+        get => IsRuleEnabled(RuleIds.ComponentOutsideDiagram);
+        set => SetRuleEnabled(RuleIds.ComponentOutsideDiagram, value);
+    }
+    public bool CheckComponentOverlaps
+    {
+        get => IsRuleEnabled(RuleIds.ComponentOverlap);
+        set => SetRuleEnabled(RuleIds.ComponentOverlap, value);
+    }
 
     /// <summary>
     /// The tools whose own built-in functions and flags <c>MLQT.Reference.Undeclared</c> accepts as

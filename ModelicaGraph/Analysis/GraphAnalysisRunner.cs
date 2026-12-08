@@ -31,6 +31,7 @@ public static class GraphAnalysisRunner
         new ConnectionIntegrityAnalyzer(),
         new ObsoleteClassAnalyzer(),
         new DiagramLineAnalyzer(),
+        new DiagramPlacementAnalyzer(),
     };
 
     public static List<Finding> Run(GraphAnalysisContext context, bool honorSuppressions = true)
