@@ -7,6 +7,7 @@ using MLQT.McpServer.Tools;
 using MLQT.Services;
 using MLQT.Services.Checking;
 using MLQT.Services.Interfaces;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -140,12 +141,12 @@ public static class MlqtMcpServerExtensions
                 context.Services?.GetService<SessionState>()?.Attach(context.Services.GetService<IRepositoryService>());
 
                 if (toolUsageLogger is null)
-                    return Noted(await next(context, cancellationToken), context.Services);
+                    return Noted(await Invoke(), context.Services);
 
                 var stopwatch = Stopwatch.StartNew();
                 try
                 {
-                    var result = Noted(await next(context, cancellationToken), context.Services);
+                    var result = Noted(await Invoke(), context.Services);
                     toolUsageLogger.Record(toolName, context.Params?.Arguments, stopwatch.ElapsedMilliseconds, result.IsError ?? false);
                     return result;
                 }
@@ -154,6 +155,39 @@ public static class MlqtMcpServerExtensions
                     toolUsageLogger.Record(toolName, context.Params?.Arguments, stopwatch.ElapsedMilliseconds, isError: true);
                     throw;
                 }
+
+                // An exception a tool did not expect reached the client as "An error occurred invoking
+                // '<tool>'" and nothing else: no reason, and no word on whether a file was written (the
+                // first item of a 2026-12 session's report). It is answered here instead, with what it was.
+                async ValueTask<CallToolResult> Invoke()
+                {
+                    try
+                    {
+                        return await next(context, cancellationToken);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException and not McpException)
+                    {
+                        return UnexpectedFailure(toolName, ex);
+                    }
+                }
             }));
+    }
+
+    /// <summary>
+    /// The answer to a call whose tool threw: what was thrown and where, that it is MLQT's fault rather
+    /// than the caller's, and that whether a file changed is not known here - a tool that writes and can
+    /// say so (<c>mlqt_edit_class</c>) catches its own and puts the file back first.
+    /// </summary>
+    internal static CallToolResult UnexpectedFailure(string toolName, Exception ex)
+    {
+        var where = ex.TargetSite is { DeclaringType: { } type } site ? $" in {type.Name}.{site.Name}" : string.Empty;
+        var error = $"{toolName} failed inside MLQT: {ex.GetType().Name}{where}: {ex.Message} This is a defect in MLQT, " +
+                    "not in what was asked; report it with the call. Whether the call changed a file before it failed " +
+                    "is not known: read the class again (mlqt_get_class) before trying again.";
+        return new CallToolResult
+        {
+            IsError = true,
+            Content = [new TextContentBlock { Text = System.Text.Json.JsonSerializer.Serialize(new Dtos.ToolError(error), McpServerJson.Options) }],
+        };
     }
 }

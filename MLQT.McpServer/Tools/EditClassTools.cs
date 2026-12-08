@@ -133,30 +133,45 @@ public sealed class EditClassTools
         await EditRollback.SnapshotAsync(snapshots, ctx!.FilePath);
 
         var notes = new List<string>();
-        // Formatted once, after the last operation, not after each: each operation re-opens the class
-        // from the file, and one whose text an earlier operation's format had changed - a `replace` of
-        // `k=2` written as `k = 2` - would not find it (EditFormatting.Defer).
-        using (EditFormatting.Defer())
-        using (OncePerCall.Scope())
+        var at = 0;
+        try
         {
-            for (var i = 0; i < operations.Count; i++)
+            // Formatted once, after the last operation, not after each: each operation re-opens the class
+            // from the file, and one whose text an earlier operation's format had changed - a `replace` of
+            // `k=2` written as `k = 2` - would not find it (EditFormatting.Defer).
+            using (EditFormatting.Defer())
+            using (OncePerCall.Scope())
             {
-                var result = await Dispatch(classId, operations[i]);
-                if (result is ToolError te)
+                for (; at < operations.Count; at++)
                 {
-                    await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
-                    return new ToolError($"Operation {i} ({OpName(operations[i].Op)}) failed: {te.Error}" +
-                                         RewrittenEarlier(i, operations, ctx.ClassCode, te.Error) + " Nothing was changed.");
+                    var result = await Dispatch(classId, operations[at]);
+                    if (result is ToolError te)
+                    {
+                        await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
+                        return new ToolError($"Operation {at} ({OpName(operations[at].Op)}) failed: {te.Error}" +
+                                             RewrittenEarlier(at, operations, ctx.ClassCode, te.Error) + " Nothing was changed.");
+                    }
+                    if (result is StructureEditResult { Note: { Length: > 0 } note })
+                        notes.Add($"Operation {at}: {note}");
                 }
-                if (result is StructureEditResult { Note: { Length: > 0 } note })
-                    notes.Add($"Operation {i}: {note}");
+            }
+
+            if (await EditFormatting.FormatFileNowAsync(_libraries, _resources, _session, classId) is ToolError formatError)
+            {
+                await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
+                return new ToolError($"{formatError.Error} Nothing was changed.");
             }
         }
-
-        if (await EditFormatting.FormatFileNowAsync(_libraries, _resources, _session, classId) is ToolError formatError)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // An exception no operation expected reached the agent as "An error occurred invoking" and
+            // nothing else, with the file in whatever state it was left (a 2026-12 session's report): put
+            // it back, and say what was thrown, in which operation, and that nothing was changed.
             await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
-            return new ToolError($"{formatError.Error} Nothing was changed.");
+            var which = at < operations.Count ? $"Operation {at} ({OpName(operations[at].Op)})" : "Formatting the file";
+            var where = ex.TargetSite is { DeclaringType: { } type } site ? $" in {type.Name}.{site.Name}" : string.Empty;
+            return new ToolError($"{which} failed inside MLQT: {ex.GetType().Name}{where}: {ex.Message} This is a defect " +
+                                 "in MLQT, not in what was asked; report it with the call. Nothing was changed.");
         }
 
         string? content = null;

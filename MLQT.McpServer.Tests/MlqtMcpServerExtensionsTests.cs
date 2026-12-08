@@ -60,6 +60,26 @@ public sealed class MlqtMcpServerExtensionsTests
         Assert.Equal("True:5:7", Text(result));
     }
 
+    /// <summary>
+    /// A tool that throws what it did not expect is answered with what was thrown, not the SDK's bare
+    /// "An error occurred invoking", which said neither why nor whether a file was written.
+    /// </summary>
+    [Fact]
+    public async Task AnUnexpectedExceptionIsReportedWithWhatItWas()
+    {
+        await using var server = await InProcessServer.StartAsync(after: b => b.WithTools<ThrowingTools>());
+
+        var result = await server.CallAsync("host_throw", []);
+
+        Assert.True(result.IsError);
+        var text = Text(result);
+        Assert.Contains("host_throw failed inside MLQT", text);
+        Assert.Contains("InvalidOperationException", text);
+        Assert.Contains("the index was wrong", text);
+        Assert.Contains("mlqt_get_class", text);
+        Assert.DoesNotContain("An error occurred invoking", text);
+    }
+
     [Fact]
     public async Task AHostsFilterRunsInsideTheCoercion()
     {
@@ -223,6 +243,14 @@ public sealed class HostTools
 {
     [McpServerTool(Name = "host_echo"), Description("Echoes its arguments.")]
     public static string Echo(bool flag, int count, string label) => $"{flag}:{count}:{label}";
+}
+
+/// <summary>A host's tool that throws what no tool expects.</summary>
+[McpServerToolType]
+public sealed class ThrowingTools
+{
+    [McpServerTool(Name = "host_throw"), Description("Throws.")]
+    public static string Throw() => throw new InvalidOperationException("the index was wrong");
 }
 
 /// <summary>Where a <see cref="HoldingTools"/> call says it has started, and waits to be let go.</summary>
