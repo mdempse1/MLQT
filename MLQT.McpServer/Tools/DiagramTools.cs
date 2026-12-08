@@ -73,7 +73,7 @@ public sealed class DiagramTools
             .Select(ConnectionView.Of).ToList();
 
         // What is wrong with the lines, judged against the diagram the image draws (B534).
-        return new DiagramLayoutResult(classId, components, connections, RouteFaults.Find(_libraries, classId, code));
+        return new DiagramLayoutResult(classId, components, connections, RouteFaults.Find(_libraries, classId, code, _session));
     }
 
     // The class a redeclaration makes the component - its id, or the name as the redeclaration wrote
@@ -176,9 +176,9 @@ public sealed class DiagramTools
         // (decision 1 of Design/connection-routing.md); one that broke a rule before the move as well is
         // left as it was, since the move did not do that.
         var onIt = ConnectionLineAnnotator.EndingOn(componentName);
-        var already = RouteFaults.Find(_libraries, classId, ctx.ClassCode);
+        var already = RouteFaults.Find(_libraries, classId, ctx.ClassCode, _session);
         var broken = ConnectionLineAnnotator.Breaking(
-            RouteFaults.Find(_libraries, classId, newClassCode), already, moved: onIt);
+            RouteFaults.Find(_libraries, classId, newClassCode, _session), already, moved: onIt);
         newClassCode = ConnectionLineAnnotator.RouteAgain(_libraries, classId, newClassCode, broken, withoutPoints: false, out var outcome);
         var notes = new List<string>();
         if (outcome.Changed.Count > 0)
@@ -191,7 +191,7 @@ public sealed class DiagramTools
         // What the move leaves wrong. A line routed again that still breaks a rule; and another
         // connection's line the component now sits on, which is not this move's to re-route - only the
         // moved component's lines change - but is the agent's to know of.
-        var after = RouteFaults.Find(_libraries, classId, newClassCode);
+        var after = RouteFaults.Find(_libraries, classId, newClassCode, _session);
         var stillBroken = after.Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList();
         if (stillBroken.Count > 0)
             notes.Add($"Still to mend by hand: {string.Join("; ", stillBroken.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
@@ -264,7 +264,7 @@ public sealed class DiagramTools
         }
         else
         {
-            chosen = ConnectionLineAnnotator.Breaking(RouteFaults.Find(_libraries, classId, ctx.ClassCode));
+            chosen = ConnectionLineAnnotator.Breaking(RouteFaults.Find(_libraries, classId, ctx.ClassCode, _session));
             asked = "every line";
             onlyBroken = true;
         }
@@ -286,7 +286,7 @@ public sealed class DiagramTools
                       "without regard to them: move a component to open a way, or set its points with set_connection_points.");
         if (outcome.LeftAlone.Count > 0)
             notes.Add($"Left as written: {string.Join("; ", outcome.LeftAlone)}.");
-        var before = onlyBroken ? RouteFaults.Find(_libraries, classId, ctx.ClassCode) : [];
+        var before = onlyBroken ? RouteFaults.Find(_libraries, classId, ctx.ClassCode, _session) : [];
         // A base's line through one of the class's own components cannot be routed here.
         if (before.Where(f => !connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
                 .ToList() is { Count: > 0 } inheritedFaults)
@@ -301,7 +301,7 @@ public sealed class DiagramTools
                       $"no points: {offOrDiagonal.Count} with an end off its connector or a diagonal segment " +
                       $"({string.Join(", ", offOrDiagonal)}). Route one with portA and portB, or a component's with name.");
         if (newClassCode != ctx.ClassCode
-            && RouteFaults.Find(_libraries, classId, newClassCode)
+            && RouteFaults.Find(_libraries, classId, newClassCode, _session)
                 .Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList() is { Count: > 0 } left)
             notes.Add($"Still to mend by hand: {string.Join("; ", left.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
         var note = string.Join(" ", notes);
@@ -348,7 +348,7 @@ public sealed class DiagramTools
             return new ToolError(missing!);
 
         var joining = ConnectionLineAnnotator.Joining(a, b);
-        var faults = RouteFaults.Find(_libraries, classId, newClassCode)
+        var faults = RouteFaults.Find(_libraries, classId, newClassCode, _session)
             .Where(f => joining(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, [])) || f.Other is { } other && OtherIs(other, a, b))
             .ToList();
         var note = faults.Count == 0

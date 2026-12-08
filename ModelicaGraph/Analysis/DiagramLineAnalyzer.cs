@@ -69,7 +69,8 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
             {
                 // Borrowed, so the class is parsed once for everything that collects its members
                 // rather than once for each, and released again after.
-                perClass[i] = model.Definition.Borrow(_ => FindingsFor(context.Graph, model, enabled, types).ToList(), []);
+                perClass[i] = model.Definition.Borrow(
+                    _ => FindingsFor(context.Graph, model, enabled, types, context.Settings.BusLinesMayGather).ToList(), []);
             }
             catch
             {
@@ -90,10 +91,11 @@ public sealed class DiagramLineAnalyzer : IGraphAnalyzer
 
     /// <summary>The findings for one class, at its own lines.</summary>
     internal static IEnumerable<Finding> FindingsFor(
-        DirectedGraph graph, ModelNode model, IReadOnlySet<string> enabled, DiagramTypeCache? types = null)
+        DirectedGraph graph, ModelNode model, IReadOnlySet<string> enabled, DiagramTypeCache? types = null,
+        bool busLinesMayGather = false)
     {
         var code = model.Definition.ModelicaCode ?? string.Empty;
-        var faults = DiagramLineFaults.Find(graph, model.Id, code, types)
+        var faults = DiagramLineFaults.Find(graph, model.Id, code, types, busLinesMayGather)
             .Where(f => RuleOf.TryGetValue(f.Kind, out var rule) && enabled.Contains(rule));
 
         // A line along others is one finding however many it runs along: Buildings' room model draws a

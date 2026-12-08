@@ -340,7 +340,7 @@ enable it, and you can pick any level you like in place of the one shown.
 | `MLQT.Connection.Duplicate` | Warning | The same two ports connected twice in one class, either way round and however spaced. The finding is on the second, and names the line of the first. ⊗ | GUI, CLI, MCP |
 | `MLQT.Connection.DeepReference` | Error | A `connect` argument that reaches further into a component than one of that component's connectors: `connect(button.y, aero.controlBus.driverBus.x)`, through the expandable bus of component `aero` into its sub-bus. MLS §9.1 allows only `c`, `c.c2…` (through a connector of the class) and `m.c`, and Dymola refuses anything else, though OpenModelica accepts it. ⊗ | GUI, CLI, MCP |
 | `MLQT.Diagram.LineThroughComponent` | Warning | A connection's line, as its `Line` annotation draws it, crossing a component it does not join: the line runs through what that component's icon draws. The finding is on the `connect` and names the component. ⊞ | GUI, CLI, MCP |
-| `MLQT.Diagram.LineAlongAnotherLine` | Warning | A connection's line drawn along another connection's line that it is not joined to, so the diagram reads as one wire where there are two. The other line may be the class's own or one a base class draws. One finding for the `connect`, naming every line it runs along. ⊞ | GUI, CLI, MCP |
+| `MLQT.Diagram.LineAlongAnotherLine` | Warning | A connection's line drawn along another connection's line that it is not joined to, so the diagram reads as one wire where there are two. The other line may be the class's own or one a base class draws. One finding for the `connect`, naming every line it runs along. Lines to different signals of one bus are different connections; a library that draws them sharing the last stretch into the bus can accept that with [Lines gathered into a bus](#lines-gathered-into-a-bus). ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.LineEndOffConnector` | Warning | A line that ends more than one unit outside the connector it joins, so it stops short of the connector or runs past it. Names the port. ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.DiagonalLine` | Warning | A line with a segment that is neither horizontal nor vertical. One finding for the `connect`, listing each diagonal segment. ⊞ | GUI, CLI, MCP |
 | `MLQT.Diagram.ComponentOutsideDiagram` | Warning | A component the class declares placed beyond its diagram's coordinate system (the class's own, or the one it inherits; `{{-100,-100},{100,100}}` where none is stated), by more than one unit. A connector of the class is not judged: Modelica draws them on or beyond the edge. ⊞ | GUI, CLI, MCP |
@@ -605,6 +605,26 @@ was renamed or deleted and left behind, and a class in a mismatched file name is
 cannot load at all — which is a more serious problem than the one this rule usually reports, not a
 less serious one.
 
+### Lines gathered into a bus
+
+Each signal of an expandable connector (a bus) is a connection of its own, so
+`MLQT.Diagram.LineAlongAnotherLine` reports lines to two different signals drawn along the same
+stretch: on the diagram they read as one connection. Some libraries draw every bus that way all the
+same, the signals' lines joining and sharing the last stretch into the bus, and read it as signals
+gathered into it. For a library with that house style, switch on **Accept lines to different bus
+signals sharing their way into the bus**, shown in the Static analysis section under
+`MLQT.Diagram.LineAlongAnotherLine` while that rule is not **Off**. In `settings.json` it is
+`BusLinesMayGather`:
+
+| Setting | Effect |
+|---------|--------|
+| `"BusLinesMayGather": false` | Default. Lines to different signals of one bus are reported wherever they run together, the last stretch into the bus included. Draw each to its own point on the bus, as the MCP server's `route_connections` does. |
+| `"BusLinesMayGather": true` | A stretch two signals' lines share is accepted when it runs into the bus they both end on. A stretch they share anywhere else - running together across the diagram, then parting - is still reported. |
+
+Lines to the *same* signal may always run together; they are one connection. The MCP server reads
+the setting too: with it on, its layout view does not list such lines as faults, and a plain
+`route_connections` leaves them as drawn.
+
 ### Excluding whole libraries from the checks
 
 A repository often holds the libraries under development alongside their test-case and example
@@ -650,6 +670,7 @@ severity above) — equivalent to choosing the default severity in the dialog:
     "CheckUnusedImports": true,
     "CheckPackageOrder": true,
     "PackageOrderMatchesDymola": false,
+    "BusLinesMayGather": false,
     "CheckUsesUndeclared": true,
     "CheckUsesDeclaredUnused": true,
     "CheckUnusedClass": true,

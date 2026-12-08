@@ -294,6 +294,65 @@ public class DiagramLineAnalyzerTests
         Assert.Empty(Check(Model(parts, "  connect(b.n, bus.x) annotation(Line(points={{-30,0},{35,0}}));")));
     }
 
+    // Two signals of one bus, each its own net. Lines gathering into the bus over its last units are a
+    // house style read as signals going into the bus (a 2026-12 session's report: 21 findings in one
+    // project's experiments), accepted where BusLinesMayGather is set; the same two lines sharing a run
+    // anywhere else are still one line to the eye, whatever it is set to.
+    private const string TwoSignals = """
+          D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+          D.Two d annotation(Placement(transformation(extent={{-50,30},{-30,50}})));
+          D.Bus bus annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+        """;
+
+    private const string GatheredIntoTheBus = """
+          connect(b.n, bus.x) annotation(Line(points={{-30,0},{30,0}}));
+          connect(d.n, bus.y) annotation(Line(points={{-30,40},{10,40},{10,0},{30,0}}));
+        """;
+
+    private const string SharingARunAwayFromTheBus = """
+          connect(b.n, bus.x) annotation(Line(points={{-30,0},{-10,0},{-10,20},{20,20},{20,0},{32,0}}));
+          connect(d.n, bus.y) annotation(Line(points={{-30,40},{-5,40},{-5,20},{15,20},{15,-5},{32,-5}}));
+        """;
+
+    private static List<Finding> CheckGathering(string model, bool busLinesMayGather)
+    {
+        var graph = Load(model);
+        var settings = new StyleCheckingSettings { BusLinesMayGather = busLinesMayGather };
+        settings.RuleSeverities[RuleIds.LineAlongAnotherLine] = RuleSeverity.Warning;
+        return GraphAnalysisRunner.Run(
+            new GraphAnalysisContext(graph, settings, [.. graph.ModelNodes.Where(m => m.Id == "Test")]),
+            [new DiagramLineAnalyzer()]);
+    }
+
+    [Fact]
+    public void LinesOfTwoSignals_GatheredIntoTheirBus_AreAlongEachOther_ByDefault()
+    {
+        Assert.False(new StyleCheckingSettings().BusLinesMayGather);
+        var finding = Assert.Single(CheckGathering(Model(TwoSignals, GatheredIntoTheBus), busLinesMayGather: false));
+        Assert.Equal("bus.y, d.n", finding.ElementPath);
+    }
+
+    [Fact]
+    public void LinesOfTwoSignals_GatheredIntoTheirBus_AreAccepted_WhereTheSettingSaysSo()
+    {
+        Assert.Empty(CheckGathering(Model(TwoSignals, GatheredIntoTheBus), busLinesMayGather: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LinesOfTwoSignals_SharingARunAwayFromTheirBus_AreAlongEachOther_WhateverTheSetting(bool busLinesMayGather)
+    {
+        var finding = Assert.Single(CheckGathering(Model(TwoSignals, SharingARunAwayFromTheBus), busLinesMayGather));
+        Assert.Equal("bus.y, d.n", finding.ElementPath);
+    }
+
+    [Fact]
+    public void TheSetting_ChangesWhatACheckReports()
+    {
+        Assert.True(new StyleCheckingSettings { BusLinesMayGather = true }.ChecksDifferFrom(new StyleCheckingSettings()));
+    }
+
     [Fact]
     public void AComponentOfAReplaceableClass_IsNotJudgedForWhereTheLineEnds()
     {

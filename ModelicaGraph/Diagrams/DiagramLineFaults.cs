@@ -102,7 +102,28 @@ public static class DiagramLineFaults
     private const double Epsilon = 1e-6;
 
     /// <summary>One connection's drawn line, with what it connects.</summary>
-    private sealed record Drawn(string PortA, string PortB, string Net, IReadOnlyList<DiagramPoint> Points);
+    /// <param name="BusEnds">Each end that is on a bus, with the bus (<see cref="ConnectorLocator.BusOf"/>).</param>
+    private sealed record Drawn(string PortA, string PortB, string Net, IReadOnlyList<DiagramPoint> Points,
+        IReadOnlyList<(string Bus, DiagramPoint End)> BusEnds);
+
+    /// <summary>
+    /// Whether two lines' shared run is the way into a bus both of them end on: lines carrying different
+    /// signals of one expandable connector share the last units into it as a house style, and a person
+    /// reads that as signals gathering into the bus, not as one connection (a 2026-12 session's report:
+    /// 21 such findings in a project's experiments). The run must reach where one of them ends on the
+    /// bus, so two signals' lines sharing a run anywhere else are still reported. Asked only where the
+    /// repository accepts the style (<c>StyleCheckingSettings.BusLinesMayGather</c>): by default each
+    /// signal is its own connection, and lines that look like one are one fault.
+    /// </summary>
+    private static bool IntoOneBus(
+        IReadOnlyList<(string Bus, DiagramPoint End)> mine, IReadOnlyList<(string Bus, DiagramPoint End)> theirs,
+        (DiagramPoint From, DiagramPoint To) run)
+        => mine.Any(m => theirs.Any(t => t.Bus == m.Bus && (OnRun(m.End, run) || OnRun(t.End, run))));
+
+    // A point on an axis-aligned run, its ends included, within a unit across it.
+    private static bool OnRun(DiagramPoint p, (DiagramPoint From, DiagramPoint To) run)
+        => p.X >= Math.Min(run.From.X, run.To.X) - EndTolerance && p.X <= Math.Max(run.From.X, run.To.X) + EndTolerance
+           && p.Y >= Math.Min(run.From.Y, run.To.Y) - EndTolerance && p.Y <= Math.Max(run.From.Y, run.To.Y) + EndTolerance;
 
     /// <summary>The faults of <paramref name="classCode"/>'s own connections, in the order of its connects.</summary>
     /// <param name="graph">The graph the class and its bases are in.</param>
@@ -110,8 +131,12 @@ public static class DiagramLineFaults
     /// <param name="classCode">The class's text, which may be part-way through an edit.</param>
     /// <param name="types">What a run over a graph that does not change already knows about each
     /// component's class, or null to read every class afresh (<see cref="DiagramTypeCache"/>).</param>
+    /// <param name="busLinesMayGather">Whether lines to different signals of one bus may share their way
+    /// into it (<c>StyleCheckingSettings.BusLinesMayGather</c>); a shared run anywhere else is still
+    /// <see cref="OnAnotherLine"/>.</param>
     public static IReadOnlyList<DiagramLineFault> Find(
-        DirectedGraph graph, string classId, string classCode, DiagramTypeCache? types = null)
+        DirectedGraph graph, string classId, string classCode, DiagramTypeCache? types = null,
+        bool busLinesMayGather = false)
     {
         // The locator reads the class's text once for its connects, which the nets and lines share.
         var locator = new ConnectorLocator(graph, classId, classCode, types: types);
@@ -170,6 +195,20 @@ public static class DiagramLineFaults
 
         bool IsRecovered(string component)
             => locator.EffectiveComponentType(component) is { IsExternalStub: true };
+
+        // The ends of a line that are on a bus: the first point is the start port's, the last the end's.
+        // None unless lines may gather into a bus, so IntoOneBus excuses nothing and no bus is looked up.
+        List<(string Bus, DiagramPoint End)> BusEnds(string startPort, string endPort, IReadOnlyList<DiagramPoint> points)
+        {
+            var ends = new List<(string, DiagramPoint)>();
+            if (!busLinesMayGather)
+                return ends;
+            if (locator.BusOf(startPort) is { } startBus)
+                ends.Add((startBus, points[0]));
+            if (locator.BusOf(endPort) is { } endBus)
+                ends.Add((endBus, points[^1]));
+            return ends;
+        }
 
         // A component MLQT cannot see is no obstacle it can judge: its Placement box says nothing of
         // what it draws, and an icon may fill a third of it.
@@ -272,10 +311,10 @@ public static class DiagramLineFaults
                 }
             }
 
-            var drawn = new Drawn(portA, portB, net, points);
+            var drawn = new Drawn(portA, portB, net, points, BusEnds(startPort, endPort, points));
             foreach (var other in lines.Where(l => l.Net != drawn.Net))
             {
-                if (Overlap(drawn.Points, other.Points) is { } run)
+                if (Overlap(drawn.Points, other.Points) is { } run && !IntoOneBus(drawn.BusEnds, other.BusEnds, run))
                     faults.Add(new DiagramLineFault(portA, portB, OnAnotherLine, $"connect({other.PortA}, {other.PortB})",
                         $"the line runs along connect({other.PortA}, {other.PortB})'s line from {P(run.From)} to {P(run.To)}, so it reads as one connection", line));
             }
@@ -283,7 +322,10 @@ public static class DiagramLineFaults
             // of the class's own along one is this line's fault, whatever the text order.
             foreach (var (otherA, otherB, baseId, otherPoints) in inherited)
             {
-                if (nets.Of(otherA) != net && Overlap(drawn.Points, otherPoints) is { } run)
+                // Which end is which port's is not known for a base's line, so each end is taken for
+                // either port's: only a bus both lines end on can excuse the run.
+                var otherEnds = BusEnds(otherA, otherB, otherPoints).Concat(BusEnds(otherB, otherA, otherPoints)).ToList();
+                if (nets.Of(otherA) != net && Overlap(drawn.Points, otherPoints) is { } run && !IntoOneBus(drawn.BusEnds, otherEnds, run))
                     faults.Add(new DiagramLineFault(portA, portB, OnAnotherLine, $"connect({otherA}, {otherB})",
                         $"the line runs along connect({otherA}, {otherB})'s line, inherited from '{baseId}', from {P(run.From)} to {P(run.To)}, so it reads as one connection", line));
             }

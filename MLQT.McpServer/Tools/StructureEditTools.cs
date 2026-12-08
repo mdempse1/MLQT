@@ -385,7 +385,7 @@ public sealed class StructureEditTools
                           "line's points.");
             // A way round the components may still lie along another connection's line, where every way
             // that keeps off the other lines is shut (the router's last try): say so, as the image shows it.
-            else if (RouteFaults.Find(_libraries, classId, newClassCode)
+            else if (RouteFaults.Find(_libraries, classId, newClassCode, _session)
                          .Where(f => ConnectionLineAnnotator.Joining(a, b)(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, []))
                                      && f.Kind is RouteFaults.ThroughComponent or RouteFaults.OnAnotherLine)
                          .ToList() is { Count: > 0 } faults)

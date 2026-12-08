@@ -53,6 +53,19 @@ public class StyleSettingsCoverageTests
         Assert.Empty(settings.AcceptedToolBuiltIns);  // empty is a value: accept none
     }
 
+    [Fact]
+    public void BusLinesMayGather_RoundTrips_AndOnlyNullLeavesItAlone()
+    {
+        var settings = new StyleCheckingSettings { BusLinesMayGather = true };
+        Assert.True(StyleSettingsInput.From(settings).BusLinesMayGather);
+
+        new StyleSettingsInput { CheckLinesAlongOtherLines = true }.ApplyTo(settings);
+        Assert.True(settings.BusLinesMayGather);  // not mentioned: kept
+
+        new StyleSettingsInput { BusLinesMayGather = false }.ApplyTo(settings);
+        Assert.False(settings.BusLinesMayGather);
+    }
+
     // ---- the catalog guard (B38) --------------------------------------------------------------
 
     [Fact]

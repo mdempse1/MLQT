@@ -494,6 +494,17 @@
                         library that has to load in any tool.
                     </MudText>
                 }
+                else if (rule.Id == RuleIds.LineAlongAnotherLine && SelectedSettings.CheckLinesAlongOtherLines)
+                {
+                    <MudSwitch @bind-Value="SelectedSettings.BusLinesMayGather" Color="Color.Primary" Size="Size.Small"
+                        Label="Accept lines to different bus signals sharing their way into the bus" />
+                    <MudText Typo="Typo.caption" Class="mb-2 ml-2">
+                        Each signal of an expandable connector is a connection of its own, so lines to two signals
+                        drawn along the same stretch are reported, as two lines that read as one. Some libraries
+                        draw every bus that way, the signals' lines joining for the last stretch into it: switch
+                        this on to accept that. A stretch they share anywhere else is still reported.
+                    </MudText>
+                }
                 else if (rule.Id == RuleIds.PackageOrder && SelectedSettings.CheckPackageOrder)
                 {
                     <MudSwitch @bind-Value="SelectedSettings.PackageOrderMatchesDymola" Color="Color.Primary" Size="Size.Small"

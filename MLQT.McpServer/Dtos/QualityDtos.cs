@@ -103,6 +103,10 @@ public sealed class StyleSettingsInput
     public bool? CheckComponentsOutsideDiagram { get; set; }
     [Description("Reports two components placed over each other on the diagram, one a base class places included.")]
     public bool? CheckComponentOverlaps { get; set; }
+    [Description("For checkLinesAlongOtherLines: true accepts lines to different signals of one expandable bus " +
+                 "sharing their last stretch into it, a house style; false, the default, reports them, each signal " +
+                 "being its own connection. A shared run anywhere else is reported either way. Leave out to keep it.")]
+    public bool? BusLinesMayGather { get; set; }
 
     [Description("The tools whose own built-in functions and flags checkUndeclaredNames accepts as declared: " +
                  "\"Dymola\" (classDirectory(), Advanced.* and Hidden.* flags, Dymola_AST_*), \"OpenModelica\" " +
@@ -204,6 +208,9 @@ public sealed class StyleSettingsInput
         // Empty is a value here - "accept no tool's built-ins" - so only null leaves it alone.
         if (AcceptedToolBuiltIns is not null)
             s.AcceptedToolBuiltIns = AcceptedToolBuiltIns.ToList();
+
+        if (BusLinesMayGather is { } gather)
+            s.BusLinesMayGather = gather;
     }
 
     /// <summary>A fresh, full settings object from this input (default naming/SVN config). Rules the
@@ -233,6 +240,7 @@ public sealed class StyleSettingsInput
         {
             SpellCheckLanguages = s.SpellCheckLanguages?.ToList(),
             AcceptedToolBuiltIns = s.AcceptedToolBuiltIns.ToList(),
+            BusLinesMayGather = s.BusLinesMayGather,
         };
 
         foreach (var toggle in _toggles)
