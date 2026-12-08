@@ -458,6 +458,9 @@ and where each connector is placed, as MLQT draws the diagram. A component's con
 it, including those placed outside its icon's extent, so a line run between a block's input triangles
 and its icon runs through the block. Lines to different signals of an expandable bus are different
 connections, so two of them drawn along each other are a finding; lines to the same signal may share.
+A library whose house style gathers lines to different signals into the bus along one last stretch
+sets [Lines gathered into a bus](#lines-gathered-into-a-bus), and only lines that share their way
+away from the bus are then reported.
 A `connect` with no `Line` is not a finding, because Modelica allows one. Several things are left
 alone because MLQT cannot be sure of them:
 
@@ -487,18 +490,22 @@ component the extending class declares. The extending class can only move that c
 finding is on the component's declaration, and an `__MLQT(suppress="...")` on that declaration waives
 it. Anything else is waived on the class, since a `connect` cannot carry an annotation of its own.
 
-![Screenshot: The Code Review tab showing a class with one finding from each MLQT.Diagram rule: a line through a component, a line along another connection's line, a line ending off its connector and a diagonal line, each on its connect equation.](Images/settings-reference-9.png)
+![Screenshot: The Code Review tab showing a class with one finding from each of the four MLQT.Diagram line rules: a line through a component, a line along another connection's line, a line ending off its connector and a diagonal line, each on its connect equation.](Images/settings-reference-9.png)
 
 Over the Modelica Standard Library 4.1.0 the rules report 225 findings: 149 lines off their
 connectors (132 of them the transformers' lines to `core`, drawn to the edge of its icon rather than
 to its connectors at the corners), 52 along another line (39 of them lines to different signals of a
-bus drawn as one trunk, in the robot and battery examples), 19 through a component and 5 diagonal.
+bus drawn as one trunk, in the robot and battery examples; with lines gathered into a bus accepted,
+20 along another line remain), 19 through a component and 5 diagonal.
 Over Buildings, with MSL loaded, they report 1,183: 731 along another line, mostly control diagrams
 that run several signal lines down one shared vertical or into a bus, 368 through a component, 82
 off their connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 871, every
 one of them among the 1,183. A library that draws lines to an icon's edge on purpose can turn
-`MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four rules add about 2
-seconds to a check that otherwise takes about 3.
+`MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four line rules add about 2
+seconds to a check that otherwise takes about 3. The two placement rules,
+`MLQT.Diagram.ComponentOutsideDiagram` and `MLQT.Diagram.ComponentOverlap`, judge components'
+`Placement` boxes rather than lines, report 164 findings over MSL (31 outside, 133 overlaps) and add
+no time that can be measured.
 
 ⊘ **What counts as obsolete, and who is told.** A class is obsolete when it carries the `obsolete`
 annotation itself — a short class such as `type OldAngle = Real(...) annotation(obsolete="...")`
