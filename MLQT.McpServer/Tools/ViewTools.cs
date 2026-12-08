@@ -20,7 +20,7 @@ namespace MLQT.McpServer.Tools;
 /// <summary>
 /// "Views" over a class — token-efficient projections so an agent can learn how to USE a class, or
 /// what it CONTAINS, without reading its full source. mlqt_get_class's interface view (public API), mlqt_get_class's elements view
-/// (every declaration), mlqt_get_class's documentation view (prose), and mlqt_check's references check (undefined names).
+/// (every declaration, protected ones only when asked), mlqt_get_class's documentation view (prose), and mlqt_check's references check (undefined names).
 /// All are read-only and need only a loaded library (not mlqt_dependencies).
 /// </summary>
 [Obfuscation]

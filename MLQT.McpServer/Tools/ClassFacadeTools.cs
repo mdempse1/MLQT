@@ -58,8 +58,9 @@ public sealed class ClassFacadeTools
                  "Answers the views asked for (default info and source). Views:'info' (kind, file, description, parent and children), 'source' (the code; " +
                  "annotations hidden unless includeAnnotations=true - copy edit text with them shown; lines holding only " +
                  "annotations are then cut, so its line numbers are not a finding's modelLine - ask with them to find a line by number), " +
-                 "'interface' (how to use it: parameters, connectors, extends, inherited members included), " +
-                 "'elements' (every declaration, with defaults, modifications and comments), 'behavior' " +
+                 "'interface' (how to use it: its public parameters, connectors and extends, inherited members included; never protected ones), " +
+                 "'elements' (each declaration, with defaults, modifications and comments; public only unless includeProtected=true, " +
+                 "which is how to see protected parameters), 'behavior' " +
                  "(equations and algorithms, and each base class's, nearest first), 'connections' (its connect equations), 'documentation' (its Info " +
                  "and revisions, and its base classes' Info, nearest first), 'layout' (component placements on the diagram, and what is wrong with the connection lines) and 'resources' (the files it " +
                  "loads). Each class answers each view as the view's own tool would, an error included; an " +

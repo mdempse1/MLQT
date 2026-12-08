@@ -163,8 +163,9 @@ public sealed class GuidanceTools
               library limits it to one library.
 
             Understand how to USE a class without reading its source (cheap):
-              mlqt_get_class with views ['interface', 'documentation']. 'elements' is the full declaration
-              list. Far smaller than the source — see the 'views' topic. Several classes go in one call.
+              mlqt_get_class with views ['interface', 'documentation']. 'interface' is the public members
+              only; 'elements' with includeProtected=true is the full declaration list, protected parameters
+              included. Far smaller than the source — see the 'views' topic. Several classes go in one call.
 
             Understand the impact of changing a class:
               mlqt_dependencies(classIds, 'used_by') for direct dependents, with transitive=true for the
@@ -273,6 +274,7 @@ public sealed class GuidanceTools
             - 'interface': the PUBLIC interface — settable parameters (name/type/default/description),
               connectors (with causality input/output and flow/stream), extends base classes, and for a
               function its input/output signature. The best first read to learn how to USE a class.
+              Protected members are never in it, whatever includeProtected says: use 'elements' for those.
               An array carries arraySubscripts, its dimensions as written ('[nin]', '[:]', '[3, 2]');
               a member without it is a scalar.
               Members INHERITED via extends are merged in and each marked with its base class in
