@@ -84,7 +84,8 @@ public sealed class EditClassTools
                  "too, use mlqt_refactor_class's rename_component instead. An extends clause, an import or " +
                  "an algorithm statement is a replace. The others: add_component{type,name,modifier?,description?," +
                  "visibility?,prefix?,condition?,constrainedBy?,comment?} (prefix: parameter, input, flow...; " +
-                 "condition: the if-expression of a conditional component), remove_component{name} (takes its " +
+                 "condition: the if-expression of a conditional component; an array's name carries its dimensions, " +
+                 "wheelShape[4]), remove_component{name} (takes its " +
                  "connections with it), set_component_modifier{name,modifier}, add_equation{equation,comment?}, " +
                  "add_connection{portA,portB,comment?} (refuses incompatible connectors, and draws the line), " +
                  "remove_connection{portA,portB}, " +
