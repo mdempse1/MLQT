@@ -2303,6 +2303,7 @@ public partial class MainLayout : IDisposable
                     // this path has behaved this way since it was written. AddRepositoryDialog has
                     // already started style checking for the new repository by the time it closes, so
                     // that work is inside the same wait rather than left running behind the dialog.
+                    ShowStepsDoneByAddRepositoryDialog();
                     _startupProcessRunning = true;
                     _step3running = true;
                     _step3color = Color.Success;
@@ -2351,6 +2352,31 @@ public partial class MainLayout : IDisposable
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Sets the rows of the six-step dialog this path does not run, before it is shown for a
+    /// repository just added.
+    /// </summary>
+    /// <remarks>
+    /// The dialog shows whatever the rows last held. After a startup or a project switch that was
+    /// six green circles, so the rows this path leaves alone looked done; in a project created from
+    /// the project selection dialog nothing had run, and "Loading libraries" and "Formatting modified
+    /// files" sat there in their initial colour while the analysis rows spun and finished. The
+    /// libraries were loaded by <see cref="AddRepositoryDialog"/>, and <c>AddRepositoryAsync</c>
+    /// started the file monitor, so those rows are complete. Nothing formats the new repository's
+    /// modified files on this path, so that row is shown as not run, as a deferred step is.
+    /// Not <see cref="ResetStartupSteps"/>: that also forgets the formatting pipeline's record of
+    /// its own writes and the deferred-analysis state, which belong to the project, not the dialog.
+    /// </remarks>
+    private void ShowStepsDoneByAddRepositoryDialog()
+    {
+        _step1running = false;
+        _step1color = Color.Success;
+        _step2running = false;
+        _step2color = Color.Default;
+        _step6running = false;
+        _step6color = Color.Success;
     }
 
     private void ApplyThemeFromSettings(UISettings uiSettings)
