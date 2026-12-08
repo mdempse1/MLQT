@@ -286,12 +286,20 @@ public sealed class DiagramTools
                       "without regard to them: move a component to open a way, or set its points with set_connection_points.");
         if (outcome.LeftAlone.Count > 0)
             notes.Add($"Left as written: {string.Join("; ", outcome.LeftAlone)}.");
+        var before = onlyBroken ? RouteFaults.Find(_libraries, classId, ctx.ClassCode) : [];
         // A base's line through one of the class's own components cannot be routed here.
-        if (onlyBroken
-            && RouteFaults.Find(_libraries, classId, ctx.ClassCode)
-                .Where(f => !connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
+        if (before.Where(f => !connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
                 .ToList() is { Count: > 0 } inheritedFaults)
             notes.Add($"Not this class's to route: {string.Join("; ", inheritedFaults.Select(f => $"connect({f.PortA}, {f.PortB}): {f.Detail}"))}.");
+        // An end off its connector, or a diagonal, is not this call's to mend (decision 2 of the routing
+        // design), and an agent left about twenty such lines believing every line had been seen to (a
+        // 2026-12 session's report): name them, and the call that does route them.
+        if (before.Where(f => f.Kind is RouteFaults.EndOffConnector or RouteFaults.Diagonal
+                              && connects.Any(ConnectionLineAnnotator.Joining(f.PortA, f.PortB)))
+                .Select(f => $"connect({f.PortA}, {f.PortB})").Distinct().ToList() is { Count: > 0 } offOrDiagonal)
+            notes.Add($"Left as drawn, since this call routes only lines through a component, along another line or with " +
+                      $"no points: {offOrDiagonal.Count} with an end off its connector or a diagonal segment " +
+                      $"({string.Join(", ", offOrDiagonal)}). Route one with portA and portB, or a component's with name.");
         if (newClassCode != ctx.ClassCode
             && RouteFaults.Find(_libraries, classId, newClassCode)
                 .Where(f => outcome.Changed.Contains($"connect({f.PortA}, {f.PortB})")).ToList() is { Count: > 0 } left)

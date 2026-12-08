@@ -91,7 +91,8 @@ public sealed class EditClassTools
                  "set_component_placement{name,x1,y1,x2,y2,rotation?} (brings its lines along, routing again any " +
                  "that would then cross a component), route_connections{portA?,portB?,name?} (routes again one " +
                  "connection, or every connection of component name; given neither, only the lines that cross a " +
-                 "component, lie on another connection's line or have none), set_connection_points{portA,portB," +
+                 "component, lie on another connection's line or have none, naming those with an end off its connector or a " +
+                 "diagonal, which it leaves), set_connection_points{portA,portB," +
                  "points} (points: [[x,y],...], to fine-tune a line; says if it then breaks a rule), " +
                  "set_class_description{description}, " +
                  "set_component_description{name,description}, set_class_documentation{info?,revisions?}, " +
