@@ -283,6 +283,8 @@ public sealed record StyleFindingDto(
 /// </summary>
 /// <param name="Note">Set when some findings are layout rules the formatter fixes, on classes whose
 /// writes are not formatted - so mlqt_format, not a hand edit, is what fixes them.</param>
+/// <param name="Counts">With summary=true: the findings counted by rule and by class, in place of the
+/// findings themselves.</param>
 public sealed record CheckResult(
     int ModelsChecked,
     int FindingCount,
@@ -290,7 +292,17 @@ public sealed record CheckResult(
     bool Truncated,
     BaselineSummary? Baseline = null,
     IReadOnlyList<string>? BaselineWarnings = null,
-    string? Note = null);
+    string? Note = null,
+    FindingCounts? Counts = null);
+
+/// <summary>Findings counted by rule id and by class, most first: what a library-wide check is worth
+/// reading before any one finding.</summary>
+public sealed record FindingCounts(
+    IReadOnlyList<FindingTally> ByRule,
+    IReadOnlyList<FindingTally> ByClass);
+
+/// <summary>One rule id or class, and how many findings it has.</summary>
+public sealed record FindingTally(string Name, int Count);
 
 /// <summary>
 /// Every finding of a check counted by where it stands against the baseline, and how many the view
@@ -331,13 +343,15 @@ public sealed record FindingItem(
     string? Status = null);
 
 /// <param name="Note">As <see cref="CheckResult.Note"/>, over every finding the filters kept.</param>
+/// <param name="Counts">As <see cref="CheckResult.Counts"/>.</param>
 public sealed record FindingsResult(
     int Total,
     int Offset,
     int Count,
     IReadOnlyList<FindingItem> Items,
     IReadOnlyList<string>? BaselineWarnings = null,
-    string? Note = null);
+    string? Note = null,
+    FindingCounts? Counts = null);
 
 /// <param name="Note">That no layout option was on, so the format reordered nothing; null otherwise.</param>
 public sealed record FormatCodeResult(

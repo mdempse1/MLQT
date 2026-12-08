@@ -28,7 +28,8 @@ internal static class CodeSearch
 
     public static object Run(
         ILibraryDataService libraries, string query, bool regex, bool ignoreCase, string? libraryId,
-        int limit, int offset, CancellationToken cancellationToken = default)
+        int limit, int offset, CancellationToken cancellationToken = default,
+        int maxCharacters = ReplyBudget.DefaultCharacters)
     {
         if (string.IsNullOrEmpty(query))
             return new ToolError("query must be the text to look for in the code.");
@@ -105,7 +106,11 @@ internal static class CodeSearch
             return new ToolError("The regular expression took too long on a line; simplify it.");
         }
 
-        return new CodeSearchResult(query, total, offset, items.Count, total > offset + items.Count, items);
+        // Cut to the reply's budget too: 200 lines were 50,553 characters, the file path repeated on each.
+        var shown = ReplyBudget.Take(items, maxCharacters);
+        var note = ReplyBudget.CutNote(shown.Count, items.Count, maxCharacters,
+            $"The next page starts at offset {offset + shown.Count}.");
+        return new CodeSearchResult(query, total, offset, shown.Count, total > offset + shown.Count, shown, note);
     }
 
     /// <summary>

@@ -53,6 +53,7 @@ public sealed class FindTools
         [Description("For 'code': ignore case. Default false, since Modelica is case-sensitive.")] bool ignoreCase = false,
         [Description("Most results to return (default 50).")] int limit = 50,
         [Description("Results to skip, for the next page (default 0). For 'name' with no query, and 'code'.")] int offset = 0,
+        [Description("For 'code': " + ReplyBudget.Parameter)] int? maxCharacters = null,
         CancellationToken cancellationToken = default)
     {
         switch (match?.Trim().ToLowerInvariant())
@@ -76,7 +77,8 @@ public sealed class FindTools
                 if (ToolDiagnostics.RequireLibrary(_libraries, "searching code") is { } noLib)
                     return noLib;
                 return CodeSearch.Run(_libraries, query ?? string.Empty, regex, ignoreCase, library,
-                    Math.Clamp(limit, 1, CodeSearch.MaxLimit), Math.Max(offset, 0), cancellationToken);
+                    Math.Clamp(limit, 1, CodeSearch.MaxLimit), Math.Max(offset, 0), cancellationToken,
+                    ReplyBudget.Of(maxCharacters));
             default:
                 return new Dtos.ToolError($"match must be 'name', 'text', 'interface' or 'code', not '{match}'.");
         }

@@ -5,6 +5,7 @@ namespace MLQT.McpServer.Dtos;
 public sealed record CodeSearchItem(string ClassId, int Line, string? FilePath, int? FileLine, string Text);
 
 /// <summary>The lines found, a page at a time: <c>Total</c> counts them all, <c>Truncated</c> says more
-/// follow the page.</summary>
+/// follow the page, and <c>Note</c> says when the reply's character budget, not the limit, ended it.</summary>
 public sealed record CodeSearchResult(
-    string Query, int Total, int Offset, int Returned, bool Truncated, IReadOnlyList<CodeSearchItem> Items);
+    string Query, int Total, int Offset, int Returned, bool Truncated, IReadOnlyList<CodeSearchItem> Items,
+    string? Note = null);

@@ -179,7 +179,9 @@ public sealed class GuidanceTools
               mlqt_style_settings -> enable rules -> mlqt_check(libraryId) -> mlqt_list_findings.
               Parse errors are available from mlqt_list_findings immediately after loading (no check needed).
               mlqt_check on a library answers with a COUNT and a sample, not the findings: findingCount is
-              the real total and findings holds only the first 200 (truncated says so). Read the rest through
+              the real total and findings holds only the first 200, cut further to 30000 characters (truncated
+              and note say so). Start with summary=true, which counts them by rule and by class, then narrow
+              with ruleId and classPrefix. Read the rest through
               mlqt_list_findings, and narrow before you page — a real library runs to tens of thousands, which
               is worth nothing to you as a list. See the 'style' topic for how to page and what to filter
               on; if what you actually want is the whole set in a file, the mlqt CLI writes it in one go
@@ -568,12 +570,15 @@ public sealed class GuidanceTools
 
             Reading them all, when you really need to:
             - mlqt_list_findings pages. limit defaults to 100 and is capped at 1000 (a larger value is clamped
-              silently, not refused); offset skips. The result carries total (after filtering, before
-              paging), offset, count and items — loop until offset >= total.
+              silently, not refused); offset skips. A page is also cut to maxCharacters (default 30000),
+              and its note names the offset the next page starts at. The result carries total (after
+              filtering, before paging), offset, count and items — loop until offset + count >= total.
             - Order is by class id then line, applied before paging, so pages do not overlap or skip. It
               is recomputed per call, so do not run a check between pages.
-            - Prefer narrowing to paging. severity for triage, classId to work on one class, source to
-              separate parse errors from style findings.
+            - Prefer narrowing to paging. summary=true first, for counts by rule and by class; then ruleId
+              (a rule id, or the start of one: 'MLQT.Diagram.') and classPrefix (a package and everything in
+              it), severity for triage, classId to work on one class, source to separate parse errors from
+              style findings.
             - For a genuine full dump, use the CLI rather than this server: `mlqt check <lib> --format
               json --out findings.json` runs the same pipeline to the same counts and adds Fingerprint,
               which is what writing or updating a baseline needs. There is no bulk export here.
