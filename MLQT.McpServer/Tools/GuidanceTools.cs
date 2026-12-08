@@ -368,7 +368,8 @@ public sealed class GuidanceTools
               condition?} covers the full declaration: visibility 'protected' (a protected section is created
               if absent); prefix for keywords like 'parameter', 'constant', 'replaceable', 'final',
               'inner'/'outer', 'flow'/'stream' (space-separated in Modelica order); constrainedBy for a
-              replaceable's constraining clause; condition for a conditional 'if <expr>' component.
+              replaceable's constraining clause; condition for a conditional 'if <expr>' component; an
+              array is named with its dimensions, as declared: name 'wheelShape[4]'.
               remove_component{name} also removes every connect() naming the component (nested ones
               included) and lists them in its note; other equations using it are left for you to change.
               set_component_modifier{name, modifier}; add_extends{baseType}; add_import{import};
@@ -494,7 +495,14 @@ public sealed class GuidanceTools
             has a diagonal, or is missing - with coordinates. route_connections with no fields mends the
             first, second and last kinds; an empty list means every line is sound. To find such lines across
             a whole library, turn on the MLQT.Diagram.* rules with mlqt_style_settings and run mlqt_check:
-            they are the same report, less the missing lines. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
+            they are the same report, less the missing lines. Where components are placed is not in
+            routeFaults: MLQT.Diagram.ComponentOutsideDiagram (beyond the diagram's coordinate system) and
+            MLQT.Diagram.ComponentOverlap (over another component, an inherited one included) report it -
+            turn them on with mlqt_style_settings and run mlqt_check after placing components, rather than
+            finding stacked icons in the image. Lines to different signals of one bus are different
+            connections, so two that share their last stretch into the bus lie on another line; a library
+            whose house style draws buses that way sets busLinesMayGather with mlqt_style_settings, and
+            routeFaults, route_connections and the check then accept it. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
             shortest connection first and the others follow its trunk. The image marks with a dot each
             point where a fan-out's lines part; the dot is the picture's only, nothing is written for it.
 
