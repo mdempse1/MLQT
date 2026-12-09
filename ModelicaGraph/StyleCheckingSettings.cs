@@ -225,6 +225,7 @@ public class StyleCheckingSettings
         // Changes which package.order findings are reported, so the answer differs even though no
         // rule was switched on or off.
         PackageOrderMatchesDymola != other.PackageOrderMatchesDymola ||
+        BusLinesMayGather != other.BusLinesMayGather ||
         // Which tools' built-ins count as declared, the same kind of modifier.
         !AcceptedToolBuiltIns.Order(StringComparer.OrdinalIgnoreCase)
             .SequenceEqual(other.AcceptedToolBuiltIns.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase) ||
@@ -747,6 +748,30 @@ public class StyleCheckingSettings
     {
         get => IsRuleEnabled(RuleIds.DiagonalLine);
         set => SetRuleEnabled(RuleIds.DiagonalLine, value);
+    }
+
+    /// <summary>
+    /// Accept lines to different signals of one expandable connector sharing their way into it, as
+    /// signals gathered into a bus - a house style some libraries draw every bus in - rather than
+    /// report them as <c>MLQT.Diagram.LineAlongAnotherLine</c>. Off, the default, each signal is its
+    /// own connection, and lines that look like one are reported, as the MCP server's router never draws
+    /// them. A shared run anywhere but the last stretch into the bus is reported either way.
+    ///
+    /// <para>A modifier on the rule, as <see cref="PackageOrderMatchesDymola"/> is on its own. The MCP
+    /// server's layout view and a plain <c>route_connections</c> read it too, so a class drawn in the
+    /// style is neither reported nor re-routed there.</para>
+    /// </summary>
+    public bool BusLinesMayGather { get; set; } = false;
+
+    public bool CheckComponentsOutsideDiagram
+    {
+        get => IsRuleEnabled(RuleIds.ComponentOutsideDiagram);
+        set => SetRuleEnabled(RuleIds.ComponentOutsideDiagram, value);
+    }
+    public bool CheckComponentOverlaps
+    {
+        get => IsRuleEnabled(RuleIds.ComponentOverlap);
+        set => SetRuleEnabled(RuleIds.ComponentOverlap, value);
     }
 
     /// <summary>

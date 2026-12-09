@@ -48,6 +48,8 @@ namespace MLQT.McpServer.Services;
 [JsonSerializable(typeof(FindingItem))]
 [JsonSerializable(typeof(FormatFailureItem))]
 [JsonSerializable(typeof(FindingsResult))]
+[JsonSerializable(typeof(FindingCounts))]
+[JsonSerializable(typeof(FindingTally))]
 [JsonSerializable(typeof(FormatClassResult))]
 [JsonSerializable(typeof(FormatCodeResult))]
 [JsonSerializable(typeof(FunctionSignatureView))]

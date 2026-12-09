@@ -99,6 +99,14 @@ public sealed class StyleSettingsInput
     public bool? CheckLineEndsOffConnectors { get; set; }
     [Description("Reports a connection line segment that is neither horizontal nor vertical.")]
     public bool? CheckDiagonalLines { get; set; }
+    [Description("Reports a component placed beyond the diagram's coordinate system. A connector of the class is not judged.")]
+    public bool? CheckComponentsOutsideDiagram { get; set; }
+    [Description("Reports two components placed over each other on the diagram, one a base class places included.")]
+    public bool? CheckComponentOverlaps { get; set; }
+    [Description("For checkLinesAlongOtherLines: true accepts lines to different signals of one expandable bus " +
+                 "sharing their last stretch into it, a house style; false, the default, reports them, each signal " +
+                 "being its own connection. A shared run anywhere else is reported either way. Leave out to keep it.")]
+    public bool? BusLinesMayGather { get; set; }
 
     [Description("The tools whose own built-in functions and flags checkUndeclaredNames accepts as declared: " +
                  "\"Dymola\" (classDirectory(), Advanced.* and Hidden.* flags, Dymola_AST_*), \"OpenModelica\" " +
@@ -169,6 +177,8 @@ public sealed class StyleSettingsInput
         new(RuleIds.LineAlongAnotherLine, i => i.CheckLinesAlongOtherLines, (i, v) => i.CheckLinesAlongOtherLines = v),
         new(RuleIds.LineEndOffConnector, i => i.CheckLineEndsOffConnectors, (i, v) => i.CheckLineEndsOffConnectors = v),
         new(RuleIds.DiagonalLine, i => i.CheckDiagonalLines, (i, v) => i.CheckDiagonalLines = v),
+        new(RuleIds.ComponentOutsideDiagram, i => i.CheckComponentsOutsideDiagram, (i, v) => i.CheckComponentsOutsideDiagram = v),
+        new(RuleIds.ComponentOverlap, i => i.CheckComponentOverlaps, (i, v) => i.CheckComponentOverlaps = v),
     ];
 
     /// <summary>The rules this input can set, for the test that holds it to <see cref="RuleCatalog"/>.</summary>
@@ -198,6 +208,9 @@ public sealed class StyleSettingsInput
         // Empty is a value here - "accept no tool's built-ins" - so only null leaves it alone.
         if (AcceptedToolBuiltIns is not null)
             s.AcceptedToolBuiltIns = AcceptedToolBuiltIns.ToList();
+
+        if (BusLinesMayGather is { } gather)
+            s.BusLinesMayGather = gather;
     }
 
     /// <summary>A fresh, full settings object from this input (default naming/SVN config). Rules the
@@ -227,6 +240,7 @@ public sealed class StyleSettingsInput
         {
             SpellCheckLanguages = s.SpellCheckLanguages?.ToList(),
             AcceptedToolBuiltIns = s.AcceptedToolBuiltIns.ToList(),
+            BusLinesMayGather = s.BusLinesMayGather,
         };
 
         foreach (var toggle in _toggles)
@@ -238,10 +252,13 @@ public sealed class StyleSettingsInput
 
 /// <param name="AcceptedSpellings">The words the repository's spell check accepts everywhere in it, from
 /// its <c>.mlqt/dictionary.txt</c> - empty with no repository, which has no such list.</param>
+/// <param name="Note">With no repository loaded, that these are the built-in defaults and not the
+/// repository's settings - an agent after a restart took them for its own, which they look like.</param>
 public sealed record StyleSettingsResult(
     string? RepositoryId,
     string? Repository,
     string Source,
+    string? Note,
     StyleSettingsInput Settings,
     IReadOnlyList<string> AcceptedSpellings);
 
@@ -283,6 +300,8 @@ public sealed record StyleFindingDto(
 /// </summary>
 /// <param name="Note">Set when some findings are layout rules the formatter fixes, on classes whose
 /// writes are not formatted - so mlqt_format, not a hand edit, is what fixes them.</param>
+/// <param name="Counts">With summary=true: the findings counted by rule and by class, in place of the
+/// findings themselves.</param>
 public sealed record CheckResult(
     int ModelsChecked,
     int FindingCount,
@@ -290,11 +309,22 @@ public sealed record CheckResult(
     bool Truncated,
     BaselineSummary? Baseline = null,
     IReadOnlyList<string>? BaselineWarnings = null,
-    string? Note = null);
+    string? Note = null,
+    FindingCounts? Counts = null);
+
+/// <summary>Findings counted by rule id and by class, most first: what a library-wide check is worth
+/// reading before any one finding.</summary>
+public sealed record FindingCounts(
+    IReadOnlyList<FindingTally> ByRule,
+    IReadOnlyList<FindingTally> ByClass);
+
+/// <summary>One rule id or class, and how many findings it has.</summary>
+public sealed record FindingTally(string Name, int Count);
 
 /// <summary>
 /// Every finding of a check counted by where it stands against the baseline, and how many the view
-/// asked for left out. <see cref="Unclassified"/> are findings of classes whose repository has no
+/// asked for left out - of the findings a ruleId and classPrefix kept, where the call gave them, as
+/// findingCount is. <see cref="Unclassified"/> are findings of classes whose repository has no
 /// baseline, which every view shows. Null on a result when no loaded repository has a baseline.
 /// </summary>
 public sealed record BaselineSummary(
@@ -331,13 +361,15 @@ public sealed record FindingItem(
     string? Status = null);
 
 /// <param name="Note">As <see cref="CheckResult.Note"/>, over every finding the filters kept.</param>
+/// <param name="Counts">As <see cref="CheckResult.Counts"/>.</param>
 public sealed record FindingsResult(
     int Total,
     int Offset,
     int Count,
     IReadOnlyList<FindingItem> Items,
     IReadOnlyList<string>? BaselineWarnings = null,
-    string? Note = null);
+    string? Note = null,
+    FindingCounts? Counts = null);
 
 /// <param name="Note">That no layout option was on, so the format reordered nothing; null otherwise.</param>
 public sealed record FormatCodeResult(

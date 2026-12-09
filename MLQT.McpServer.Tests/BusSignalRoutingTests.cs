@@ -166,6 +166,29 @@ public class BusSignalRoutingTests
     }
 
     [Fact]
+    public async Task InARepositoryAcceptingLinesGatheredIntoABus_TheyAreNeitherReportedNorRerouted()
+    {
+        using var host = new TestHost();
+        const string gathered = "connect(src.y1, bus.a) annotation (Line(points={{-18,12},{60,12},{60,0},{90,0}}));";
+        var package = Package.ReplaceLineEndings("\n").Replace("LINES", string.Join("\n    ", gathered,
+            "connect(src.y2, bus.b) annotation (Line(points={{-18,0},{90,0}}));"));
+        var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["P/package.mo"] = package });
+        var repo = (await host.Repositories.AddRepositoryAsync(dir, startMonitoring: false)).Repository!;
+        await host.Repositories.LoadLibrariesAsync(repo.Id);
+        var tools = new DiagramTools(host.Libraries, host.Resources, host.Session);
+
+        // The repository's settings decide, as its check does: off, the two read as one line.
+        Assert.Contains(RouteFaults.Find(host.Libraries, "P.Sys", Source(host), host.Session), f => f.Kind == RouteFaults.OnAnotherLine);
+
+        host.Repositories.GetRepository(repo.Id)!.StyleSettings!.BusLinesMayGather = true;
+        Assert.Empty(RouteFaults.Find(host.Libraries, "P.Sys", Source(host), host.Session));
+
+        // So a plain route_connections, which routes only lines at fault, leaves them as drawn.
+        ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("P.Sys", null, null, null));
+        Assert.Contains(gathered[..^1], Source(host));
+    }
+
+    [Fact]
     public void HandDrawnLinesToTheSameSignal_MayRunTogether()
     {
         using var host = new TestHost();

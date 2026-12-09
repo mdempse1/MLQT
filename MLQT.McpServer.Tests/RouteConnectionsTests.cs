@@ -89,6 +89,47 @@ public class RouteConnectionsTests
         Assert.Contains(Sound, Source(host));
     }
 
+    /// <summary>
+    /// A line whose end is off its connector is not the plain call's to mend (decision 2), but the answer
+    /// names it and how to route it: an agent left about twenty such lines believing every line had been
+    /// seen to (a 2026-12 session's report).
+    /// </summary>
+    [Fact]
+    public async Task GivenNothing_ALineWithAnEndOffItsConnector_IsLeft_AndNamed()
+    {
+        const string offEnd = "connect(s2.y, c.u) annotation (Line(points={{-39,-50},{-20,-50},{-20,20},{30,20}}, color={0,0,127}));";
+        using var host = new TestHost();
+        var tools = Load(host, offEnd);
+        Assert.Contains(Faults(host), f => f.Kind == RouteFaults.EndOffConnector);
+
+        var res = ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("R.Sys", null, null, null));
+
+        Assert.False(res.Changed);
+        Assert.Contains(offEnd, Source(host));
+        Assert.Contains("1 with an end off its connector or a diagonal segment (connect(s2.y, c.u))", res.Note);
+        Assert.Contains("Route one with portA and portB", res.Note);
+
+        // Named, it is routed.
+        ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("R.Sys", "s2.y", "c.u", null));
+        Assert.DoesNotContain(Faults(host), f => f.Kind == RouteFaults.EndOffConnector);
+    }
+
+    [Fact]
+    public async Task GivenNothing_ALineRoutedForAnotherFault_IsNotNamedAsLeft()
+    {
+        // Through blk and ending nine units short of a.u: routed for the first, which mends the second.
+        using var host = new TestHost();
+        var tools = Load(host, "connect(src.y, a.u) annotation (Line(points={{-39,0},{30,0}}, color={0,0,127}));");
+        Assert.Contains(Faults(host), f => f.Kind == RouteFaults.EndOffConnector);
+        Assert.Contains(Faults(host), f => f.Kind == RouteFaults.ThroughComponent);
+
+        var res = ToolAssert.Ok<StructureEditResult>(await tools.RouteConnections("R.Sys", null, null, null));
+
+        Assert.True(res.Changed);
+        Assert.Empty(Faults(host));
+        Assert.DoesNotContain("Left as drawn", res.Note ?? "");
+    }
+
     [Fact]
     public async Task GivenNothing_AConnectWithNoLine_OrALineWithNoPoints_IsDrawn()
     {

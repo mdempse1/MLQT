@@ -388,8 +388,39 @@ public sealed class ConnectorLocator
             || TypeResolver.Resolve(_graph, member.OwnerId, member.Element.Type, member.OwnerImports, _types?.Ancestors) is null;
     }
 
+    /// <summary>
+    /// The bus - an expandable connector - that <paramref name="portRef"/> ends on, as a path in the
+    /// class: a bus of the class's own (<c>chassisBus</c> for <c>chassisBus.speed</c>) or of one of its
+    /// components (<c>vehicle.controlBus</c> for <c>vehicle.controlBus.chassisBus.x</c>); null for a port
+    /// on no bus, or one whose type is not loaded.
+    /// </summary>
+    internal string? BusOf(string portRef)
+    {
+        var segments = ModelicaName.Segments(portRef);
+        if (segments.Count == 0)
+            return null;
+        var root = Bare(segments[0]);
+        if (IsExpandable(root))
+            return root;
+        if (segments.Count < 2 || IsPortUnknown(portRef) || EffectiveComponentType(root) is not { } type)
+            return null;
+        var key = root + "." + Bare(segments[1]);
+        if (_busOf.TryGetValue(key, out var known))
+            return known;
+        var member = ClassElementResolver
+            .Collect(_graph, type, includeProtected: false, includeInherited: true, _types?.Interfaces)
+            .FirstOrDefault(m => m.Element.Kind == ClassElementKind.Component
+                                 && string.Equals(m.Element.Name, Bare(segments[1]), StringComparison.Ordinal));
+        return _busOf[key] = member is not null
+            && TypeResolver.Resolve(_graph, member.OwnerId, member.Element.Type, member.OwnerImports, _types?.Ancestors) is { } memberType
+            && Completeness().IsExpandable(memberType)
+                ? key
+                : null;
+    }
+
     private readonly Dictionary<string, bool> _canSee = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _portUnknown = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _busOf = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether the component <paramref name="componentName"/> is declared <c>replaceable</c>, or with a

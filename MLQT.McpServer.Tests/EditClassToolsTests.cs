@@ -105,6 +105,61 @@ public class EditClassToolsTests
         string FileText2(TestHost h) { Load(h); return FileText(h, "P.Lag"); }
     }
 
+    /// <summary>
+    /// An exception no operation expected - thrown here by the reload after the file was written - is
+    /// answered with what it was and which operation, and the file is put back. It reached the agent as
+    /// "An error occurred invoking 'mlqt_edit_class'" alone (a 2026-12 session's report).
+    /// </summary>
+    [Fact]
+    public async Task AnUnexpectedException_IsReported_AndTheFileIsPutBack()
+    {
+        using var host = new TestHost();
+        Load(host);
+        var before = FileText(host, "P.Lag");
+        var throwing = ThrowingReload.Wrap(host.Libraries);
+        var tools = new EditClassTools(throwing, host.Repositories, host.CustomDictionary, host.DictionaryManager, host.Resources, host.Session);
+
+        var err = Assert.IsType<ToolError>(await tools.EditClass("P.Lag",
+            [Replace("T*der(y) = u - y;", "T*der(y) = 2*u - y;")]));
+
+        Assert.Contains("Operation 0 (replace) failed inside MLQT", err.Error);
+        Assert.Contains("InvalidOperationException", err.Error);
+        Assert.Contains("the reload broke", err.Error);
+        Assert.Contains("Nothing was changed", err.Error);
+        Assert.Equal(Written(before), FileText(host, "P.Lag"));
+    }
+
+    /// <summary>The session's libraries, but the first reload of a file throws.</summary>
+    public class ThrowingReload : System.Reflection.DispatchProxy
+    {
+        private MLQT.Services.Interfaces.ILibraryDataService _inner = null!;
+        private bool _thrown;
+
+        public static MLQT.Services.Interfaces.ILibraryDataService Wrap(MLQT.Services.Interfaces.ILibraryDataService inner)
+        {
+            var proxy = Create<MLQT.Services.Interfaces.ILibraryDataService, ThrowingReload>();
+            ((ThrowingReload)(object)proxy)._inner = inner;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(MLQT.Services.Interfaces.ILibraryDataService.ReloadFileAsync) && !_thrown)
+            {
+                _thrown = true;
+                throw new InvalidOperationException("the reload broke");
+            }
+            try
+            {
+                return method.Invoke(_inner, args);
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                throw ex.InnerException;
+            }
+        }
+    }
+
     [Fact]
     public async Task Replace_RefusesTextThatOccursMoreThanOnce()
     {

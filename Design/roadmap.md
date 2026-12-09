@@ -351,6 +351,12 @@ Each of these was looked at and deliberately left alone. Reopen one only with wh
   `Design/release-checklist.md`). The extractor records the redeclarations (`ClassElement.Redeclarations`) so nothing need
   be re-read if this is reopened; reopen with a library whose redeclared package gives one of its
   types a different unit.
+- **A measure of how tangled a diagram is.** An agent building a model asked for one score of a
+  diagram's lines - total length, or how many cross - to compare two layouts by. On 2026-12-08 the
+  agent's real problems were each given a finding instead: lines through or along something
+  (`MLQT.Diagram.*`), components off the canvas (`ComponentOutsideDiagram`) and stacked on each
+  other (`ComponentOverlap`). A score says a layout got worse, not where, and nothing in MLQT would
+  act on it. Reopen with a layout an agent made worse that none of the diagram rules reports.
 
 ---
 

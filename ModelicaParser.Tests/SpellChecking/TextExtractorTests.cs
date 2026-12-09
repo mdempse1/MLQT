@@ -30,6 +30,31 @@ public class TextExtractorTests
         Assert.DoesNotContain("x := y", result);
     }
 
+    [Theory]
+    [InlineData("tt")]
+    [InlineData("kbd")]
+    [InlineData("SAMP")]
+    [InlineData("code class=\"x\"")]
+    public void StripHtml_RemovesEveryKindOfComputerText(string open)
+    {
+        var tag = open.Split(' ')[0];
+        var html = $"<p>Open it in</p><{open}>OMEdit model.obj</{tag}><p>to see it.</p>";
+        var result = TextExtractor.StripHtml(html);
+        Assert.Contains("Open it in", result);
+        Assert.Contains("to see it", result);
+        Assert.DoesNotContain("OMEdit", result);
+        Assert.Equal(result, TextExtractor.StripHtmlPreservingNewlines(html).Trim().Replace("  ", " "));
+    }
+
+    [Fact]
+    public void StripHtml_KeepsATagThatOnlyStartsLikeOne()
+    {
+        // <table> and <title> start with t, <preview> with pre: none is computer text.
+        var result = TextExtractor.StripHtml("<table><td>Kept</td></table><preview>Also kept</preview>");
+        Assert.Contains("Kept", result);
+        Assert.Contains("Also kept", result);
+    }
+
     [Fact]
     public void StripHtml_RemovesPreBlocks()
     {

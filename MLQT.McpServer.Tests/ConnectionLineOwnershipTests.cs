@@ -44,10 +44,10 @@ public class ConnectionLineOwnershipTests
         end C;
         """;
 
-    private static (StructureEditTools Edit, DiagramTools Diagram) Load(TestHost host)
+    private static (StructureEditTools Edit, DiagramTools Diagram) Load(TestHost host, string handDrawn = HandDrawn)
     {
         // A raw literal carries the checkout's line endings; the hand-drawn line is compared as stored.
-        var package = Package.ReplaceLineEndings("\n").Replace("HAND_DRAWN", HandDrawn);
+        var package = Package.ReplaceLineEndings("\n").Replace("HAND_DRAWN", handDrawn);
         var dir = host.WriteLibraryDir(new Dictionary<string, string> { ["package.mo"] = package });
         host.Libraries.AddLibraryFromDirectoryAsync(dir).GetAwaiter().GetResult();
         return (new StructureEditTools(host.Libraries, host.Resources, host.Session),
@@ -96,6 +96,37 @@ public class ConnectionLineOwnershipTests
 
         Assert.Contains(HandDrawn, Source(host));
         Assert.Contains("connect(source1.y, sink3.u);", Source(host));
+    }
+
+    /// <summary>
+    /// A move that puts the connector on a bend of its own line leaves the line fewer points, all of them
+    /// points it had: the ones dropped were cut out without the comma before them, and the file was
+    /// refused as unparseable at a `}` (a 2026-12 session's report, moving a wheel in a chassis).
+    /// </summary>
+    [Fact]
+    public async Task MovingAComponentOntoABendOfItsLine_DropsThePointsCleanly()
+    {
+        // sink2's input, at {40,-40}, goes to {20,0}: the line's second point.
+        using var host = new TestHost();
+        var (_, diagram) = Load(host, HandDrawn.Replace("20.5", "20"));
+
+        ToolAssert.Ok<StructureEditResult>(await diagram.SetComponentPlacement("C.Sys", "sink2", 20, -10, 40, 10));
+
+        var src = Source(host);
+        Assert.Contains("points={{10,0},{20,0}},", src);
+        Assert.Contains("color={10,20,30}", src);
+    }
+
+    [Fact]
+    public async Task MovingAComponentOntoABendOfItsLine_AtTheLinesStart_DropsThePointsCleanly()
+    {
+        // source1's output, at {10,0}, goes to {20,-40}: the line's third point.
+        using var host = new TestHost();
+        var (_, diagram) = Load(host, HandDrawn.Replace("20.5", "20"));
+
+        ToolAssert.Ok<StructureEditResult>(await diagram.SetComponentPlacement("C.Sys", "source1", 0, -50, 20, -30));
+
+        Assert.Contains("points={{20,-40},{40,-40}},", Source(host));
     }
 
     [Fact]

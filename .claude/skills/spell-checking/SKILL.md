@@ -113,7 +113,7 @@ Static utility methods for preparing text before spell checking.
 - Modelica keywords (`model`, `equation`, `parameter`, etc.)
 
 **HTML stripping details:**
-- Content inside `<code>` and `<pre>` tags is removed entirely (code, not prose)
+- Content inside `<code>`, `<pre>`, `<tt>`, `<kbd>` and `<samp>` tags is removed entirely (computer text, not prose). `SpellingCorrector`'s `CodeBlockRegex` lists the same tags, so a correction never rewrites what the check skipped - keep the two lists together
 - `PreserveNewlines()` helper counts `\n` in removed content and replaces with same count of newlines, keeping line offsets correct
 - Uses `System.Net.WebUtility.HtmlDecode()` for entity decoding
 
@@ -335,7 +335,7 @@ Misspelled words are highlighted directly in the rendered Modelica source on the
 
 **Applying a correction (`ApplyCorrection`):**
 1. Resolve the **file-owner** model (topmost model sharing the current node's `ContainingFileId`) — its `Definition.ModelicaCode` is the full physical `.mo` file content.
-2. `SpellingCorrector.ReplaceWordInStrings(code, oldWord, newWord)` performs a whole-word, case-sensitive replacement **only inside string literals and documentation prose**, skipping occurrences inside HTML links/`href`s and `<code>`/`<pre>` blocks (so corrections never break links). Aborts if zero replacements were made.
+2. `SpellingCorrector.ReplaceWordInStrings(code, oldWord, newWord)` performs a whole-word, case-sensitive replacement **only inside string literals and documentation prose**, skipping occurrences inside HTML links/`href`s and `<code>`/`<pre>`/`<tt>`/`<kbd>`/`<samp>` blocks (so corrections never break links). Aborts if zero replacements were made.
 3. Validate the result with `ModelicaParserHelper.ParseWithErrors`; abort (with a Snackbar) on any `FatalParseFailure`.
 4. Re-render the whole file through `ModelicaPackageSaver.RenderFileOwnerModel` (reuses the saver's exact renderer config — format-on-save semantics; may reformat beyond the corrected word). The stored `Definition.ModelicaCode` is the **within-less class body**, so `RenderFileOwnerModel` prepends the `within {ParentModelName};` clause (or bare `within;` for a top-level model) before parsing — mirroring the full-save `PreParseModelsParallel` path. This is essential: without the within clause the saved standalone file re-parses with no package context on reload, so the model regenerates a detached, un-prefixed ID and `GetModelById(NavState.ModelID)` returns null (leaving stale code on screen and breaking re-navigation to the class).
 5. Pause the file monitor (`StopMonitoring`), `File.WriteAllText` the rendered file, then `StartMonitoring` + `NotifyFileActivity` to refresh VCS indicators.

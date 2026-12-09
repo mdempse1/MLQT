@@ -33,7 +33,7 @@ Misspelled words are **highlighted inline** (wavy red underline) in the rendered
 
 ![Screenshot: The Code Review page with a misspelled word, "efficiancy", underlined by a wavy red line in both the description string and the documentation annotation. The correction menu is open just below the word, headed "Misspelled: efficiancy", listing suggestions with "efficiency" among them, a "Replace with" field, and the Add to Dictionary, Ignore and Close buttons. The findings table beneath reports the same word in the description and in the documentation info.](Images/spell-checking-1.png)
 
-The replacement is **whole-word and case-sensitive**, and is only applied inside description strings and documentation prose. Occurrences inside HTML links (`href`s) and `<code>`/`<pre>` blocks are deliberately left untouched, so correcting a word never breaks a link or a code example. If the correction would produce code that fails to parse, the change is aborted and the file is left unchanged.
+The replacement is **whole-word and case-sensitive**, and is only applied inside description strings and documentation prose. Occurrences inside HTML links (`href`s) and `<code>`, `<pre>`, `<tt>`, `<kbd>` or `<samp>` blocks are deliberately left untouched, so correcting a word never breaks a link or a code example. If the correction would produce code that fails to parse, the change is aborted and the file is left unchanged.
 
 The rest of the file is left exactly as it was, including its line endings — the corrected word is the only change, so the correction shows up in version control as a one-word diff.
 
@@ -86,7 +86,7 @@ The spell checker is designed to minimize false positives. The following are aut
 | **Words with dots, underscores, or slashes** | `Modelica.Blocks.Sources`, `file_path`, `path/to/file` |
 | **Single characters** | `x`, `T`, `p` |
 | **HTML tag names** | `html`, `body`, `div`, `pre` (inside documentation) |
-| **Content inside `<code>` and `<pre>` blocks** | Code examples are not prose |
+| **Content inside `<code>`, `<pre>`, `<tt>`, `<kbd>` and `<samp>`** | Code, file names, commands and tool names are not prose: write `<code>OMEdit</code>` and the word is not checked |
 | **HTML entities** | `&Delta;`, `&zeta;`, `&rho;` and their decoded Unicode characters |
 | **Component and variable names in scope** | If a model declares `Real rflx`, the word "rflx" is valid within that model's descriptions, wherever in the class it is declared |
 | **Names inherited from base classes** | Everything the model inherits through `extends`, at any depth, counts too — so a description referring to a port or parameter that a base class declares is not flagged. A short class (`model Fast = Motor(J = 0.1)`) has its base's names as the long form would, and an enumeration type has its own literals. All of these hold in the class's description and in its documentation, written plain, in bold or italics, or in a table cell |

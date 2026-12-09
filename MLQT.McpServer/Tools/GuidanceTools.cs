@@ -179,7 +179,9 @@ public sealed class GuidanceTools
               mlqt_style_settings -> enable rules -> mlqt_check(libraryId) -> mlqt_list_findings.
               Parse errors are available from mlqt_list_findings immediately after loading (no check needed).
               mlqt_check on a library answers with a COUNT and a sample, not the findings: findingCount is
-              the real total and findings holds only the first 200 (truncated says so). Read the rest through
+              the real total and findings holds only the first 200, cut further to 30000 characters (truncated
+              and note say so). Start with summary=true, which counts them by rule and by class, then narrow
+              with ruleId and classPrefix. Read the rest through
               mlqt_list_findings, and narrow before you page — a real library runs to tens of thousands, which
               is worth nothing to you as a list. See the 'style' topic for how to page and what to filter
               on; if what you actually want is the whole set in a file, the mlqt CLI writes it in one go
@@ -366,7 +368,8 @@ public sealed class GuidanceTools
               condition?} covers the full declaration: visibility 'protected' (a protected section is created
               if absent); prefix for keywords like 'parameter', 'constant', 'replaceable', 'final',
               'inner'/'outer', 'flow'/'stream' (space-separated in Modelica order); constrainedBy for a
-              replaceable's constraining clause; condition for a conditional 'if <expr>' component.
+              replaceable's constraining clause; condition for a conditional 'if <expr>' component; an
+              array is named with its dimensions, as declared: name 'wheelShape[4]'.
               remove_component{name} also removes every connect() naming the component (nested ones
               included) and lists them in its note; other equations using it are left for you to change.
               set_component_modifier{name, modifier}; add_extends{baseType}; add_import{import};
@@ -492,7 +495,14 @@ public sealed class GuidanceTools
             has a diagonal, or is missing - with coordinates. route_connections with no fields mends the
             first, second and last kinds; an empty list means every line is sound. To find such lines across
             a whole library, turn on the MLQT.Diagram.* rules with mlqt_style_settings and run mlqt_check:
-            they are the same report, less the missing lines. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
+            they are the same report, less the missing lines. Where components are placed is not in
+            routeFaults: MLQT.Diagram.ComponentOutsideDiagram (beyond the diagram's coordinate system) and
+            MLQT.Diagram.ComponentOverlap (over another component, an inherited one included) report it -
+            turn them on with mlqt_style_settings and run mlqt_check after placing components, rather than
+            finding stacked icons in the image. Lines to different signals of one bus are different
+            connections, so two that share their last stretch into the bus lie on another line; a library
+            whose house style draws buses that way sets busLinesMayGather with mlqt_style_settings, and
+            routeFaults, route_connections and the check then accept it. Lines of one connector's fan-out share a trunk and are not reported: add the fan-out's
             shortest connection first and the others follow its trunk. The image marks with a dot each
             point where a fan-out's lines part; the dot is the picture's only, nothing is written for it.
 
@@ -568,12 +578,15 @@ public sealed class GuidanceTools
 
             Reading them all, when you really need to:
             - mlqt_list_findings pages. limit defaults to 100 and is capped at 1000 (a larger value is clamped
-              silently, not refused); offset skips. The result carries total (after filtering, before
-              paging), offset, count and items — loop until offset >= total.
+              silently, not refused); offset skips. A page is also cut to maxCharacters (default 30000),
+              and its note names the offset the next page starts at. The result carries total (after
+              filtering, before paging), offset, count and items — loop until offset + count >= total.
             - Order is by class id then line, applied before paging, so pages do not overlap or skip. It
               is recomputed per call, so do not run a check between pages.
-            - Prefer narrowing to paging. severity for triage, classId to work on one class, source to
-              separate parse errors from style findings.
+            - Prefer narrowing to paging. summary=true first, for counts by rule and by class; then ruleId
+              (a rule id, or the start of one: 'MLQT.Diagram.') and classPrefix (a package and everything in
+              it), severity for triage, classId to work on one class, source to separate parse errors from
+              style findings.
             - For a genuine full dump, use the CLI rather than this server: `mlqt check <lib> --format
               json --out findings.json` runs the same pipeline to the same counts and adds Fingerprint,
               which is what writing or updating a baseline needs. There is no bulk export here.

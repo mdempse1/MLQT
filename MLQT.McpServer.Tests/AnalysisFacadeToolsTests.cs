@@ -119,7 +119,7 @@ public class AnalysisFacadeToolsTests
             host.CustomDictionary, host.DictionaryManager, host.Impact, host.Session);
 
         var spelt = Assert.IsType<SpellCheckResult>(
-            Assert.IsType<CheckFacadeResult>(await tools.Check(libraryId: "Q", checks: ["spelling"])).Spelling);
+            Assert.IsType<CheckFacadeResult>(await tools.Check(libraryId: "Q", checks: ["spelling"], maxCharacters: 1_000_000)).Spelling);
 
         Assert.Equal(StyleTools.MaxReturnedFindings + 10, spelt.FindingCount);
         Assert.Equal(StyleTools.MaxReturnedFindings, spelt.Findings.Count);

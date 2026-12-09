@@ -77,7 +77,13 @@ public sealed class StyleTools
 
         var settings = repo?.StyleSettings ?? new StyleCheckingSettings();
         var source = repo is not null ? "repository .mlqt/settings.json" : "built-in defaults (no repository loaded)";
-        return new StyleSettingsResult(repo?.Id, repo?.Name, source, StyleSettingsInput.From(settings),
+        // Said in words: after a restart MLQT is empty, and defaults with every rule off read as the
+        // repository's settings to an agent that does not notice the source.
+        var note = repo is not null ? null
+            : "No repository is loaded, so these are MLQT's built-in defaults, not your repository's settings. " +
+              "MLQT starts empty after a restart: load the library with mlqt_load, and its .mlqt/settings.json " +
+              "is read again. Changing settings needs a loaded repository.";
+        return new StyleSettingsResult(repo?.Id, repo?.Name, source, note, StyleSettingsInput.From(settings),
             AcceptedSpellings(repo?.LocalPath));
     }
 
@@ -177,7 +183,8 @@ public sealed class StyleTools
 
     internal object CheckStyle(
         string source,
-        StyleSettingsInput? settings = null)
+        StyleSettingsInput? settings = null,
+        FindingQuery? query = null)
     {
         if (string.IsNullOrWhiteSpace(source))
             return new ToolError("source must be non-empty Modelica code.");
@@ -195,13 +202,14 @@ public sealed class StyleTools
         var findings = StyleCheckRunner.RunStateless(source, effective, context);
         // Text in no file is in no baseline.
         return ToCheckResult(findings, modelsChecked: 1, baseline: null, view: null,
-            rulesNote: NoRuleNote(effective, passed: settings is not null, repository));
+            rulesNote: NoRuleNote(effective, passed: settings is not null, repository), query: query, recorded: false);
     }
 
     internal object CheckClass(
         string classId,
         StyleSettingsInput? settings = null,
-        string? baseline = null)
+        string? baseline = null,
+        FindingQuery? query = null)
     {
         var (view, badView) = BaselineView(baseline);
         if (badView is not null)
@@ -222,7 +230,7 @@ public sealed class StyleTools
             _codeReview.AddLogMessages(parseOnly);
             var parseBaseline = CurrentBaseline();
             return ToCheckResult(parseOnly, modelsChecked: 0, parseBaseline, view,
-                BaselineWarnings(parseBaseline, [([classId], effective)]));
+                BaselineWarnings(parseBaseline, [([classId], effective)]), query: query);
         }
 
         var context = StyleCheckContext.Build(
@@ -240,7 +248,7 @@ public sealed class StyleTools
         var snapshot = CurrentBaseline();
         return ToCheckResult(findings, modelsChecked: 1, snapshot, view,
             BaselineWarnings(snapshot, [([classId], effective)]), UnformattedLayoutNote,
-            NoRuleNote(effective, passed: settings is not null, RepositoryOf(_libraries.GetOwningLibrary(classId))));
+            NoRuleNote(effective, passed: settings is not null, RepositoryOf(_libraries.GetOwningLibrary(classId))), query);
     }
 
     /// <summary>
@@ -281,7 +289,8 @@ public sealed class StyleTools
     internal async Task<object> CheckLibrary(
         string? libraryId = null,
         StyleSettingsInput? settings = null,
-        string? baseline = null)
+        string? baseline = null,
+        FindingQuery? query = null)
     {
         var (view, badView) = BaselineView(baseline);
         if (badView is not null)
@@ -419,7 +428,7 @@ public sealed class StyleTools
             _codeReview.AddLogMessages(reported);
 
             return ToCheckResult(reported, modelsChecked, snapshot, view, BaselineWarnings(snapshot, scopes),
-                UnformattedLayoutNote, NoRuleNote(checkedLibraries, withNoRule, explicitSettings is not null));
+                UnformattedLayoutNote, NoRuleNote(checkedLibraries, withNoRule, explicitSettings is not null), query);
         }
         finally
         {
@@ -453,7 +462,10 @@ public sealed class StyleTools
                 "view numbers the same lines only with includeAnnotations=true. " +
                 "Where the repository has a committed baseline (.mlqt/baseline.json), each item's 'status' says " +
                 "whether it is New, TouchedDebt (accepted debt in a class the working copy changed) or " +
-                "AcceptedDebt; baseline 'new' lists only the New ones.")]
+                "AcceptedDebt; baseline 'new' lists only the New ones. ruleId and classPrefix narrow to one rule " +
+                "(or the start of a rule id, 'MLQT.Diagram.') and one class or package; summary=true counts the " +
+                "findings by rule and by class instead of listing them, which is where to start on a library. " +
+                "A page is cut to maxCharacters (default 30000) and says so; page on with offset.")]
     public object ListFindings(
         [Description("Filter by severity substring (case-insensitive). A style finding carries the " +
                      "severity its rule is configured with, as 'Style error', 'Style warning' or " +
@@ -465,7 +477,11 @@ public sealed class StyleTools
         [Description("Include parse errors from loading (default true).")] bool includeParseErrors = true,
         [Description("Max items to return (default 100, max 1000).")] int limit = 100,
         [Description("Items to skip for pagination (default 0).")] int offset = 0,
-        [Description(BaselineParameter)] string baseline = "all")
+        [Description(BaselineParameter)] string baseline = "all",
+        [Description(RuleIdParameter)] string? ruleId = null,
+        [Description(ClassPrefixParameter)] string? classPrefix = null,
+        [Description(SummaryParameter)] bool summary = false,
+        [Description(ReplyBudget.Parameter)] int? maxCharacters = null)
     {
         var (view, badView) = BaselineView(baseline);
         if (badView is not null)
@@ -528,17 +544,37 @@ public sealed class StyleTools
             filtered = filtered.Where(i => i.Source.Contains(source, StringComparison.OrdinalIgnoreCase));
         if (!string.IsNullOrWhiteSpace(classId))
             filtered = filtered.Where(i => string.Equals(i.ModelId, classId, StringComparison.Ordinal));
+        var query = new FindingQuery(ruleId, classPrefix, summary, ReplyBudget.Of(maxCharacters));
+        filtered = filtered.Where(i => query.Keeps(i.RuleId, i.ModelId));
 
         var list = filtered
             .OrderBy(i => i.ModelId, StringComparer.Ordinal)
             .ThenBy(i => i.Line)
             .ToList();
 
-        var page = list.Skip(offset).Take(limit).ToList();
         // Over every finding the filters kept, as Total is, so each page says the same.
+        var layoutNote = UnformattedLayoutNote(list.Select(i => (i.ModelId, i.RuleId)));
+        if (summary)
+            return new FindingsResult(list.Count, 0, 0, [], BaselineWarnings(snapshot, []), layoutNote,
+                FindingQuery.Count(list.Select(i => (i.RuleId, i.ModelId))));
+
+        var wanted = list.Skip(offset).Take(limit).ToList();
+        var page = ReplyBudget.Take(wanted, query.MaxCharacters);
+        var cut = ReplyBudget.CutNote(page.Count, wanted.Count, query.MaxCharacters,
+            $"The next page starts at offset {offset + page.Count}.");
+        var note = string.Join(" ", new[] { layoutNote, cut }.OfType<string>());
         return new FindingsResult(list.Count, offset, page.Count, page, BaselineWarnings(snapshot, []),
-            UnformattedLayoutNote(list.Select(i => (i.ModelId, i.RuleId))));
+            note.Length == 0 ? null : note);
     }
+
+    internal const string RuleIdParameter =
+        "Optional: only findings of this rule, or of every rule whose id starts with this ('MLQT.Diagram.').";
+
+    internal const string ClassPrefixParameter =
+        "Optional: only findings in this class and the classes inside it ('MyLib.Chassis').";
+
+    internal const string SummaryParameter =
+        "Count the findings by rule and by class instead of listing them. Default false.";
 
     // ----- settings resolution helpers -----
 
@@ -750,19 +786,31 @@ public sealed class StyleTools
     private static CheckResult ToCheckResult(
         IReadOnlyList<LogMessage> findings, int modelsChecked, BaselineStatusSnapshot? baseline, string? view,
         IReadOnlyList<string>? warnings = null, Func<IEnumerable<LogMessage>, string?>? noteFor = null,
-        string? rulesNote = null)
+        string? rulesNote = null, FindingQuery? query = null, bool recorded = true)
     {
-        var classified = findings.Select(f => (Finding: f, Status: baseline?.StatusOf(f))).ToList();
+        query ??= FindingQuery.Default;
+        // The rule and class filters first, so everything in the reply - findingCount, the counts and the
+        // baseline's - is about what was asked; the view then says which of those are shown.
+        var classified = findings
+            .Where(f => query.Keeps(f.RuleId, f.ModelName))
+            .Select(f => (Finding: f, Status: baseline?.StatusOf(f))).ToList();
         // Filtered before the cap, so a library carrying thousands of accepted findings still returns
         // the few new ones rather than the first 200 of its debt.
         var kept = classified.Where(c => Shows(view ?? "all", c.Status)).ToList();
-        var shown = kept
+        var capped = query.Summary ? [] : kept
             .Take(MaxReturnedFindings)
             .Select(c => new StyleFindingDto(c.Finding.ModelName, c.Finding.Severity, c.Finding.LineNumber,
                 c.Finding.Summary, c.Finding.Details,
                 string.IsNullOrEmpty(c.Finding.Source) ? LogMessage.StyleCheckingSource : c.Finding.Source,
                 c.Finding.RuleId, c.Status is { } status ? WireNames.Of(status) : null))
             .ToList();
+        // Then cut to the reply's budget: 200 findings of a diagram rule were 99,248 characters.
+        var shown = ReplyBudget.Take(capped, query.MaxCharacters);
+        // A check of text is recorded nowhere, so mlqt_list_findings has nothing of it to page through.
+        var cut = ReplyBudget.CutNote(shown.Count, capped.Count, query.MaxCharacters, recorded
+            ? "Read the rest with mlqt_list_findings and the same ruleId and classPrefix, or ask for summary=true first."
+            : "A check of text is not recorded: narrow it with ruleId, or ask for summary=true, to see the rest.");
+        var counts = query.Summary ? FindingQuery.Count(kept.Select(c => (c.Finding.RuleId, c.Finding.ModelName))) : null;
 
         var summary = baseline is not { HasBaseline: true }
             ? null
@@ -772,8 +820,8 @@ public sealed class StyleTools
                 classified.Count(c => c.Status is FindingStatus.AcceptedDebt),
                 classified.Count(c => c.Status is null),
                 classified.Count - kept.Count);
-        var note = string.Join(" ", new[] { rulesNote, noteFor?.Invoke(kept.Select(c => c.Finding)) }.OfType<string>());
-        return new CheckResult(modelsChecked, kept.Count, shown, kept.Count > shown.Count, summary, warnings,
-            note.Length == 0 ? null : note);
+        var note = string.Join(" ", new[] { rulesNote, noteFor?.Invoke(kept.Select(c => c.Finding)), cut }.OfType<string>());
+        return new CheckResult(modelsChecked, kept.Count, shown, !query.Summary && kept.Count > shown.Count, summary, warnings,
+            note.Length == 0 ? null : note, counts);
     }
 }

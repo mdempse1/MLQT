@@ -42,6 +42,35 @@ public class StructureEditToolsTests
     }
 
     [Fact]
+    public async Task AddComponent_AnArray_IsNamedWithItsDimensions()
+    {
+        using var host = new TestHost();
+        var tools = Load(host);
+        ToolAssert.Ok<StructureEditResult>(await tools.AddComponent("P.A", "Real", "wheelShape[4]", modifier: "= fill(1, 4)"));
+        ToolAssert.Ok<StructureEditResult>(await tools.AddComponent("P.A", "Real", "T [2, 3]"));
+
+        var src = Source(host, "P.A");
+        Assert.Contains("Real wheelShape[4] = fill(1, 4);", src);
+        Assert.Contains("Real T[2, 3];", src);
+
+        // The name alone is what a second declaration clashes with.
+        var clash = ToolAssert.Error(await tools.AddComponent("P.A", "Real", "wheelShape[2]")).Error;
+        Assert.Contains("already has a component named 'wheelShape'", clash);
+    }
+
+    [Theory]
+    [InlineData("w[]")]
+    [InlineData("w[4")]
+    [InlineData("4w[4]")]
+    [InlineData("w[[4]]")]
+    public async Task AddComponent_AMalformedArrayName_IsRefused_SayingHowToWriteOne(string name)
+    {
+        using var host = new TestHost();
+        var error = ToolAssert.Error(await Load(host).AddComponent("P.A", "Real", name)).Error;
+        Assert.Contains("wheelShape[4]", error);
+    }
+
+    [Fact]
     public async Task AddComponent_Protected_CreatesProtectedSection()
     {
         using var host = new TestHost();

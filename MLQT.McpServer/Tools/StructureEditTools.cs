@@ -23,6 +23,10 @@ public sealed class StructureEditTools
 {
     private static readonly Regex IdentifierRegex = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
+    // A name with its array dimensions, wheelShape[4]: the name, and what is between the brackets. The
+    // write is parse-checked, so a subscript that is not an expression is refused there.
+    private static readonly Regex ArrayNameRegex = new(@"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\[([^\[\]]+)\]\s*$", RegexOptions.Compiled);
+
     private readonly ILibraryDataService _libraries;
     private readonly IRepositoryService? _repositories;
     private readonly IExternalResourceService _resources;
@@ -71,8 +75,17 @@ public sealed class StructureEditTools
 
         if (string.IsNullOrWhiteSpace(type))
             return new ToolError("type is required (a class id or built-in type).");
+        // An array is declared with its dimensions after the name, as written: wheelShape[4], T[n, 2].
+        // Refusing the bracket form sent an agent to write the declaration with replace instead.
+        var subscripts = string.Empty;
+        if (name is not null && ArrayNameRegex.Match(name) is { Success: true } array)
+        {
+            name = array.Groups[1].Value;
+            subscripts = $"[{array.Groups[2].Value.Trim()}]";
+        }
         if (string.IsNullOrWhiteSpace(name) || !IdentifierRegex.IsMatch(name))
-            return new ToolError($"name '{name}' is not a valid Modelica identifier.");
+            return new ToolError($"name '{name}' is not a valid Modelica identifier. An array is named with its " +
+                                 "dimensions after it, as declared: wheelShape[4], T[n, 2].");
 
         var isProtected = string.Equals(visibility?.Trim(), "protected", StringComparison.OrdinalIgnoreCase);
         if (!isProtected && !string.IsNullOrWhiteSpace(visibility) &&
@@ -132,7 +145,7 @@ public sealed class StructureEditTools
 
         // Assemble in grammar order: [prefix ]Type name[(mod)][ if cond][ constrainedby X][ "desc"];
         var prefixText = prefixTokens.Length > 0 ? string.Join(' ', prefixTokens) + " " : string.Empty;
-        var nameWithMod = name + FormatModifier(modifier);
+        var nameWithMod = name + subscripts + FormatModifier(modifier);
         var cond = string.IsNullOrWhiteSpace(condition) ? string.Empty : $" if {condition.Trim()}";
         var constraint = string.IsNullOrWhiteSpace(constrainedBy) ? string.Empty : $" constrainedby {constrainedBy.Trim()}";
         var desc = string.IsNullOrEmpty(description) ? string.Empty : $" \"{description.Replace("\"", "\\\"")}\"";
@@ -372,7 +385,7 @@ public sealed class StructureEditTools
                           "line's points.");
             // A way round the components may still lie along another connection's line, where every way
             // that keeps off the other lines is shut (the router's last try): say so, as the image shows it.
-            else if (RouteFaults.Find(_libraries, classId, newClassCode)
+            else if (RouteFaults.Find(_libraries, classId, newClassCode, _session)
                          .Where(f => ConnectionLineAnnotator.Joining(a, b)(new ConnectClause(f.PortA, f.PortB, 0, 0, 0, []))
                                      && f.Kind is RouteFaults.ThroughComponent or RouteFaults.OnAnotherLine)
                          .ToList() is { Count: > 0 } faults)

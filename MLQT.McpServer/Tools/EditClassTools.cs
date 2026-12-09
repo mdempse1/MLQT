@@ -84,14 +84,16 @@ public sealed class EditClassTools
                  "too, use mlqt_refactor_class's rename_component instead. An extends clause, an import or " +
                  "an algorithm statement is a replace. The others: add_component{type,name,modifier?,description?," +
                  "visibility?,prefix?,condition?,constrainedBy?,comment?} (prefix: parameter, input, flow...; " +
-                 "condition: the if-expression of a conditional component), remove_component{name} (takes its " +
+                 "condition: the if-expression of a conditional component; an array's name carries its dimensions, " +
+                 "wheelShape[4]), remove_component{name} (takes its " +
                  "connections with it), set_component_modifier{name,modifier}, add_equation{equation,comment?}, " +
                  "add_connection{portA,portB,comment?} (refuses incompatible connectors, and draws the line), " +
                  "remove_connection{portA,portB}, " +
                  "set_component_placement{name,x1,y1,x2,y2,rotation?} (brings its lines along, routing again any " +
                  "that would then cross a component), route_connections{portA?,portB?,name?} (routes again one " +
                  "connection, or every connection of component name; given neither, only the lines that cross a " +
-                 "component, lie on another connection's line or have none), set_connection_points{portA,portB," +
+                 "component, lie on another connection's line or have none, naming those with an end off its connector or a " +
+                 "diagonal, which it leaves), set_connection_points{portA,portB," +
                  "points} (points: [[x,y],...], to fine-tune a line; says if it then breaks a rule), " +
                  "set_class_description{description}, " +
                  "set_component_description{name,description}, set_class_documentation{info?,revisions?}, " +
@@ -133,30 +135,44 @@ public sealed class EditClassTools
         await EditRollback.SnapshotAsync(snapshots, ctx!.FilePath);
 
         var notes = new List<string>();
-        // Formatted once, after the last operation, not after each: each operation re-opens the class
-        // from the file, and one whose text an earlier operation's format had changed - a `replace` of
-        // `k=2` written as `k = 2` - would not find it (EditFormatting.Defer).
-        using (EditFormatting.Defer())
-        using (OncePerCall.Scope())
+        var at = 0;
+        try
         {
-            for (var i = 0; i < operations.Count; i++)
+            // Formatted once, after the last operation, not after each: each operation re-opens the class
+            // from the file, and one whose text an earlier operation's format had changed - a `replace` of
+            // `k=2` written as `k = 2` - would not find it (EditFormatting.Defer).
+            using (EditFormatting.Defer())
+            using (OncePerCall.Scope())
             {
-                var result = await Dispatch(classId, operations[i]);
-                if (result is ToolError te)
+                for (; at < operations.Count; at++)
                 {
-                    await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
-                    return new ToolError($"Operation {i} ({OpName(operations[i].Op)}) failed: {te.Error}" +
-                                         RewrittenEarlier(i, operations, ctx.ClassCode, te.Error) + " Nothing was changed.");
+                    var result = await Dispatch(classId, operations[at]);
+                    if (result is ToolError te)
+                    {
+                        await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
+                        return new ToolError($"Operation {at} ({OpName(operations[at].Op)}) failed: {te.Error}" +
+                                             RewrittenEarlier(at, operations, ctx.ClassCode, te.Error) + " Nothing was changed.");
+                    }
+                    if (result is StructureEditResult { Note: { Length: > 0 } note })
+                        notes.Add($"Operation {at}: {note}");
                 }
-                if (result is StructureEditResult { Note: { Length: > 0 } note })
-                    notes.Add($"Operation {i}: {note}");
+            }
+
+            if (await EditFormatting.FormatFileNowAsync(_libraries, _resources, _session, classId) is ToolError formatError)
+            {
+                await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
+                return new ToolError($"{formatError.Error} Nothing was changed.");
             }
         }
-
-        if (await EditFormatting.FormatFileNowAsync(_libraries, _resources, _session, classId) is ToolError formatError)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // An exception no operation expected reached the agent as "An error occurred invoking" and
+            // nothing else, with the file in whatever state it was left (a 2026-12 session's report): put
+            // it back, and say what was thrown, in which operation, and that nothing was changed.
             await EditRollback.RestoreAsync(snapshots, _libraries, _resources, _session);
-            return new ToolError($"{formatError.Error} Nothing was changed.");
+            var which = at < operations.Count ? $"Operation {at} ({OpName(operations[at].Op)})" : "Formatting the file";
+            return new ToolError($"{which} failed inside MLQT: {FailureSite.Describe(ex)} This is a defect " +
+                                 "in MLQT, not in what was asked; report it with the call. Nothing was changed.");
         }
 
         string? content = null;

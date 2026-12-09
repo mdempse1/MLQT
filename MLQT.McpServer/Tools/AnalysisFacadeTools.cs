@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Reflection;
 using ModelContextProtocol.Server;
 using MLQT.McpServer.Dtos;
+using MLQT.McpServer.Helpers;
 using MLQT.McpServer.Services;
 using MLQT.Services.Interfaces;
 using ModelicaParser.SpellChecking;
@@ -55,7 +56,9 @@ public sealed class AnalysisFacadeTools
                  "overrides the style rules for this call only. limit and offset page references and resources. " +
                  "Where the repository has a committed baseline, each style finding has a status (New, " +
                  "TouchedDebt, AcceptedDebt); baseline 'new' returns only what the baseline does not hold, " +
-                 "which is what your change introduced. " +
+                 "which is what your change introduced. For style, ruleId and classPrefix narrow the findings, " +
+                 "and summary=true counts them by rule and by class instead - start there on a library. " +
+                 "The whole reply is cut to maxCharacters (default 30000), each part saying where it was cut. " +
                  "This is a style and static check, not a compile check - the simulator does that.")]
     public async Task<object> Check(
         [Description("Optional: one class by full id.")] string? classId = null,
@@ -66,7 +69,12 @@ public sealed class AnalysisFacadeTools
         StyleSettingsInput? settings = null,
         [Description("For references and resources: most results (default 100).")] int limit = 100,
         [Description("For references and resources: results to skip (default 0).")] int offset = 0,
-        [Description("For style: " + StyleTools.BaselineParameter)] string baseline = "all")
+        [Description("For style: " + StyleTools.BaselineParameter)] string baseline = "all",
+        [Description("For style: " + StyleTools.RuleIdParameter)] string? ruleId = null,
+        [Description("For style: " + StyleTools.ClassPrefixParameter)] string? classPrefix = null,
+        [Description("For style: " + StyleTools.SummaryParameter)] bool summary = false,
+        [Description(ReplyBudget.Parameter + " Every check in the reply shares it, in the order style, spelling " +
+                     "and its suggestions, references, resources; each gets at least 2000.")] int? maxCharacters = null)
     {
         var targets = new[] { classId, libraryId, source }.Count(t => !string.IsNullOrWhiteSpace(t));
         if (targets > 1)
@@ -83,10 +91,24 @@ public sealed class AnalysisFacadeTools
 
         object? style = null, spelling = null, references = null, resources = null;
         IReadOnlyList<SpellSuggestionsResult>? suggestions = null;
+        // One budget for the whole reply, spent in the order the parts come: style, spelling, its
+        // suggestions, references, resources. Each part gets what those before it left, and at least
+        // MinCharacters, so a part is never empty for want of room. A style and spelling check of a library
+        // was 102,193 characters, the two halves each near the client's limit.
+        var budget = ReplyBudget.Of(maxCharacters);
+        var used = 0;
+        int Left() => Math.Max(budget - used, ReplyBudget.MinCharacters);
+        void Spend<T>(IReadOnlyList<T> items) => used += ReplyBudget.SizeOf(items);
+
+        var query = new FindingQuery(ruleId, classPrefix, summary, budget);
         if (wanted.Contains("style"))
-            style = hasClass ? _style.CheckClass(classId!, settings, baseline)
-                : hasSource ? _style.CheckStyle(source!, settings)
-                : await _style.CheckLibrary(libraryId, settings, baseline);
+        {
+            style = hasClass ? _style.CheckClass(classId!, settings, baseline, query)
+                : hasSource ? _style.CheckStyle(source!, settings, query)
+                : await _style.CheckLibrary(libraryId, settings, baseline, query);
+            if (style is CheckResult checkedStyle)
+                Spend(checkedStyle.Findings);
+        }
         if (wanted.Contains("spelling"))
         {
             // The call's languages reach the spelling check as they reach the style rules (B529).
@@ -95,12 +117,49 @@ public sealed class AnalysisFacadeTools
                 ? _spelling.SpellCheck(classId, source, languages)
                 : _spelling.SpellCheckLibrary(libraryId, languages);
             if (spelling is SpellCheckResult spelt)
-                suggestions = Suggest(spelt, languages);
+            {
+                var left = Left();
+                var shown = ReplyBudget.Take(spelt.Findings, left);
+                if (shown.Count < spelt.Findings.Count)
+                    spelt = spelt with
+                    {
+                        Findings = shown,
+                        Truncated = true,
+                        Note = string.Join(" ", new[] { spelt.Note,
+                            ReplyBudget.CutNote(shown.Count, spelt.Findings.Count, left, hasClass || hasSource
+                                ? "Mend these and check again for the rest."
+                                : "Check one class at a time for the rest.") }.OfType<string>()),
+                    };
+                spelling = spelt;
+                Spend(spelt.Findings);
+
+                // Suggestions for the words shown only, and no more of them than there is room for.
+                var suggested = Suggest(spelt, languages);
+                suggestions = ReplyBudget.Take(suggested, Left());
+                Spend(suggestions);
+            }
         }
         if (wanted.Contains("references"))
+        {
             references = hasSource
                 ? new ToolError("References are checked in loaded classes, not in source text; give classId or libraryId.")
                 : _views.ValidateClassReferences(classId, libraryId, limit, offset);
+            if (references is ReferenceValidationResult checkedReferences)
+            {
+                var left = Left();
+                var shown = ReplyBudget.Take(checkedReferences.Unresolved, left);
+                if (shown.Count < checkedReferences.Unresolved.Count)
+                    references = checkedReferences with
+                    {
+                        Unresolved = shown,
+                        Count = shown.Count,
+                        Note = string.Join(" ", checkedReferences.Note, ReplyBudget.CutNote(shown.Count,
+                            checkedReferences.Unresolved.Count, left,
+                            $"The next page starts at offset {checkedReferences.Offset + shown.Count}.")),
+                    };
+                Spend(shown);
+            }
+        }
         if (wanted.Contains("resources"))
         {
             // The target is checked before the analysis, which can be slow, so a refusal costs nothing.
@@ -109,6 +168,19 @@ public sealed class AnalysisFacadeTools
                 : _resources.Scope(classId, libraryId).Refused
                   ?? await AnalyseFirstAsync()
                   ?? _resources.ResourceWarningsOf(classId, libraryId, limit, offset);
+            if (resources is ResourceWarningsResult checkedResources)
+            {
+                var left = Left();
+                var shown = ReplyBudget.Take(checkedResources.Warnings, left);
+                if (shown.Count < checkedResources.Warnings.Count)
+                    resources = checkedResources with
+                    {
+                        Warnings = shown,
+                        Count = shown.Count,
+                        Note = ReplyBudget.CutNote(shown.Count, checkedResources.Warnings.Count, left,
+                            $"The next page starts at offset {checkedResources.Offset + shown.Count}."),
+                    };
+            }
         }
 
         return new CheckFacadeResult(style, spelling, suggestions, references, resources);
