@@ -85,7 +85,7 @@ these two are what replaced them, and they are the whole of the host's dependenc
   links `libwebkit2gtk-4.1`, `libgtk-3` and `libnotify`, none of which arrive with .NET — the `.deb`
   declares them and `Documentation/installation.md` says so
 
-### Microsoft.AspNetCore.Components.WebView (v10.0.9)
+### Microsoft.AspNetCore.Components.WebView (v10.0.16)
 - **Purpose**: The webview-hosted Blazor renderer Photino.Blazor builds on
 - **Used in**: MLQT.Photino, MLQT.McpTester
 - **License**: [MIT](https://github.com/dotnet/aspnetcore/blob/main/LICENSE.txt)
@@ -95,11 +95,14 @@ these two are what replaced them, and they are the whole of the host's dependenc
 
 ## ASP.NET Core
 
-### Microsoft.AspNetCore.Components.Web (v10.0.9)
+### Microsoft.AspNetCore.Components.Web (v10.0.16)
 - **Purpose**: Blazor components for web applications
 - **Used in**: MLQT.Shared, MLQT.UI.Theme
 - **License**: [MIT](https://github.com/dotnet/aspnetcore/blob/main/LICENSE.txt)
 - **NuGet**: https://www.nuget.org/packages/Microsoft.AspNetCore.Components.Web
+- **Note**: at least 10.0.16 for CVE-2026-136568 (GHSA-rqwp-67g9-2w53), a denial of service in
+  `Microsoft.Extensions.Validation`, which it brings in through `Components.Forms`. The WebView
+  reference above was raised with it, so the graph stays on one 10.0.x version
 
 ## Dependency Injection
 
