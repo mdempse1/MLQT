@@ -138,7 +138,7 @@ internal static class DiagramImage
 
         // The rest routed together, as route_connections would write them: shortest first, as a person
         // lays out a fan-out, the near connection's line the trunk the far ones share, then untangled
-        // where one crosses another and nudged (Design/connection-routing.md §4 to §6). The class's own
+        // where one crosses another and nudged (MLQT.McpServer/CLAUDE.md, How the router works). The class's own
         // connects the tools would write go first, by themselves, so the picture draws them as
         // route_connections writes them; then those no tool writes - a nested connect, a line whose
         // points are an expression, a base's - round them.

@@ -351,7 +351,9 @@ dotnet test MLQT.McpServer.Tests -c Release --filter "FullyQualifiedName~RouteFa
 
 On 2026-12-05, MSL 4.1.0 (1,006 classes, 9,525 connects of their own): 98 classes with a fault -
 throughComponent 26, endOffConnector 149 (132 of them the transformers' lines to `core`), onAnotherLine
-7, diagonal 5, noLine 4, every one read and real. `Design/connection-routing.md` has the history.
+7, diagonal 5, noLine 4, every one read and real. The history is in the retired
+`Design/connection-routing.md` (git history; `MLQT.McpServer/CLAUDE.md` *How the router works* has
+what outlives it).
 
 The same file's `TheRoutersLines_OverTheSameDiagrams_AreWrittenOut` routes every one of those connects
 again with the router (`GridSearch`) and judges the result, writing `route-faults-routed.txt`: the

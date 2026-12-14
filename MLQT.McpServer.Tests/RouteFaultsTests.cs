@@ -8,7 +8,7 @@ using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 namespace MLQT.McpServer.Tests;
 
 /// <summary>
-/// The route faults the layout view reports (B534, <c>Design/connection-routing.md</c> increment 1):
+/// The route faults the layout view reports (B534):
 /// what is wrong with the lines a class's connections are drawn with, judged against the diagram the
 /// image draws. It is how an agent measures a diagram, and the oracle the obstacle-avoiding router is
 /// tested by - so it must find the faults today's router writes, and report nothing on a sound line.
@@ -326,7 +326,7 @@ public class RouteFaultsTests
     [Fact]
     public void TheRouteThatIgnoresComponents_ThroughOne_IsFound_AndTheRoutersIsClear()
     {
-        // The probe of Design/connection-routing.md: a source above a feedback block, wired to the
+        // The probe the routing design (B534) was written from: a source above a feedback block, wired to the
         // block after it. Routed between its two connectors alone - the router before B534, and its
         // fallback now - the line comes down half way between them, through the feedback block. The
         // report has to find exactly that, or it cannot be the router's oracle; the router's own line

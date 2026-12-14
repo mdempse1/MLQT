@@ -8,7 +8,7 @@ using Wire = MLQT.McpServer.Helpers.GridSearch.Wire;
 namespace MLQT.McpServer.Tests;
 
 /// <summary>
-/// Separation (B534, <c>Design/connection-routing.md</c> §6): a line moved to the middle of the channel
+/// Separation (B534; <c>MLQT.McpServer/CLAUDE.md</c>, <em>How the router works</em>): a line moved to the middle of the channel
 /// it runs in, lines sharing one spread across it, and nothing made worse on the way.
 /// </summary>
 public class NudgerTests

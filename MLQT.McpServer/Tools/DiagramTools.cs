@@ -173,7 +173,7 @@ public sealed class DiagramTools
         newClassCode = ConnectionLineAnnotator.FollowMove(_libraries, classId, ctx.ClassCode, newClassCode, componentName);
 
         // A kept route that now runs through a component or along another net's line is routed again
-        // (decision 1 of Design/connection-routing.md); one that broke a rule before the move as well is
+        // (the user's first routing decision, MLQT.McpServer/CLAUDE.md); one that broke a rule before the move as well is
         // left as it was, since the move did not do that.
         var onIt = ConnectionLineAnnotator.EndingOn(componentName);
         var already = RouteFaults.Find(_libraries, classId, ctx.ClassCode, _session);

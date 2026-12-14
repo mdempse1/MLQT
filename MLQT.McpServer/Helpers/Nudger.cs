@@ -4,7 +4,7 @@ using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 namespace MLQT.McpServer.Helpers;
 
 /// <summary>
-/// Separation (B534, <c>Design/connection-routing.md</c> §6, increment 6): routes moved sideways, a
+/// Separation (B534; <c>MLQT.McpServer/CLAUDE.md</c>, <em>How the router works</em>): routes moved sideways, a
 /// segment at a time, so a line runs down the middle of the channel it is in rather than against one
 /// side of it, and lines sharing a channel spread across it.
 /// </summary>

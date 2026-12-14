@@ -5,7 +5,7 @@ namespace ModelicaParser.Tests.Icons;
 
 /// <summary>
 /// Where a diagram draws a branch dot: a point where one net's lines leave in three or more ways
-/// (B534, <c>Design/connection-routing.md</c> §4). Without it a fan-out drawn along one trunk reads
+/// (B534; <c>MLQT.McpServer/CLAUDE.md</c>, <em>How the router works</em>). Without it a fan-out drawn along one trunk reads
 /// as lines that happen to touch, and two crossing nets as one.
 /// </summary>
 public class DiagramBranchPointTests

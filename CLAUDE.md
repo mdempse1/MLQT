@@ -177,17 +177,14 @@ its screenshots are generated rather than taken). **Contributor documentation** 
 
 In `Design/`, deliberately outside `Documentation/`: these are not user documentation, they are the
 forward plan and what a release needs beyond CI. **Read the roadmap before starting anything
-substantial.** These five are the whole of `Design/`; three pieces of work are planned in notes of
-their own: the unit-consistency flagship, not started, the MCP server's connection routing, done
-and waiting for the release, and a check for badly drawn connection lines, built and waiting for
-the release.
+substantial.** These three are the whole of `Design/`; one piece of work is planned in a note of its
+own, the unit-consistency flagship, not started. The notes for connection routing (B534) and the
+diagram line check (B535) were retired on 2026-12-14; the roadmap says where what they held went.
 
 | Document | Covers |
 |----------|--------|
 | `Design/roadmap.md` | Candidate work by theme, the locked phase sequencing, where the project is, which design notes were retired into what, what was *decided against*, the *known open issues*, and the item-id rule |
 | `Design/unit-consistency.md` | **The design for the phase-3 unit / dimensional consistency check, not started**: what it builds on (measured), the unit algebra, three-state typing of an equation, the finding, the increments, and the questions the user decides first. Retire it when the check ships |
-| `Design/connection-routing.md` | **The design for routing the MCP server's connection lines round components and each other (B534), all six increments - the route-fault report, the grid router, fan-out trunks, the two new operations, untangling and nudging - done, waiting for the release**: what the router does now and the faults a probe showed, why our own grid router over MSAGL or libavoid, the search, nets and fan-out trunks, the two new `mlqt_edit_class` operations and the route-fault report, the increments, and the user's decisions. Retire it when the router ships |
-| `Design/diagram-line-check.md` | **The design for a check of badly drawn connection lines in the desktop app and the CLI (B535), built, waiting for the release**: what the route-fault report finds in MSL, moving the locating half of the router and the report into ModelicaGraph, the rules, what counts as "cannot tell", the measured cost, the increments, and the user's decisions. Retire it when the check ships |
 | `Design/release-checklist.md` | **What CI cannot do for you before a release**: the full run of all ten suites, live-tool classes included, the fidelity, resolution and search corpora (opt-in, so an ordinary run says nothing about them), the nightly WebKit rehearsal, the `.deb` job that only a tag exercises, and the protected-build comparison of the MCP stack. Adding to it is a decision that something *cannot* be a gate on every push |
 
 **A `Bnnn` in a comment, a test or a script is a backlog id.** They were issued, B1–B498, in
