@@ -104,7 +104,10 @@ public class TextSearchCorpusTests(ITestOutputHelper output)
             output.WriteLine($"interface, {what}: {res.Total} classes in {clock.Elapsed.TotalSeconds:F2} s");
         }
 
-        var all = ToolAssert.Ok<InterfaceSearchResult>(search.SearchByInterface(minConnectors: 0, minParameters: 1, limit: 200));
+        // The comparison is of the counts, so it asks for its 200 whole: a page is cut to the reply's
+        // character budget (30,000 by default), which over MSL holds 199 of them. The cut is checked below.
+        var all = ToolAssert.Ok<InterfaceSearchResult>(search.SearchByInterface(minConnectors: 0, minParameters: 1, limit: 200, maxCharacters: int.MaxValue));
+        var budgeted = ToolAssert.Ok<InterfaceSearchResult>(search.SearchByInterface(minConnectors: 0, minParameters: 1, limit: 200));
         var graph = host.Libraries.CombinedGraph;
         var reference = Stopwatch.StartNew();
         var expected = host.Libraries.GetAllModels()
@@ -120,6 +123,11 @@ public class TextSearchCorpusTests(ITestOutputHelper output)
         Assert.Equal(
             expected.Take(200).Select(e => (e.Id, e.Counts.Parameters, e.Counts.Connectors)),
             all.Items.Select(i => (i.Id, i.ParameterCount, i.ConnectorCount)));
+
+        // Cut to the budget: the same classes in the same order as far as it goes, and told how to go on.
+        Assert.Equal(all.Items.Take(budgeted.Items.Count), budgeted.Items);
+        if (budgeted.Items.Count < all.Items.Count)
+            Assert.Contains($"offset={budgeted.Items.Count}", budgeted.Note);
     }
 
     private static (int Parameters, int Connectors) CountAsBefore(ModelicaGraph.DirectedGraph graph, ModelicaGraph.DataTypes.ModelNode node)

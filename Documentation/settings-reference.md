@@ -502,16 +502,15 @@ connectors (132 of them the transformers' lines to `core`, drawn to the edge of 
 to its connectors at the corners), 52 along another line (39 of them lines to different signals of a
 bus drawn as one trunk, in the robot and battery examples; with lines gathered into a bus accepted,
 20 along another line remain), 19 through a component and 5 diagonal.
-Over Buildings, with MSL loaded, they report 1,183: 731 along another line, mostly control diagrams
+Over Buildings, with MSL loaded, they report 1,182: 730 along another line, mostly control diagrams
 that run several signal lines down one shared vertical or into a bus, 368 through a component, 82
-off their connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 871, every
-one of them among the 1,183. A library that draws lines to an icon's edge on purpose can turn
+off their connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reported 871, every
+one of them among those it reports with MSL. A library that draws lines to an icon's edge on purpose can turn
 `MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four line rules add about 2
 seconds to a check that otherwise takes about 3. The two placement rules,
 `MLQT.Diagram.ComponentOutsideDiagram` and `MLQT.Diagram.ComponentOverlap`, judge components'
 `Placement` boxes rather than lines, report 164 findings over MSL (31 outside, 133 overlaps) and add
-no time that can be measured. The line counts were measured before smoothed lines were judged only at
-their ends, so they may now be a little lower.
+no time that can be measured.
 
 ⊘ **What counts as obsolete, and who is told.** A class is obsolete when it carries the `obsolete`
 annotation itself — a short class such as `type OldAngle = Real(...) annotation(obsolete="...")`

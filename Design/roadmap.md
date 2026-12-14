@@ -94,8 +94,8 @@ that material. **Phase 1 (release feedback) followed on 2026-09-25**: its plan
 Defect), the skills, and the code — the classifier, `ClassSource` and `CodeReview.Show` carry their
 own measurements. **Obfuscation readiness (B502) followed on 2026-10-14**: `obfuscation.md` was
 retired into `CODING_GUIDELINES.md` §Names That Must Survive Obfuscation (the rules, each with its
-guard test) and `Design/release-checklist.md` §7 (the protected-build comparison and its reference
-measurements). **The MCP tool consolidation (B503) followed on 2026-10-20**: `mcp-tool-consolidation.md`
+guard test) and `build/obfuscation/mcp_session.py` (the protected-build comparison; its reference
+measurements are in git history). **The MCP tool consolidation (B503) followed on 2026-10-20**: `mcp-tool-consolidation.md`
 was retired into `Documentation/mcp-server.md` (the 16 tools, and the mapping from the 66 for hosts
 and clients), `.claude/skills/mcp-library-loading/SKILL.md` (how dependencies are found and a startup
 script read, and what the measurements taught about getting agents to use the tools), and the server
@@ -183,8 +183,8 @@ check`, could not be baselined and could not fail a build.
 ### What the 2026.6.0 release settled, and what it left
 
 The list agreed on 2026-10-29 for that release is in git history. The protected-build comparison
-against the 16 MCP tools was run (`Design/release-checklist.md` §7 has its timings) and the PublicAPI
-files were moved into `Shipped`. What outlives it:
+against the 16 MCP tools was run (`build/obfuscation/mcp_session.py`; its timings are in git history)
+and the PublicAPI files were moved into `Shipped`. What outlives it:
 
 - **Every rule defaults to off** (decided 2026-10-29). A project gating CI with `mlqt check` and a
   baseline gets every new finding as new debt on upgrade, so a rule that ships on turns its builds
@@ -209,8 +209,8 @@ run time - MCP argument and result names, the committed `.mlqt/` files, the sett
 finding export, Dymola's JSON-RPC, enum text - is now independent of names by construction, and no
 enum's metadata is read. Verified by a protected build answering a session over all 66 tools exactly
 as the plain one does. The rules and their guard tests are in `CODING_GUIDELINES.md` §Names That
-Must Survive Obfuscation; the verification is `Design/release-checklist.md` §7. The design note was
-retired with it.
+Must Survive Obfuscation; the verification is `build/obfuscation/mcp_session.py`, run against a
+protected build. The design note was retired with it.
 
 ### Alongside: MCP tool consolidation (B503) — ✅ shipped 2026-11-11 (2026.6.0)
 
@@ -223,8 +223,8 @@ the harness on the 16 is better on aggregate, and both real-world scenarios are 
 and writes with the 66 at their best. `Documentation/mcp-server.md` §Moving from the 66 tools maps
 each old tool for hosts and clients; `.claude/skills/mcp-library-loading/SKILL.md` keeps how loading
 works and what the measurements taught. The plan, `Design/mcp-tool-consolidation.md`, was retired
-when it landed, and its history has every measurement. The protected-build comparison of
-`Design/release-checklist.md` §7 was re-run against the 16 before the release.
+when it landed, and its history has every measurement. The protected-build comparison
+(`build/obfuscation/mcp_session.py`) was re-run against the 16 before the release.
 
 ### Alongside: connection routing for the MCP server (B534) — all 6 increments done, waiting for the release
 
@@ -268,8 +268,8 @@ MSL left out: it adds no finding there (546 against 744 with MSL), and the docum
 generated picture. **Two placement rules ship with it** (PR #43, 2026-12-08):
 `DiagramPlacementAnalyzer`, `MLQT.Diagram.ComponentOutsideDiagram` and `.ComponentOverlap`, judged on
 `Placement` boxes, 164 findings over MSL 4.1, off by default like the line rules. The 2026-12-14
-release review made a smoothed line judged only at its ends, so the line counts above may now be a
-little lower; re-measure with the corpus before quoting them again.
+release review made a smoothed line judged only at its ends; re-measured that day, MSL is unchanged
+(225) and Buildings with MSL gives 1,182 (one line along another fewer).
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 

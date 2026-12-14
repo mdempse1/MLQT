@@ -3,7 +3,8 @@
 
 The transcript is what a client can see: the instructions, every tool's input schema, the result of
 a few dozen calls and the .mlqt/settings.json the session wrote. Run against a plain build and an
-obfuscated one, the two transcripts must be identical (Design/release-checklist.md section 7).
+obfuscated one, the two transcripts must be identical (CODING_GUIDELINES.md, Names That Must
+Survive Obfuscation).
 Timings are recorded beside the transcript, not in it, since they differ by design.
 
 Usage:
