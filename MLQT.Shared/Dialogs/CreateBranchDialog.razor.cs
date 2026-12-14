@@ -150,7 +150,11 @@ public partial class CreateBranchDialog
             }
 
             if (result.WorkingCopyChanged)
+            {
                 Outcome.WorkingCopyChanged = true;
+                // A switch that failed part way, as in SwitchBranchDialog: not formatted or analysed.
+                Outcome.LeftInProgress = !result.Success;
+            }
 
             if (result.Success)
             {

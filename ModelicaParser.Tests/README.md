@@ -17,7 +17,8 @@ assembly is held to **>95% coverage per class** (root `CLAUDE.md`), measured by
 | `SpellChecking/` | `SpellChecker`, corrections, text extraction, concurrency |
 | `ExternalDocs/` | Reading an encrypted library's generated help HTML |
 | `Comparison/` | `ClassChangeClassifier` and cosmetic-change signatures |
-| `Helpers/` | The `ModelicaParser.Helpers` language tables (names, sections, built-ins) |
+| `Helpers/` | The `ModelicaParser.Helpers` language tables (names, sections, built-ins, conditions), `ClassAnnotationWriter`, `CompositionAnnotations` and `ModelicaStringEscapes` |
+| `Documentation/` | `HtmlToMarkdown`, and its opt-in corpus test over real `Documentation` strings (the `test-tooling` skill) |
 | top-level `*Tests.cs` | Extractors, the token classifier, file encoding and line-ending preservation, error listener, grammar coverage, and the policy tests (`*PolicyTests.cs`) that hold a rule over the whole assembly |
 | `Resources/` | Larger `.mo` fixtures, copied to the output |
 

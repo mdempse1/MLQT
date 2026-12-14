@@ -151,15 +151,15 @@
                       Dense="true" Class="mt-1 mb-0 py-1">
                 @if (_currentModelNode.IsParseFailurePlaceholder)
                 {
-                    <text>This file could not be parsed. The raw contents are shown below so you can view and fix them — no models were extracted from it. See the Findings panel for the first syntax error.</text>
+                    <text>This file could not be parsed. The raw contents are shown below so you can view and fix them — no models were extracted from it. @WhereParserErrorsAre(_isUsersClass, "the first syntax error")</text>
                 }
                 else if (_currentModelNode.HasFatalParseFailure)
                 {
-                    <text>Parsing of this file failed before it completed. Some models were extracted but the code shown may be incomplete. See the Findings panel for the first syntax error.</text>
+                    <text>Parsing of this file failed before it completed. Some models were extracted but the code shown may be incomplete. @WhereParserErrorsAre(_isUsersClass, "the first syntax error")</text>
                 }
                 else
                 {
-                    <text>@ParserErrorBannerText(_currentModelNode)</text>
+                    <text>@ParserErrorBannerText(_currentModelNode, _isUsersClass)</text>
                 }
             </MudAlert>
         }

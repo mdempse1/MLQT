@@ -90,6 +90,12 @@ release will build without committing to one.
   [cli.md](Documentation/cli.md) and [mcp-server.md](Documentation/mcp-server.md) change with it —
   they tell users how to install and find these tools, and a release that ships something the docs do
   not describe is a release nobody can use.
+- **Ship the public API.** In each of the seven assemblies that track it, move the lines of
+  `PublicAPI.Unshipped.txt` into `PublicAPI.Shipped.txt` (a `*REMOVED*` line takes its entry out of
+  Shipped instead), leaving Unshipped with only `#nullable enable`, and commit that before tagging.
+  Otherwise the next release's diff of what consumers feel starts from the wrong surface
+  (`CODING_GUIDELINES.md` §Public API of the Assemblies Others Build On).
+- Work through [Design/release-checklist.md](Design/release-checklist.md): what CI cannot do for you.
 
 ## Running it locally
 

@@ -128,6 +128,73 @@ public class ReplyBudgetTests
     }
 
     [Fact]
+    public async Task ASummary_KeepsItsClassesToTheBudget_AndCountsTheRest()
+    {
+        // A tally per class with a finding: over a library the size of MSL, thousands of them.
+        using var host = new TestHost();
+        var tools = Load(host);
+
+        var summary = StyleOf(await tools.Check(libraryId: "P", settings: TwoRules, summary: true, maxCharacters: 2_000));
+
+        Assert.Equal(summary.FindingCount, summary.Counts!.ByRule.Sum(r => r.Count)); // every rule, always
+        Assert.True(summary.Counts.ClassesNotShown > 0);
+        Assert.Equal(120, summary.Counts.ByClass.Count + summary.Counts.ClassesNotShown);
+        // The tallies themselves within the budget; the record's own names are the little over it.
+        Assert.True(Size(summary.Counts) <= 2_000 + 100);
+    }
+
+    [Theory]
+    [InlineData("name", "P.")]
+    [InlineData("interface", "P.")]
+    [InlineData("name", null)]
+    public void AFindOfClasses_IsCutToTheBudget_AndPagesOnByOffset(string match, string? query)
+    {
+        using var host = new TestHost();
+        Load(host);
+        var find = new FindTools(host.Libraries);
+
+        var (total, firstIds, note) = Page(find.Find(query, match, limit: 500, maxCharacters: 2_000));
+        var (_, nextIds, _) = Page(find.Find(query, match, limit: 500, offset: firstIds.Count, maxCharacters: 2_000));
+
+        Assert.True(firstIds.Count < total);
+        Assert.Contains($"offset={firstIds.Count}", note);
+        Assert.Empty(firstIds.Intersect(nextIds));
+    }
+
+    [Theory]
+    [InlineData("name", "P.A.M")]
+    [InlineData("interface", "P.A.M")]
+    [InlineData("text", "heat")]
+    public void EveryMatch_PagesByOffset(string match, string query)
+    {
+        // Paging one at a time gives what one page of all of them does, in the same order.
+        using var host = new TestHost();
+        Load(host);
+        var described = string.Join("\n", Enumerable.Range(0, 5).Select(i => $"  model H{i} \"heat {i}\"\n  end H{i};"));
+        host.Libraries.AddLibraryFromDirectoryAsync(host.WriteLibraryDir(new Dictionary<string, string>
+        {
+            ["package.mo"] = $"within;\npackage H \"h\"\n{described}\nend H;\n",
+        })).GetAwaiter().GetResult();
+        var find = new FindTools(host.Libraries);
+
+        var (total, all, _) = Page(find.Find(query, match, limit: 200));
+        var paged = Enumerable.Range(0, total).SelectMany(i => Page(find.Find(query, match, limit: 1, offset: i)).Ids).ToList();
+
+        Assert.True(total > 1);
+        Assert.Equal(all, paged);
+    }
+
+    // The total, the ids of a page and its note, whichever kind of search gave it.
+    private static (int Total, List<string> Ids, string? Note) Page(object result) => result switch
+    {
+        ClassSearchResult r => (r.Total, r.Items.Select(i => i.Id).ToList(), r.Note),
+        ClassListResult r => (r.Total, r.Items.Select(i => i.Id).ToList(), r.Note),
+        TextSearchResult r => (r.Total, r.Items.Select(i => i.Id).ToList(), r.Note),
+        InterfaceSearchResult r => (r.Total, r.Items.Select(i => i.Id).ToList(), r.Note),
+        _ => throw new Xunit.Sdk.XunitException($"Not a page of classes: {result}"),
+    };
+
+    [Fact]
     public async Task ListedFindings_AreCutToTheBudget_FilteredAndSummarised()
     {
         using var host = new TestHost();

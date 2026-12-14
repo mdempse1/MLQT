@@ -256,7 +256,11 @@ merged into `main` in PR #38** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramL
 `MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move, and traced: a cache for the run
 took the analyzer from 6.7 s to 1.9 s over MSL, about 2 s on a 3 s check. Checked over Buildings with
 MSL left out: it adds no finding there (546 against 744 with MSL), and the documentation has its
-generated picture. Retire the design note when it ships.
+generated picture. **Two placement rules ship with it** (PR #43, 2026-12-08):
+`DiagramPlacementAnalyzer`, `MLQT.Diagram.ComponentOutsideDiagram` and `.ComponentOverlap`, judged on
+`Placement` boxes, 164 findings over MSL 4.1, off by default like the line rules. The 2026-12-14
+release review made a smoothed line judged only at its ends, so the line counts above may now be a
+little lower; re-measure with the corpus before quoting them again. Retire the design note when it ships.
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 

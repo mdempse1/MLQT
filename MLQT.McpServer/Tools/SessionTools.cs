@@ -517,8 +517,12 @@ public sealed class SessionTools
         // files). The path is reloaded the same way it was loaded, because that decision is made
         // from the path rather than remembered here.
         var path = library.SourcePath;
+        var referenceOnly = library.IsReferenceOnly;
         _libraries.RemoveLibrary(library.Id);
-        await _libraries.AddLibraryFromPathAsync(path);
+        var reloaded = await _libraries.AddLibraryFromPathAsync(path);
+        // A host's mark, which nothing reads back from the path: lost, a vendor's library became the
+        // user's on reload - checked, formatted and editable.
+        reloaded.IsReferenceOnly = referenceOnly;
     }
 
     private void ResetAnalysis()

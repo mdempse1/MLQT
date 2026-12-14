@@ -1381,11 +1381,16 @@ public partial class LibraryBrowser : IDisposable
             await ReloadAndAnalyseAsync(repository, pause: null, analyse: !outcome.LeftInProgress);
 
             if (outcome.LeftInProgress)
-                Snackbar.Add(operation == "rebase"
+                Snackbar.Add(operation switch
+                    {
                         // A rebase is finished by continuing it, not by a commit, which is refused
                         // while it is in progress (B327) - and Rebase is where that is (B382).
-                        ? "The rebase is not finished: resolve the remaining conflicts and continue it, or abort it, from Rebase."
-                        : $"The {operation} is not finished: resolve the remaining conflicts and commit, or abort it.",
+                        "rebase" => "The rebase is not finished: resolve the remaining conflicts and continue it, or abort it, from Rebase.",
+                        // Nothing to commit or abort: the working copy is part on each branch.
+                        "branch switch" => "The branch switch did not finish, so the working copy is part on each branch and was " +
+                                           "not formatted or analysed. Resolve any conflicts and switch again.",
+                        _ => $"The {operation} is not finished: resolve the remaining conflicts and commit, or abort it.",
+                    },
                     Severity.Warning);
         }
         catch (Exception ex)

@@ -556,7 +556,7 @@ public sealed class StyleTools
         var layoutNote = UnformattedLayoutNote(list.Select(i => (i.ModelId, i.RuleId)));
         if (summary)
             return new FindingsResult(list.Count, 0, 0, [], BaselineWarnings(snapshot, []), layoutNote,
-                FindingQuery.Count(list.Select(i => (i.RuleId, i.ModelId))));
+                FindingQuery.Count(list.Select(i => (i.RuleId, i.ModelId)), query.MaxCharacters));
 
         var wanted = list.Skip(offset).Take(limit).ToList();
         var page = ReplyBudget.Take(wanted, query.MaxCharacters);
@@ -810,7 +810,7 @@ public sealed class StyleTools
         var cut = ReplyBudget.CutNote(shown.Count, capped.Count, query.MaxCharacters, recorded
             ? "Read the rest with mlqt_list_findings and the same ruleId and classPrefix, or ask for summary=true first."
             : "A check of text is not recorded: narrow it with ruleId, or ask for summary=true, to see the rest.");
-        var counts = query.Summary ? FindingQuery.Count(kept.Select(c => (c.Finding.RuleId, c.Finding.ModelName))) : null;
+        var counts = query.Summary ? FindingQuery.Count(kept.Select(c => (c.Finding.RuleId, c.Finding.ModelName)), query.MaxCharacters) : null;
 
         var summary = baseline is not { HasBaseline: true }
             ? null

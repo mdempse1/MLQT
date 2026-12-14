@@ -82,8 +82,13 @@ public partial class SwitchBranchDialog
 
             if (!result.Success)
             {
+                // Stopped part way, by a conflict or anything else: reloaded, but neither formatted nor
+                // analysed, and the user told it is unfinished, as after a merge left in conflict.
                 if (result.WorkingCopyChanged)
+                {
                     Outcome.WorkingCopyChanged = true;
+                    Outcome.LeftInProgress = true;
+                }
                 _errorMessage = result.ErrorMessage ?? "Failed to switch branch.";
                 return;
             }

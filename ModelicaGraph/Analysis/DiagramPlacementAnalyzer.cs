@@ -97,7 +97,11 @@ internal sealed class DiagramPlacementAnalyzer : IGraphAnalyzer
             foreach (var (name, (_, _, line)) in declared.OrderBy(d => d.Value.Index))
             {
                 var box = own[name].Box;
-                if (Inside(box, extent) || locator.IsConnector(name))
+                // A connector of the class is not judged, and nor is a component whose class does not
+                // resolve - a library not loaded, or a predefined type such as `input Real u` - since it
+                // may be one: taken for "not a connector", a block's own RealInput was reported outside
+                // with MSL unloaded and not with it loaded.
+                if (Inside(box, extent) || locator.IsConnector(name) || locator.EffectiveComponentType(name) is null)
                     continue;
                 findings.Add(new Finding
                 {

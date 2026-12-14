@@ -163,6 +163,24 @@ public class VcsDialogMonitorTests : MlqtComponentTestBase
         provider.WaitForAssertion(() => Assert.Contains("locked", provider.Markup));
         Assert.False(dialog.Result.IsCompleted);
         Assert.True(_outcome.WorkingCopyChanged, "the switch rewrote files, and the outcome did not say so");
+        // And that it is unfinished: reloaded, but not formatted or analysed, as a merge left in conflict
+        // is not - the working copy is part on each branch.
+        Assert.True(_outcome.LeftInProgress, "the switch stopped part way, and the outcome did not say so");
+    }
+
+    [Fact]
+    public async Task ACreatedBranchWhoseSwitchStoppedPartWay_SaysItIsUnfinished()
+    {
+        _repositories.Setup(r => r.CreateBranchAsync("repo", "feature", true))
+            .ReturnsAsync(new VcsOperationResult { Success = false, ErrorMessage = "conflict", WorkingCopyChanged = true });
+
+        var (provider, _) = await ShowDialogAsync<CreateBranchDialog>(Parameters());
+        await TypeBranchName(provider, "feature");
+        await ClickButton(provider, "Create Branch");
+
+        provider.WaitForAssertion(() => Assert.Contains("conflict", provider.Markup));
+        Assert.True(_outcome.WorkingCopyChanged);
+        Assert.True(_outcome.LeftInProgress);
     }
 
     [Fact]
@@ -255,6 +273,7 @@ public class VcsDialogMonitorTests : MlqtComponentTestBase
         Assert.True(monitorWasOffDuringTheSwitch, "the switch ran with the monitor still watching");
         _monitor.Verify(m => m.StartMonitoring("repo", Root), Times.Once);
         Assert.True(_outcome.WorkingCopyChanged, "the switch rewrote files, and the outcome did not say so");
+        Assert.False(_outcome.LeftInProgress, "a switch that finished is analysed");
     }
 
     [Fact]

@@ -2560,14 +2560,23 @@ document.head.appendChild(style);
     /// <em>file</em> - hundreds of lines from the class-relative line on the finding for a class
     /// nested in a <c>package.mo</c>. <see cref="ParserErrorReporter.ToFindings"/> is what the row
     /// is made from, so the banner asks it too.</para>
+    ///
+    /// <para><b>Where to look</b> is the Findings panel only for the user's own class: a reference
+    /// library's parse errors are not listed there (<c>ParserErrorReporter.Refresh</c>), and the banner
+    /// sent the user to an empty panel.</para>
     /// </summary>
-    internal static string ParserErrorBannerText(ModelNode model)
+    internal static string ParserErrorBannerText(ModelNode model, bool usersClass = true)
     {
         var findings = ParserErrorReporter.ToFindings([model]);
         var n = findings.Count;
         var atLine = findings.FirstOrDefault() is { LineNumber: > 0 } first ? $" (first at line {first.LineNumber})" : "";
-        return $"This model has {n} parser {(n == 1 ? "error" : "errors")}{atLine}. See the Findings panel for details.";
+        return $"This model has {n} parser {(n == 1 ? "error" : "errors")}{atLine}. {WhereParserErrorsAre(usersClass, "details")}";
     }
+
+    /// <summary>The banner's pointer to a class's parse errors: the Findings panel, which lists only the user's.</summary>
+    internal static string WhereParserErrorsAre(bool usersClass, string what) => usersClass
+        ? $"See the Findings panel for {what}."
+        : "It is in a library loaded for reference, whose parse errors are not listed in the Findings panel.";
 
     private string? CurrentFilePathOf(ModelNode model) =>
         LibraryDataService.CombinedGraph.GetNode<FileNode>(model.ContainingFileId ?? "")?.FilePath;
@@ -2589,6 +2598,10 @@ document.head.appendChild(style);
     /// </summary>
     private sealed record ClassSourceTarget(ModelNode Node, ModelNode FileOwner, string FilePath, string[]? ClassPath);
 
+    /// <summary>Why a class is not annotated: it is not the user's (<see cref="ReferenceOnlyScope.IsUsersClass"/>).</summary>
+    internal static string NotTheUsersClass(string modelId) =>
+        $"{modelId} is in a library loaded for reference, or has no source of its own; MLQT does not annotate it.";
+
     /// <summary>
     /// Locates the source file and in-file class path for a model, or returns null having said in a
     /// snackbar why it could not.
@@ -2600,9 +2613,6 @@ document.head.appendChild(style);
     /// Locating by name path also avoids any substring matching and works for short-class `type`
     /// definitions.</para>
     /// </summary>
-    internal static string NotTheUsersClass(string modelId) =>
-        $"{modelId} is in a library loaded for reference, or has no source of its own; MLQT does not annotate it.";
-
     private ClassSourceTarget? ResolveClassSourceTarget(string? modelId)
     {
         var targetNode = string.IsNullOrEmpty(modelId) ? null : LibraryDataService.GetModelById(modelId);

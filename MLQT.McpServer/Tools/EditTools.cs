@@ -481,6 +481,8 @@ public sealed class EditTools
 
         // The files whose references are rewritten are composed from disk; only the class's own file and
         // its target are composed from the graph, so only they are refused for an outside change.
+        if (ReadOnlyClassGuard.RefuseReferenceFiles(_libraries, _repositories, allWritePaths, $"move '{classId}'") is { } reference)
+            return reference;
         if (FileWritability.PreflightWritable(libraries: null, allWritePaths, $"move '{classId}'") is { } readOnly)
             return readOnly;
         if (FileWritability.PreflightWritable(_libraries, [srcCtx.FilePath, tgtCtx.FilePath], $"move '{classId}'") is { } stale)
@@ -607,6 +609,8 @@ public sealed class EditTools
             return new MoveClassResult(classId, newId, "directory-package", PreviewOnly: true, Moved: false,
                 requalCount, changed.Count, Array.Empty<string>(), note);
 
+        if (ReadOnlyClassGuard.RefuseReferenceFiles(_libraries, _repositories, changed.Keys, $"move package '{classId}'") is { } reference)
+            return reference;
         if (FileWritability.PreflightWritable(libraries: null, changed.Keys, $"move package '{classId}'") is { } readOnly)
             return readOnly;
 
@@ -715,6 +719,8 @@ public sealed class EditTools
             return new RenameClassResult(classId, newId, PreviewOnly: true, Changed: true, changed.Count, requalCount, previews, note);
         }
 
+        if (ReadOnlyClassGuard.RefuseReferenceFiles(_libraries, _repositories, changed.Keys, $"rename package '{classId}'") is { } reference)
+            return reference;
         if (FileWritability.PreflightWritable(libraries: null, changed.Keys, $"rename package '{classId}'") is { } readOnly)
             return readOnly;
 
@@ -1237,6 +1243,8 @@ public sealed class EditTools
                 planned.Count, total, previewChanges, note);
         }
 
+        if (ReadOnlyClassGuard.RefuseReferenceFiles(_libraries, _repositories, planned.Select(p => p.path), $"rename '{classId}'") is { } reference)
+            return reference;
         if (FileWritability.PreflightWritable(libraries: null, planned.Select(p => p.path), $"rename '{classId}'") is { } readOnly)
             return readOnly;
 
@@ -1446,6 +1454,8 @@ public sealed class EditTools
             return new RenameComponentResult(classId, component, newName, PreviewOnly: true, Changed: true,
                 planned.Count, total, [.. planned.Select(p => new RenameFileChange(p.Path, p.Count, p.NewContent))], note);
 
+        if (ReadOnlyClassGuard.RefuseReferenceFiles(_libraries, _repositories, planned.Select(p => p.Path), $"rename '{classId}.{component}'") is { } reference)
+            return reference;
         if (FileWritability.PreflightWritable(libraries: null, planned.Select(p => p.Path), $"rename '{classId}.{component}'") is { } notWritable)
             return notWritable;
 

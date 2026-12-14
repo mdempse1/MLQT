@@ -100,7 +100,8 @@ the report's `Detail` does now.
 ### 3. What it cannot tell
 
 The report already leaves alone what it cannot read: a connect inside a `for`, `if` or `when`, points
-written as an expression, a smoothed line's control points, and a base's lines. A check run on every
+written as an expression, a smoothed line's control points (judged only at its ends; until the
+2026-12-14 release review the segments between them were judged too), and a base's lines. A check run on every
 repository has to go further, because a component it cannot see is common there and rare in MSL:
 
 - **A component whose type is not loaded or does not resolve.** It is drawn as a dashed box with no
@@ -144,6 +145,8 @@ come from the catalogue:
   filter follow (`EveryRuleId_IsRegistered`, `RuleSettingsLayout.UnreachableRules()`).
 - **`Documentation/`**: `settings-reference.md` and `code-review.md`, with a picture of each kind
   from the generated screenshots (the `user-documentation` skill), and `cli.md` if it lists rules.
+  *As built:* `settings-reference.md` holds the rules and the picture; `code-review.md` was not
+  changed, since findings reach the Code Review page as any rule's do.
 - **The MCP server**: `mlqt_check` reports the rules like any other. The layout view's `routeFaults`
   stays, now a view of the same report; its guidance says the check exists for a whole library.
 - **Mending.** The desktop app and the CLI only report. An agent mends with `route_connections` and

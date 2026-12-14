@@ -205,7 +205,9 @@ once (B392). The caps of §2 bound one search. On MSL the slowest class routes i
   for each operation; a re-routed line keeps its colour, thickness and everything but its points.
 - **With agents**: a task in `TestFixtures/McpEval/` that builds a loop like the probe, counting the
   `replace` edits of `Line` annotations and the faults left at the end, run by hand before and after.
-  It calls the model and costs money, so nothing runs it automatically.
+  It calls the model and costs money, so nothing runs it automatically. *Not built* (found by the
+  2026-12-14 release review): no such task is in `TestFixtures/McpEval/`, so the router has been
+  judged with agents only in hand sessions. Build it before this note retires, or say there why not.
 
 ## Increments
 

@@ -46,8 +46,9 @@ public sealed record DiagramLineFault(
 /// since only it can move here, and a base's line through one of the class's own components is
 /// reported under the base's connect, since only the component can move here - and one Line in a
 /// <c>for</c>, <c>if</c> or <c>when</c> is every index's or branch's at once, which is the author's to
-/// draw. A Line whose points are not literal numbers cannot be read, and a smoothed one may have
-/// diagonal control points, so neither is called diagonal.</para>
+/// draw. A Line whose points are not literal numbers cannot be read. A smoothed one's inner points are
+/// Bézier control points, not where it is drawn, so only its ends are judged: it is never diagonal,
+/// through a component or along another line, and no other line is along it.</para>
 ///
 /// <para><b>What a line may run through</b>, each learnt from a false report over MSL's hand-drawn
 /// diagrams (the opt-in <c>RouteFaultCorpusTests</c>, 928 through-component reports down to 26):
@@ -103,8 +104,9 @@ public static class DiagramLineFaults
 
     /// <summary>One connection's drawn line, with what it connects.</summary>
     /// <param name="BusEnds">Each end that is on a bus, with the bus (<see cref="ConnectorLocator.BusOf"/>).</param>
+    /// <param name="Smooth">A smoothed line, whose inner points are control points: nothing is judged along it.</param>
     private sealed record Drawn(string PortA, string PortB, string Net, IReadOnlyList<DiagramPoint> Points,
-        IReadOnlyList<(string Bus, DiagramPoint End)> BusEnds);
+        IReadOnlyList<(string Bus, DiagramPoint End)> BusEnds, bool Smooth);
 
     /// <summary>
     /// Whether two lines' shared run is the way into a bus both of them end on: lines carrying different
@@ -255,10 +257,16 @@ public static class DiagramLineFaults
             var (landA, landB) = (Landing(portA), Landing(portB));
 
             // Which end of the line is which port's: a Line need not run from the connect's first port
-            // to its second.
-            var reversed = landA is not null && landB is not null
-                && !(On(points[0], landA) || On(points[^1], landB))
-                && (On(points[0], landB) || On(points[^1], landA));
+            // to its second. Where one end cannot be judged, the other decides alone: taken in connect
+            // order, a line drawn the other way had its known end tested against the unknown one's
+            // point, and a library left unloaded added a finding.
+            var reversed = (landA, landB) switch
+            {
+                ({ } la, { } lb) => !(On(points[0], la) || On(points[^1], lb)) && (On(points[0], lb) || On(points[^1], la)),
+                ({ } la, null) => !On(points[0], la) && On(points[^1], la),
+                (null, { } lb) => !On(points[^1], lb) && On(points[0], lb),
+                _ => false,
+            };
             var (startPort, endPort) = reversed ? (portB, portA) : (portA, portB);
             var (start, end) = reversed ? ((Land: landB, Port: b), (Land: landA, Port: a)) : ((Land: landA, Port: a), (Land: landB, Port: b));
 
@@ -279,10 +287,13 @@ public static class DiagramLineFaults
             var (startFree, endFree) = (locator.IsConnector(startRoot), locator.IsConnector(endRoot));
             var (startConnector, endConnector) = (locator.ConnectorBox(startPort), locator.ConnectorBox(endPort));
             var (startGuessed, endGuessed) = (startConnector is null, endConnector is null);
-            for (var i = 0; i + 1 < points.Count; i++)
+            // A smoothed line's inner points are control points, not where it is drawn: the curve may
+            // miss a box its control polygon crosses, so only its ends - which the curve does reach - are
+            // judged. That is the line route_connections leaves as written.
+            for (var i = 0; !smooth && i + 1 < points.Count; i++)
             {
                 var (p, q) = (points[i], points[i + 1]);
-                if (!smooth && Math.Abs(p.X - q.X) > EndTolerance && Math.Abs(p.Y - q.Y) > EndTolerance)
+                if (Math.Abs(p.X - q.X) > EndTolerance && Math.Abs(p.Y - q.Y) > EndTolerance)
                     faults.Add(new DiagramLineFault(portA, portB, Diagonal, null,
                         $"the segment {P(p)} to {P(q)} is neither horizontal nor vertical", line));
 
@@ -311,8 +322,13 @@ public static class DiagramLineFaults
                 }
             }
 
-            var drawn = new Drawn(portA, portB, net, points, BusEnds(startPort, endPort, points));
-            foreach (var other in lines.Where(l => l.Net != drawn.Net))
+            var drawn = new Drawn(portA, portB, net, points, BusEnds(startPort, endPort, points), smooth);
+            if (smooth)
+            {
+                lines.Add(drawn);
+                continue;
+            }
+            foreach (var other in lines.Where(l => l.Net != drawn.Net && !l.Smooth))
             {
                 if (Overlap(drawn.Points, other.Points) is { } run && !IntoOneBus(drawn.BusEnds, other.BusEnds, run))
                     faults.Add(new DiagramLineFault(portA, portB, OnAnotherLine, $"connect({other.PortA}, {other.PortB})",

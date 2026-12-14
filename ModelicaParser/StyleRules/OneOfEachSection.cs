@@ -30,6 +30,32 @@ public class OneOfEachSection : VisitorWithModelNameTracking
         _allowEquationAndAlgorithm = allowEquationAndAlgorithm;
     }
 
+    /// <summary>
+    /// The constructor this class had before its four section flags became one, kept for a release so
+    /// code built against it still compiles (<c>CODING_GUIDELINES.md</c> §Public API).
+    /// </summary>
+    /// <param name="onePublicSection">Report a second public section.</param>
+    /// <param name="oneProtectedSection">Report a second protected section.</param>
+    /// <param name="oneEquationSection">Report a second equation or algorithm section.</param>
+    /// <param name="oneInitialEquationSection">Report a second initial equation or algorithm section.</param>
+    /// <param name="allowEquationAndAlgorithm">Allow both equation and algorithm sections.</param>
+    /// <param name="basePackage">The package prefix to use when the code doesn't have a within clause.</param>
+    /// <exception cref="NotSupportedException">The four flags differ, which the rule no longer supports.</exception>
+    [Obsolete("Use OneOfEachSection(bool oneOfEachSection, bool allowEquationAndAlgorithm, string basePackage). Removed in the release after 2026.7.")]
+    public OneOfEachSection(
+        bool onePublicSection,
+        bool oneProtectedSection,
+        bool oneEquationSection,
+        bool oneInitialEquationSection,
+        bool allowEquationAndAlgorithm,
+        string basePackage = "")
+        : this(onePublicSection, allowEquationAndAlgorithm, basePackage)
+    {
+        if (oneProtectedSection != onePublicSection || oneEquationSection != onePublicSection
+            || oneInitialEquationSection != onePublicSection)
+            throw new NotSupportedException("The four section flags are one setting now; give them all the same value.");
+    }
+
     public override object? VisitComposition([NotNull] modelicaParser.CompositionContext context)
     {
         var children = context.children;

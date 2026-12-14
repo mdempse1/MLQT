@@ -94,7 +94,7 @@ This repository contains the open-source components of MLQT:
 | [MLQT.McpTester](MLQT.McpTester/) | Desktop app (Windows and Linux) for manually testing any stdio MCP server — connect, list tools, auto-generate parameter forms, call, and view results |
 | [MLQT.TestHost](MLQT.TestHost/) / [MLQT.Journeys](MLQT.Journeys/) | A browser-served host of the same UI, and the Playwright journeys that drive it end to end |
 
-The UI, the services, the libraries, the CLI and the MCP server each have a `.Tests` project beside them.
+The UI, the services, the libraries, the CLI and the MCP server each have a `.Tests` project beside them. The desktop host, `MLQT.UI.Theme` and `MLQT.McpTester` have none: the host is held by the `/selftest` probes in CI, and the theme and the tester through the UI and journeys that use them.
 
 The libraries, `MLQT.Services`, `MLQT.Shared`, `MLQT.UI.Theme`, `MLQT.McpServer` and `MLQT.McpTester` each have a README with detailed API documentation; the CLI is documented in [Documentation/cli.md](Documentation/cli.md).
 

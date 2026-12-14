@@ -173,9 +173,9 @@ against parsing every class whole, and every class's parameter and connector cou
 it alone. It also times both, which is how a client's 60 s timeout was traced to the text search.
 **With the variable unset both tests return immediately.** About two minutes.
 
-**Required whenever the release carries a change to `TextSearchPrefilter`, `SearchTools`, or what a
-text search reads - `ClassInterfaceExtractor`'s description, `DocumentationExtractor`,
-`TextExtractor.StripHtml`.** Figures and what to expect are in the `test-tooling` skill.
+**Required whenever the release carries a change to `TextSearchPrefilter`, `SearchTools`,
+`TextQuery`, `InlineClassText`, or what a text search reads - `ClassInterfaceExtractor`'s
+description, `DocumentationExtractor`, `TextExtractor.StripHtml`, `ModelicaStringEscapes`.** Figures and what to expect are in the `test-tooling` skill.
 
 ---
 

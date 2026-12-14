@@ -53,6 +53,16 @@ internal static class ReplyBudget
     public static int SizeOf<T>(IEnumerable<T> items) =>
         items.Sum(item => JsonSerializer.Serialize(item, McpServerJson.Options).Length + 1);
 
+    /// <summary>
+    /// A page of search results kept to <paramref name="maxCharacters"/>, and the note saying where to go on
+    /// from when the budget, not the limit, ended it.
+    /// </summary>
+    public static (List<T> Items, string? Note) Page<T>(IReadOnlyCollection<T> page, int offset, int maxCharacters)
+    {
+        var kept = Take(page, maxCharacters);
+        return (kept, CutNote(kept.Count, page.Count, maxCharacters, $"Ask again with offset={offset + kept.Count} for the rest."));
+    }
+
     /// <summary>The note for a list the budget cut, or null when it did not.</summary>
     public static string? CutNote(int shown, int wanted, int maxCharacters, string howToGoOn) =>
         shown >= wanted
@@ -80,8 +90,13 @@ internal sealed record FindingQuery(string? RuleId = null, string? ClassPrefix =
         string.Equals(modelId, prefix, StringComparison.Ordinal)
         || modelId.StartsWith(prefix.EndsWith('.') ? prefix : prefix + ".", StringComparison.Ordinal);
 
-    /// <summary>Findings counted by rule and by class, most first.</summary>
-    public static FindingCounts Count(IEnumerable<(string? RuleId, string ModelId)> findings)
+    /// <summary>
+    /// Findings counted by rule and by class, most first. The classes are kept to
+    /// <paramref name="maxCharacters"/>, most findings first, and <see cref="FindingCounts.ClassesNotShown"/>
+    /// says how many were left out: a library the size of MSL has a tally for every class with a finding,
+    /// and the summary is what the guidance says to ask for first.
+    /// </summary>
+    public static FindingCounts Count(IEnumerable<(string? RuleId, string ModelId)> findings, int maxCharacters = ReplyBudget.DefaultCharacters)
     {
         var list = findings.ToList();
         static IReadOnlyList<FindingTally> Tally(IEnumerable<string> keys) => keys
@@ -89,6 +104,10 @@ internal sealed record FindingQuery(string? RuleId = null, string? ClassPrefix =
             .Select(g => new FindingTally(g.Key, g.Count()))
             .OrderByDescending(t => t.Count).ThenBy(t => t.Name, StringComparer.Ordinal)
             .ToList();
-        return new FindingCounts(Tally(list.Select(f => f.RuleId ?? "(no rule id)")), Tally(list.Select(f => f.ModelId)));
+        var byRule = Tally(list.Select(f => f.RuleId ?? "(no rule id)"));
+        var byClass = Tally(list.Select(f => f.ModelId));
+        // What the rules leave; Take keeps the first class whatever that is.
+        var shown = ReplyBudget.Take(byClass, maxCharacters - ReplyBudget.SizeOf(byRule));
+        return new FindingCounts(byRule, shown, byClass.Count - shown.Count);
     }
 }

@@ -33,7 +33,7 @@ Misspelled words are **highlighted inline** (wavy red underline) in the rendered
 
 ![Screenshot: The Code Review page with a misspelled word, "efficiancy", underlined by a wavy red line in both the description string and the documentation annotation. The correction menu is open just below the word, headed "Misspelled: efficiancy", listing suggestions with "efficiency" among them, a "Replace with" field, and the Add to Dictionary, Ignore and Close buttons. The findings table beneath reports the same word in the description and in the documentation info.](Images/spell-checking-1.png)
 
-The replacement is **whole-word and case-sensitive**, and is only applied inside description strings and documentation prose. Occurrences inside HTML links (`href`s) and `<code>`, `<pre>`, `<tt>`, `<kbd>` or `<samp>` blocks are deliberately left untouched, so correcting a word never breaks a link or a code example. If the correction would produce code that fails to parse, the change is aborted and the file is left unchanged.
+The replacement is **whole-word and case-sensitive**, and is only applied inside description strings and documentation prose. Occurrences inside HTML links (`href`s), inside an address written out in the text, and in `<code>`, `<pre>`, `<tt>`, `<kbd>` or `<samp>` blocks are deliberately left untouched, so correcting a word never breaks a link or a code example. If the correction would produce code that fails to parse, the change is aborted and the file is left unchanged.
 
 The rest of the file is left exactly as it was, including its line endings — the corrected word is the only change, so the correction shows up in version control as a one-word diff.
 
@@ -85,6 +85,7 @@ The spell checker is designed to minimize false positives. The following are aut
 | **Words with digits** | `v2`, `step1`, `h20` |
 | **Words with dots, underscores, or slashes** | `Modelica.Blocks.Sources`, `file_path`, `path/to/file` |
 | **Single characters** | `x`, `T`, `p` |
+| **Addresses** | A web address (anything with a scheme, such as `https://`, `modelica://` or `file:///`, or a host starting `www.`), an e-mail address, or a dotted host name ending in a common top-level domain, written out in the text. Nothing in one is checked, and a correction never changes one |
 | **HTML tag names** | `html`, `body`, `div`, `pre` (inside documentation) |
 | **Content inside `<code>`, `<pre>`, `<tt>`, `<kbd>` and `<samp>`** | Code, file names, commands and tool names are not prose: write `<code>OMEdit</code>` and the word is not checked |
 | **HTML entities** | `&Delta;`, `&zeta;`, `&rho;` and their decoded Unicode characters |

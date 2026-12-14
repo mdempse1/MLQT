@@ -455,4 +455,35 @@ public class ClassAnnotationWriterTests
 
         Assert.Contains("a(b=1) = 2 \"d\"", code);
     }
+
+    [Fact]
+    public void AValueAndADescription_AddedTogether_GoInThatOrder()
+    {
+        // Both go after the brackets: inserted apart at one offset, the description came first and the
+        // result, a(b=1) "d" = 2, did not parse.
+        var (code, changes) = Set("""
+            model M
+              annotation (a(b=1));
+            end M;
+            """, "a(b=1) = 2 \"d\"");
+
+        Assert.Contains("a(b=1) = 2 \"d\"", code);
+        Assert.Contains("a = 2 added", changes);
+        Assert.Contains("a description set", changes);
+    }
+
+    [Theory]
+    [InlineData("experiment.StopTime=10", "experiment(StopTime=...)")]
+    [InlineData("a.b.c=1", "a(b(c=...))")]
+    public void ADottedName_IsRefused_WithItsNestedForm(string arguments, string nested)
+    {
+        // Merged by its whole name, it was added beside experiment(...), modifying the element twice.
+        var error = Refused("""
+            model M
+              annotation (experiment(StopTime=1));
+            end M;
+            """, arguments);
+
+        Assert.Contains(nested, error);
+    }
 }

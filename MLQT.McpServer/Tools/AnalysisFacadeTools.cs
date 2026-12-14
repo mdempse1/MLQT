@@ -58,7 +58,8 @@ public sealed class AnalysisFacadeTools
                  "TouchedDebt, AcceptedDebt); baseline 'new' returns only what the baseline does not hold, " +
                  "which is what your change introduced. For style, ruleId and classPrefix narrow the findings, " +
                  "and summary=true counts them by rule and by class instead - start there on a library. " +
-                 "The whole reply is cut to maxCharacters (default 30000), each part saying where it was cut. " +
+                 "The checks share maxCharacters (default 30000) in order, each part saying where it was cut; each " +
+                 "gets at least 2000, so a reply holding several can run up to 2000 a check past it. " +
                  "This is a style and static check, not a compile check - the simulator does that.")]
     public async Task<object> Check(
         [Description("Optional: one class by full id.")] string? classId = null,
@@ -153,9 +154,9 @@ public sealed class AnalysisFacadeTools
                     {
                         Unresolved = shown,
                         Count = shown.Count,
-                        Note = string.Join(" ", checkedReferences.Note, ReplyBudget.CutNote(shown.Count,
+                        Note = string.Join(" ", new[] { checkedReferences.Note, ReplyBudget.CutNote(shown.Count,
                             checkedReferences.Unresolved.Count, left,
-                            $"The next page starts at offset {checkedReferences.Offset + shown.Count}.")),
+                            $"The next page starts at offset {checkedReferences.Offset + shown.Count}.") }.OfType<string>()),
                     };
                 Spend(shown);
             }

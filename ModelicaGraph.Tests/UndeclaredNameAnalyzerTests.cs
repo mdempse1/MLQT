@@ -256,6 +256,25 @@ public class UndeclaredNameAnalyzerTests
             """)));
     }
 
+    // Under visible, walked as an expression, DynamicSelect was a call to a function declared nowhere and
+    // its static value a name to look up: both reported where a library's uses ruled them out.
+    [Fact]
+    public void ADynamicSelectUnderVisible_IsNotACall_AndOnlyItsDynamicValueIsLookedUp()
+    {
+        var findings = Run(Control, Library("""
+              model M
+                Boolean on;
+                annotation (Icon(graphics = {Line(points = {{0, 0}, {1, 1}},
+                  visible = DynamicSelect(editorOnly, on)),
+                  Line(points = {{0, 0}, {1, 1}}, visible = DynamicSelect(true, missingVar))}));
+              end M;
+            """));
+
+        Assert.Contains("missingVar", Names(findings));
+        Assert.DoesNotContain("DynamicSelect", Names(findings));
+        Assert.DoesNotContain("editorOnly", Names(findings));
+    }
+
     // A tool evaluates a graphic's visible in the class's scope: a Line shown by a mode, written against
     // a Types package path that does not exist, passed MLQT and failed in the simulator (a 2026-11 session).
     [Fact]

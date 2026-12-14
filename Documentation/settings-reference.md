@@ -481,9 +481,14 @@ does. A line is through a component only where it runs more than one unit inside
 component's icon, as an end is off its connector only more than one unit outside it. A line drawn
 along the edge of a component, a fraction of a unit inside, reads as along the edge.
 
-Each rule gives one finding for each `connect`, on the `connect`'s line, however many places on that
-line are wrong; the message lists them, in diagram coordinates. A line along several others is one
-finding naming them all, and it goes on the later of each pair of `connect`s, so a trunk of lines
+A line drawn with `smooth = Smooth.Bezier` is judged only at its ends. Its points are the control
+points of a curve, not the corners of the line a viewer draws, so where the curve runs, whether it is
+diagonal and what it runs along cannot be told from them.
+
+Each rule gives one finding for each `connect` and each component or connector it is about, on the
+`connect`'s line, however many places on that line are wrong; the message lists them, in diagram
+coordinates. So a line through two components is two findings, and a line with both ends off their
+connectors is two. A line along several others is one finding naming them all, and it goes on the later of each pair of `connect`s, so a trunk of lines
 drawn on top of each other is a finding for each line after the first. A base class's lines are the base
 class's findings, reported when it is checked. The exception is a base class's line through a
 component the extending class declares. The extending class can only move that component, so the
@@ -505,7 +510,8 @@ one of them among the 1,183. A library that draws lines to an icon's edge on pur
 seconds to a check that otherwise takes about 3. The two placement rules,
 `MLQT.Diagram.ComponentOutsideDiagram` and `MLQT.Diagram.ComponentOverlap`, judge components'
 `Placement` boxes rather than lines, report 164 findings over MSL (31 outside, 133 overlaps) and add
-no time that can be measured.
+no time that can be measured. The line counts were measured before smoothed lines were judged only at
+their ends, so they may now be a little lower.
 
 ⊘ **What counts as obsolete, and who is told.** A class is obsolete when it carries the `obsolete`
 annotation itself — a short class such as `type OldAngle = Real(...) annotation(obsolete="...")`
