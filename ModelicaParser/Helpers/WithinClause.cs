@@ -129,33 +129,37 @@ public static class WithinClause
     {
         if (!StartsWithClause(source, out var keywordEnd))
             return null;
-        var semicolon = source.IndexOf(';', keywordEnd);
-        if (semicolon < 0)
-            return null;
 
+        // Read to the clause's own ';', past comments and quoted identifiers: the first ';' in the text
+        // may be inside either, and `within /* a; */ Lib;` was read as `within ;`.
         var name = new System.Text.StringBuilder();
-        for (var i = keywordEnd; i < semicolon;)
+        for (var i = keywordEnd; i < source.Length;)
         {
             var next = SkipIgnorable(source, i, out _);
-            if (next >= semicolon)
-                break;
             if (next > i)
             {
                 i = next;
                 continue;
             }
+            if (source[i] == ';')
+                return name.ToString();
             if (source[i] == '\'')
             {
                 // A quoted identifier is taken whole: its white space is part of the name.
                 var close = source.IndexOf('\'', i + 1);
-                var end = close < 0 || close > semicolon ? semicolon : close + 1;
-                name.Append(source, i, end - i);
-                i = end;
+                if (close < 0)
+                {
+                    // Unclosed: the rest of the line up to the clause's ';' is all there is to take.
+                    var end = source.IndexOf(';', i);
+                    return end < 0 ? null : name.Append(source, i, end - i).ToString();
+                }
+                name.Append(source, i, close + 1 - i);
+                i = close + 1;
                 continue;
             }
             name.Append(source[i++]);
         }
-        return name.ToString();
+        return null;
     }
 
     /// <summary>

@@ -52,9 +52,57 @@ stdio; reuses the service layer with no UI at all.
   lines (only `points` change), and the image routes the class's own unannotated connects as
   `route_connections` would write them. What a base class draws is fixed: in the way, never
   rewritten, and the report judges the class's own lines against it (`InheritedDiagramRoutingTests`,
-  `Router.InheritedLines`). The design, the user's decisions and the MSL figures are in
-  `Design/connection-routing.md`; the opt-in MSL corpus (`RouteFaultCorpusTests`) is in the
-  `test-tooling` skill, and is run after changing any of these
+  `Router.InheritedLines`). The opt-in MSL corpus (`RouteFaultCorpusTests`) is in the
+  `test-tooling` skill, and is run after changing any of these. How the router works is below
+
+### How the router works (B534)
+
+The design note (`Design/connection-routing.md`) was retired on 2026-12-14; git history has it,
+with every measurement taken while it was built. What a change to the router needs to know:
+
+- **Never change a sound line nobody asked to change.** Agents lost hand-adjusted routes, colours and
+  thickness to a whole-class re-route (565e60f9). A line changes only when an edit touches it, the
+  agent names it, or it breaks a rule and the agent asks for the class to be put right; re-routing
+  replaces only its `points`
+- **The diagram as the search sees it**, built once per class: an obstacle per part of each placed
+  component - what its icon draws and a box per connector it shows (`ConnectorLocator.DrawnParts`),
+  not padded, since padding shut MSL's packed diagrams; a frame (a box holding another component
+  whole) is no obstacle, judged on the boxes the fault report uses. A connector component is lifted
+  for its own lines. Each port has a point and facing; one on or outside an edge of what its icon
+  draws faces out of that edge (`OutOfDrawing`), and one with no facing leaves by the nearer edge.
+  Bounds are everything placed plus a few grid steps
+- **The grid** is the class's `coordinateSystem` grid, else 2 (the user's decision; what 13 of MSL's
+  16 declarations say). End points stay exactly on their connectors, often off the grid. Past
+  `GridSearch.CellCap` (40,000) or `TotalCellCap` (160,000) the step doubles, so the arrays scale with
+  the diagram and never the library
+- **The search** is A\* over (point, direction): a step costs 1, a bend a few, a crossing a few, a run
+  along its own net's line a tenth (`TrunkCost`, so a fan-out shares a trunk), and running on a
+  component's edge, a step from it, or two, three, one and a quarter. Inside an obstacle (bar a lead)
+  and along another net's line are not allowed. A line running right to left pays a little above the
+  forward path, so feedback goes below. Neighbour order is fixed and straight on wins a tie, so the
+  same diagram gives the same text. With no path it tries again with the facings let go, then clear
+  of components only, and last falls back to `DiagramGeometry.Route`, saying so
+- **Nets**: connects sharing a connector are one net (union-find; `g[1].p` joins `g`'s `p`); a plug's
+  pins share their component's net, but **each signal of an expandable bus is a net of its own**,
+  arriving at its own point on the bus a grid step from the next (`ConnectorLocator.Arrival`), decided
+  over all the class's and bases' connects so a line routed alone lands where it would with the rest.
+  Array elements are one net. The image dots a point a net leaves three or more ways
+  (`DiagramSvgRenderer.BranchPoints`); nothing is written for it
+- **Several lines** (`RouteTogether`): shortest first; then up to three rounds of `GridSearch.Untangle`,
+  re-routing a line that crosses another net's and keeping the new route only where it crosses fewer
+  and lies along no more; then `Nudger` moves each segment between bends to the middle of its channel
+  (or two grid steps off an open side), and `Nudger.Uncross` swaps two crossing lines' parallel
+  segments where that crosses fewer. A move is kept only if it crosses no new component, overlaps no
+  new line, adds no crossing and puts no corner on another line; a shared trunk does not move
+- **The user's decisions (2026-12-05)**: a moved component's kept route that now breaks a rule is routed
+  again, one that broke it before the move is not; `route_connections` given nothing routes only lines
+  that break a rule (through a component, along another net's line, no points), and naming one routes
+  it regardless; the interior grid is the class's own, else 2; the image draws branch dots
+- **Left as written, on purpose**: a nested connect (one Line cannot be every index's), a smoothed
+  Line, points written as an expression, and a base's lines. A hand-drawn segment a few tenths off
+  level is "along" to neither the router nor the report. Why our own router rather than MSAGL or
+  libavoid is under *Decided against* in `Design/roadmap.md`; automatic placement is the next design
+  there, since a placer needs a router
 
 **Testing it by hand:** `MLQT.McpTester` is a Photino Blazor desktop app (Windows and Linux) for
 manually testing any stdio MCP server: connect, list tools, auto-generate parameter fields from each

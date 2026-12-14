@@ -234,6 +234,40 @@ public class DiagramLineAnalyzerTests
             RuleIds.LineEndOffConnector));
     }
 
+    // A Line need not run in connect order. With one end not judged, the known end alone says which
+    // way the line runs: taken in connect order, b.n was tested against the point on r and reported.
+    [Fact]
+    public void ALineDrawnAgainstConnectOrder_WithOneEndNotJudged_IsJudgedAtItsKnownEnd()
+    {
+        var parts = """
+              D.Two b annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+              replaceable D.Two r annotation(Placement(transformation(extent={{30,-10},{50,10}})));
+            """;
+
+        Assert.Empty(Check(Model(parts, "  connect(r.p, b.n) annotation(Line(points={{-30,0},{25,0}}));")));
+        // Its known end off b.n is still reported, whichever way the line runs.
+        var finding = Assert.Single(Check(Model(parts, "  connect(r.p, b.n) annotation(Line(points={{-25,0},{25,0}}));")));
+        Assert.Equal(RuleIds.LineEndOffConnector, finding.RuleId);
+        Assert.Equal("b.n", finding.Discriminator);
+    }
+
+    // A smoothed line's inner points are Bézier control points: the curve need not pass through a box
+    // its control polygon crosses, nor lie along a line its polygon does. Only its ends are judged.
+    [Fact]
+    public void ASmoothedLine_IsJudgedOnlyAtItsEnds()
+    {
+        Assert.Empty(Check(Model(Parts,
+            """
+              connect(b.n, c.p) annotation(Line(points={{-30,0},{-20,20},{20,20},{30,0}}, smooth=Smooth.Bezier));
+              connect(b.p, c.n) annotation(Line(points={{-50,0},{-60,0},{-60,20},{60,20},{60,0},{50,0}}));
+            """)));
+        Assert.Empty(Check(Model(Parts,
+            "  connect(b.n, c.p) annotation(Line(points={{-30,0},{30,0}}, smooth=Smooth.Bezier));")));
+        var finding = Assert.Single(Check(Model(Parts,
+            "  connect(b.n, c.p) annotation(Line(points={{-25,0},{30,0}}, smooth=Smooth.Bezier));")));
+        Assert.Equal(RuleIds.LineEndOffConnector, finding.RuleId);
+    }
+
     // Found by checking Buildings with MSL left out: 3,501 findings it did not give with MSL loaded.
     [Fact]
     public void AComponentWhoseBaseIsNotLoaded_IsNeitherInTheWayNorJudgedAtItsEnds()

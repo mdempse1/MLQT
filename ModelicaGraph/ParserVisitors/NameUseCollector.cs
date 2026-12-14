@@ -198,6 +198,14 @@ internal static class NameUseCollector
                         Walk(externalArguments, bound);
                     return;
 
+                case modelicaParser.PrimaryContext primary when IsDynamicSelect(primary, out var dynamicArguments):
+                    // DynamicSelect is the annotation language's own (MLS §18.7), declared nowhere: reached
+                    // under visible or enable, which are walked as expressions, it was a call to report, and
+                    // its static value a name to look up.
+                    foreach (var dynamic in dynamicArguments)
+                        Walk(dynamic, bound);
+                    return;
+
                 case modelicaParser.PrimaryContext primary when primary.function_call_args() is { } args:
                     if (primary.component_reference() is { } callee)
                         AddCallee(callee, bound);
@@ -252,12 +260,8 @@ internal static class NameUseCollector
                 case modelicaParser.Named_argumentContext named when IsEvaluated(named.IDENT().GetText()):
                     WalkEvaluated(named.function_argument(), bound);
                     return;
-                case modelicaParser.PrimaryContext primary
-                    when primary.component_reference()?.GetText() == "DynamicSelect"
-                         && primary.function_call_args()?.function_arguments() is { } arguments:
-                    // DynamicSelect(static, dynamic): the static value is for the editor and names nothing;
-                    // the dynamic one is evaluated from the class's variables as it simulates.
-                    foreach (var dynamic in arguments.function_argument())
+                case modelicaParser.PrimaryContext primary when IsDynamicSelect(primary, out var dynamicArguments):
+                    foreach (var dynamic in dynamicArguments)
                         WalkEvaluated(dynamic, bound);
                     return;
                 default:
@@ -265,6 +269,19 @@ internal static class NameUseCollector
                         WalkAnnotation(node.GetChild(i), bound);
                     return;
             }
+        }
+
+        // DynamicSelect(static, dynamic): the static value is for the editor and names nothing; the
+        // dynamic one - each argument after the first - is evaluated from the class's variables as it
+        // simulates.
+        private static bool IsDynamicSelect(modelicaParser.PrimaryContext primary, out modelicaParser.Function_argumentContext[] dynamic)
+        {
+            dynamic = [];
+            if (primary.component_reference()?.GetText() != "DynamicSelect"
+                || primary.function_call_args()?.function_arguments() is not { } arguments)
+                return false;
+            dynamic = arguments.function_argument();
+            return true;
         }
 
         // `enable` is a Dialog's; no other annotation MLQT knows has an attribute of that name.

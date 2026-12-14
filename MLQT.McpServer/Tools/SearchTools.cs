@@ -53,7 +53,9 @@ public sealed class SearchTools
         string query,
         int limit = 50,
         string? library = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int offset = 0,
+        int maxCharacters = ReplyBudget.DefaultCharacters)
     {
         if (string.IsNullOrWhiteSpace(query))
             return new ToolError("query must be a non-empty search string.");
@@ -70,6 +72,7 @@ public sealed class SearchTools
         }
 
         limit = Math.Clamp(limit, 1, MaxLimit);
+        offset = Math.Max(offset, 0);
         var q = TextQuery.Parse(query.Trim());
         if (q.Terms.Count == 0)
             return new ToolError("query must hold at least one word: a pair of quotes with nothing in them is not one.");
@@ -100,14 +103,15 @@ public sealed class SearchTools
             if (hits[i] is not { } found)
                 continue;
             total++;
-            if (items.Count < limit)
+            if (total > offset && items.Count < limit)
             {
                 var node = toRead[i];
                 items.Add(new TextSearchItem(node.Id, node.Name, node.ClassType, found.Where, Snippet(found.Text, q)));
             }
         }
 
-        return new TextSearchResult(total, items.Count, items);
+        var (page, note) = ReplyBudget.Page(items, offset, maxCharacters);
+        return new TextSearchResult(total, page.Count, page, offset, note);
     }
 
     /// <summary>
@@ -184,7 +188,9 @@ public sealed class SearchTools
         int minConnectors = 0,
         int limit = 50,
         string? library = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int offset = 0,
+        int maxCharacters = ReplyBudget.DefaultCharacters)
     {
         if (ToolDiagnostics.RequireLibrary(_libraries, "searching by interface") is { } noLib)
             return noLib;
@@ -199,6 +205,7 @@ public sealed class SearchTools
         }
 
         limit = Math.Clamp(limit, 1, MaxLimit);
+        offset = Math.Max(offset, 0);
         var candidates = _libraries.GetAllModels()
             .Where(m => !m.IsParseFailurePlaceholder)
             .Where(m => classType is null || string.Equals(m.ClassType, classType, StringComparison.OrdinalIgnoreCase))
@@ -211,7 +218,7 @@ public sealed class SearchTools
         // With no count to test, every candidate is a result, and only the page returned needs counting.
         var counter = new InterfaceCounter(_libraries.CombinedGraph);
         var filtered = minParameters > 0 || minConnectors > 0;
-        var toCount = filtered ? candidates : candidates.Take(limit).ToList();
+        var toCount = filtered ? candidates : candidates.Skip(offset).Take(limit).ToList();
 
         cancellationToken.ThrowIfCancellationRequested();
         var counts = new (int Parameters, int Connectors)[toCount.Count];
@@ -219,6 +226,7 @@ public sealed class SearchTools
 
         var items = new List<InterfaceSearchItem>();
         var total = filtered ? 0 : candidates.Count;
+        var matched = 0;
         for (var i = 0; i < toCount.Count; i++)
         {
             var (paramCount, connectorCount) = counts[i];
@@ -226,7 +234,8 @@ public sealed class SearchTools
                 continue;
             if (filtered)
                 total++;
-            if (items.Count < limit)
+            // Unfiltered, the page was skipped to before counting; filtered, the matches before it are skipped here.
+            if ((!filtered || ++matched > offset) && items.Count < limit)
             {
                 var node = toCount[i];
                 items.Add(new InterfaceSearchItem(
@@ -234,7 +243,8 @@ public sealed class SearchTools
             }
         }
 
-        return new InterfaceSearchResult(total, items.Count, items);
+        var (page, note) = ReplyBudget.Page(items, offset, maxCharacters);
+        return new InterfaceSearchResult(total, page.Count, page, offset, note);
     }
 
     /// <summary>

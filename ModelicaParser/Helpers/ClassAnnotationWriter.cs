@@ -144,6 +144,17 @@ public static class ClassAnnotationWriter
             return false;
         }
 
+        // A dotted name is a modification of a member of the element it starts with, and the merge goes by
+        // name: experiment.StopTime=10 beside an experiment(...) would modify the one element twice.
+        if (arguments.FirstOrDefault(a => ModelicaName.Segments(NameOf(a)!).Count > 1) is { } dotted)
+        {
+            var segments = ModelicaName.Segments(NameOf(dotted)!);
+            error = $"'{NameOf(dotted)}' names a member of '{segments[0]}': write it nested, as " +
+                    $"{string.Join("", segments.Take(segments.Count - 1).Select(s => s + "("))}{segments[^1]}=...{new string(')', segments.Count - 1)}, " +
+                    "so it merges into what the annotation already has";
+            return false;
+        }
+
         if (arguments.GroupBy(NameOf).FirstOrDefault(g => g.Count() > 1) is { } twice)
         {
             error = $"'{twice.Key}' is given twice; give it once, with everything it should hold";
@@ -359,6 +370,11 @@ public static class ClassAnnotationWriter
         MergeInto(code, source, hadModification, wantsModification.argument_list()?.argument() ?? [],
             path + ".", splices, notes);
 
+        // A value added after the brackets, where an added description would go too: the description is
+        // then written after it, in the one splice. Two inserts at one offset put the later first, and
+        // a(b=1) "d" = 2 does not parse.
+        var valueAdded = -1;
+
         // name(...) = value: the value, too.
         if (wants.modification()!.modification_expression() is { } value)
         {
@@ -374,6 +390,7 @@ public static class ClassAnnotationWriter
             {
                 var at = hadModification.Stop.StopIndex + 1;
                 splices.Add(new Splice(at, at, " = " + Text(source, value)));
+                valueAdded = splices.Count - 1;
                 notes.Add($"{path} = {Short(Text(source, value))} added");
             }
         }
@@ -396,7 +413,10 @@ public static class ClassAnnotationWriter
             else
             {
                 var at = had.modification()!.Stop.StopIndex + 1;
-                splices.Add(new Splice(at, at, " " + description));
+                if (valueAdded >= 0 && splices[valueAdded].Start == at)
+                    splices[valueAdded] = splices[valueAdded] with { Text = splices[valueAdded].Text + " " + description };
+                else
+                    splices.Add(new Splice(at, at, " " + description));
                 notes.Add($"{path} description set");
             }
         }

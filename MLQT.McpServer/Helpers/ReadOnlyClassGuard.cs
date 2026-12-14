@@ -64,4 +64,45 @@ internal static class ReadOnlyClassGuard
             _ => null
         };
     }
+
+    /// <summary>
+    /// The refusal for a change that would write <paramref name="paths"/>, when any holds a class of a
+    /// library loaded for reference; null when none does.
+    /// </summary>
+    /// <param name="libraries">The loaded libraries.</param>
+    /// <param name="repositories">The repositories, which say which are loaded only for reference.</param>
+    /// <param name="paths">Every file the change would write, the references it rewrites included.</param>
+    /// <param name="operation">What the tool was asked to do, for the message: "rename 'P.A'".</param>
+    /// <remarks>
+    /// <see cref="Refuse"/> asks of the class a tool changes. A rename or a move also rewrites every
+    /// class that refers to it, wherever it is, and a library loaded for reference that uses the user's
+    /// had its files rewritten. Refused rather than skipped, as an unwritable file is: skipping would
+    /// leave that library naming a class that is gone.
+    /// </remarks>
+    public static ToolError? RefuseReferenceFiles(
+        ILibraryDataService libraries, IRepositoryService? repositories, IEnumerable<string> paths, string operation)
+    {
+        var graph = libraries.CombinedGraph;
+        var isUsers = ReferenceOnlyScope.IsUsersClass(libraries, repositories);
+        var blocked = new List<(string Path, string Library)>();
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var reference = graph.GetModelsInFile(GraphBuilder.GenerateFileId(path))
+                .Where(m => !m.IsExternalStub && !isUsers(m.Id))
+                .Select(m => libraries.GetOwningLibrary(m.Id))
+                .FirstOrDefault(l => l is { IsReadOnly: false });
+            if (reference is not null)
+                blocked.Add((path, reference.Name));
+        }
+        if (blocked.Count == 0)
+            return null;
+
+        var names = string.Join(", ", blocked.Select(b => $"'{b.Library}'").Distinct(StringComparer.Ordinal));
+        var shown = string.Join(", ", blocked.Take(10).Select(b => b.Path));
+        var more = blocked.Count > 10 ? $" (+{blocked.Count - 10} more)" : "";
+        return new ToolError(
+            $"Cannot {operation}: it would rewrite references in {blocked.Count} file(s) of {names}, loaded for " +
+            "reference - a library you use and do not maintain, which MLQT does not change. Leaving them as " +
+            $"they are would break that library, so nothing was changed. Files: {shown}{more}.");
+    }
 }

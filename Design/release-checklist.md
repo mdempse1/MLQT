@@ -3,7 +3,7 @@
 What CI cannot do for you, and why each item is here. Everything else is already a gate on every
 push — this is only the work that needs a machine, a tool or a decision that no runner has.
 
-**Run these in order - except §7, which belongs before tagging, and §8, which goes with §2 and §3.
+**Run these in order - except §7, which goes with §2 and §3.
 Each one says what it proves and what it costs.**
 
 ---
@@ -99,65 +99,7 @@ prose that no longer matches the recorded one is a reason nobody has read since 
 `RevisionControl.Svn*` figure when one is present and names what it held back, because the Code
 Coverage job has no svn and a figure from here is one CI cannot reach (B266, and again in B191).
 
-## 7. Protect the MCP stack, and compare it with the plain one
-
-**Do this before tagging (§5).** Consumers ship the MCP stack protected by an obfuscator at its
-strongest settings (B502), so a release is proven against such a build, configured the hardest way
-a consumer does:
-
-- **Merged**: the seven stack assemblies merged into the server's own, the library DLLs deleted, and
-  `deps.json` cut to match - or the host refuses to start for want of them.
-- **Renaming everything**: public names, all parameters, unprintable names, and public types
-  internalized - the setting that deletes enum members from metadata (measured: 7 of 44 enums left
-  with none). With string encryption, control flow at its highest level, method-body encryption,
-  code virtualization and call hiding.
-- **Anti-tamper off.** It has been measured producing builds that intermittently fail their own
-  integrity check at start-up (3 of 12 trials, from identical input), which would read here as a
-  regression.
-
-Then run the same scripted session against the plain build and the protected one. It needs Python 3
-and `git` (it makes the fixture copy a git working copy), and writes `<out>.timings.json` beside each
-transcript:
-
-```powershell
-python build/obfuscation/mcp_session.py <plain>\MLQT.McpServer.exe TestFixtures\SarifSmoke plain.json
-python build/obfuscation/mcp_session.py <protected>\MLQT.McpServer.exe TestFixtures\SarifSmoke protected.json
-```
-
-**The two transcripts must be identical**: the instructions, every tool's input schema, the result
-of calls to each of the 16 tools, covering every view, action, check and edit operation - edits as
-previews, then real writes and a reload, a wired diagram image, a routed connection, change impact
-over git - and the `.mlqt/settings.json` the session wrote. `toolsNotCalled` in the transcript must be
-empty. The session was ported to the 16 tools at B503's cut-over and was first run against a
-protected build of them on 2026-11-04 (merged, hardest settings): the transcript was byte-identical
-to the plain build's, `toolsNotCalled` empty, and the reference figures below are from that run. A difference is decoded with the obfuscator's mapping file. **Judge the build by running it,
-not by inspecting it**: a protected assembly's metadata on disk can be emptied (parameter names) and
-scrambled (resource names) and restored as it loads.
-
-To time a large library with each build, where control flow and string encryption on the parser show:
-
-```powershell
-python build/obfuscation/mcp_session.py <protected>\MLQT.McpServer.exe --time-check C:\Projects\Modelica\ModelicaStandardLibrary\Modelica protected-time.json
-```
-
-For reference, the 16-tool merged build over MSL 4.1's `Modelica` (6,487 classes, 0 findings on
-both), median of four runs each (2026-11-04): a load took 123% of the plain time (3.7 s against
-3.0 s) and a check 223% (116 ms against 52 ms). The check ratio is larger than the load's only
-because the plain check is so small that the fixed cost of entering protected code dominates it -
-64 ms, which is why the figure to watch is the load. The wired diagram image is the one that hurt on
-the 66 tools (3.8 s against 0.24 s), and `--time-check` does not measure it, so re-time it from the
-full session when the diagram path changes. If a consumer finds the load too slow, the generated
-ANTLR parser (partial classes, so an attribute can be added beside them) is where to exclude control
-flow first.
-
-The 66-tool figures these replace, for comparison (2026-10-14, MSL 4.1): a load took 123-210% and a
-check 135-169%, and the first call into protected code paid about a second once.
-
-**Required whenever the release carries a change to a JSON contract, an MCP tool's parameters, or
-anything `CODING_GUIDELINES.md` §Names That Must Survive Obfuscation covers.** It needs a licence for
-the obfuscator, which is why it is here and not in CI.
-
-## 8. The search corpus, by hand
+## 7. The search corpus, by hand
 
 ```powershell
 $env:DOTNET_gcServer = "1"
@@ -173,9 +115,9 @@ against parsing every class whole, and every class's parameter and connector cou
 it alone. It also times both, which is how a client's 60 s timeout was traced to the text search.
 **With the variable unset both tests return immediately.** About two minutes.
 
-**Required whenever the release carries a change to `TextSearchPrefilter`, `SearchTools`, or what a
-text search reads - `ClassInterfaceExtractor`'s description, `DocumentationExtractor`,
-`TextExtractor.StripHtml`.** Figures and what to expect are in the `test-tooling` skill.
+**Required whenever the release carries a change to `TextSearchPrefilter`, `SearchTools`,
+`TextQuery`, `InlineClassText`, or what a text search reads - `ClassInterfaceExtractor`'s
+description, `DocumentationExtractor`, `TextExtractor.StripHtml`, `ModelicaStringEscapes`.** Figures and what to expect are in the `test-tooling` skill.
 
 ---
 

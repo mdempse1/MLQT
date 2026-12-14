@@ -52,10 +52,11 @@ public sealed class FindTools
         [Description("For 'code': read query as a regular expression. Default false.")] bool regex = false,
         [Description("For 'code': ignore case. Default false, since Modelica is case-sensitive.")] bool ignoreCase = false,
         [Description("Most results to return (default 50).")] int limit = 50,
-        [Description("Results to skip, for the next page (default 0). For 'name' with no query, and 'code'.")] int offset = 0,
-        [Description("For 'code': " + ReplyBudget.Parameter)] int? maxCharacters = null,
+        [Description("Results to skip, for the next page (default 0).")] int offset = 0,
+        [Description(ReplyBudget.Parameter)] int? maxCharacters = null,
         CancellationToken cancellationToken = default)
     {
+        var budget = ReplyBudget.Of(maxCharacters);
         switch (match?.Trim().ToLowerInvariant())
         {
             case null or "" or "name":
@@ -63,22 +64,21 @@ public sealed class FindTools
                     return wordsForName;
                 // Trimmed: space around an id is no part of it, and " Exchanger " found nothing.
                 return string.IsNullOrWhiteSpace(query)
-                    ? _classes.ListClasses(library, classType, limit, offset)
-                    : _classes.SearchClasses(query.Trim(), limit, library);
+                    ? _classes.ListClasses(library, classType, limit, offset, budget)
+                    : _classes.SearchClasses(query.Trim(), limit, library, offset, budget);
             case "text":
-                return _search.SearchText(query ?? string.Empty, limit, library, cancellationToken);
+                return _search.SearchText(query ?? string.Empty, limit, library, cancellationToken, offset, budget);
             case "interface":
                 if (WordsForAnId(query, "interface") is { } wordsForInterface)
                     return wordsForInterface;
                 return _search.SearchByInterface(classType, string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
                     hasExperiment, minParameters, minConnectors, limit,
-                    library, cancellationToken);
+                    library, cancellationToken, offset, budget);
             case "code":
                 if (ToolDiagnostics.RequireLibrary(_libraries, "searching code") is { } noLib)
                     return noLib;
                 return CodeSearch.Run(_libraries, query ?? string.Empty, regex, ignoreCase, library,
-                    Math.Clamp(limit, 1, CodeSearch.MaxLimit), Math.Max(offset, 0), cancellationToken,
-                    ReplyBudget.Of(maxCharacters));
+                    Math.Clamp(limit, 1, CodeSearch.MaxLimit), Math.Max(offset, 0), cancellationToken, budget);
             default:
                 return new Dtos.ToolError($"match must be 'name', 'text', 'interface' or 'code', not '{match}'.");
         }

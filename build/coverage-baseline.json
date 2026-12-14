@@ -14,18 +14,6 @@
                  "MLQT.UI.Theme":  80
              },
     "classes":  {
-                    "MLQT.McpServer::MLQT.McpServer.Helpers.EntityResolver":  {
-                                                                                  "coverage":  79.4,
-                                                                                  "lines":  34,
-                                                                                  "bar":  80,
-                                                                                  "reason":  "0.6 points under the bar. The gap is the ambiguous- and not-found-entity branches. Reachable; not yet written."
-                                                                              },
-                    "MLQT.McpServer::MLQT.McpServer.Services.ToolUsageLogger":  {
-                                                                                    "coverage":  65.5,
-                                                                                    "lines":  61,
-                                                                                    "bar":  80,
-                                                                                    "reason":  "Writes a usage log to disk. The gap is the IO-failure branches, which the logger swallows by design so a logging fault cannot fail a tool call. Reachable with a locked file; not yet written."
-                                                                                },
                     "MLQT.Shared::MLQT.Shared.Components.ChangeReview":  {
                                                                              "coverage":  50.5,
                                                                              "lines":  180,
@@ -164,24 +152,12 @@
                                                                     "bar":  80,
                                                                     "reason":  "Every probe is a call into JS interop or a platform service, so the class does nothing measurable without a host. It is covered where it can be: 5 journeys drive the route through a real browser against MLQT.TestHost, and the desktop-selftest CI job runs all 16 probes in the published Photino host on Windows and Linux on every push, comparing each capture with the frozen MAUI baseline (selftest-baseline-maui.json, the record of what the app did before the MAUI host was deleted in 7b-8); the release jobs run them again from the installed packages. None of that is in the coverage merge. Raising this would mean testing the probes against fakes, which would assert that the fakes work and is the opposite of what the route is for."
                                                                 },
-                    "ModelicaParser::ModelicaParser.ExternalDocs.DymolaHelpReader":  {
-                                                                                         "coverage":  86.9,
-                                                                                         "lines":  69,
-                                                                                         "bar":  95,
-                                                                                         "reason":  "Reads a vendor\u0027s generated help HTML. Covered against the shapes Dymola 2024x emits; the gap is the malformed-input branches, which need fixtures nobody has captured a real example of."
-                                                                                     },
                     "ModelicaParser::ModelicaParser.Helpers.ModelicaParserHelper":  {
                                                                                         "coverage":  87.9,
                                                                                         "lines":  108,
                                                                                         "bar":  95,
                                                                                         "reason":  "Not yet tested to the parser assembly\u0027s 95% bar: the uncovered lines are the error-recovery and diagnostic-formatting branches reached only by malformed input. Reachable; nobody has written them."
                                                                                     },
-                    "ModelicaParser::ModelicaParser.StyleRules.MlqtSuppressionWriter":  {
-                                                                                            "coverage":  93.1,
-                                                                                            "lines":  235,
-                                                                                            "bar":  95,
-                                                                                            "reason":  "2 points under the bar, and deliberately. B175 added the removal half of the writer, whose uncovered lines are two `Parse(...) is null` guards: one before the splice and one re-parsing the result. Neither is reachable from these entry points - the parser recovers rather than returning nothing - but the second is the backstop on a method that rewrites a class\u0027s source rather than adding to it, and removing a safety net to move a number is the wrong trade. The rest of the class is the older debt: splice positions for annotation shapes no fixture yet produces."
-                                                                                        },
                     "OpenModelicaInterface::OpenModelicaInterface.OpenModelicaInterface":  {
                                                                                                "coverage":  13.8,
                                                                                                "lines":  267,

@@ -99,6 +99,22 @@ public class DiagramPlacementAnalyzerTests
     }
 
     [Fact]
+    public void AComponentWhoseClassIsNotLoaded_OrAPredefinedInput_IsNotJudged()
+    {
+        // Either may be a port of the class - a RealInput of a library left unloaded, or `input Real u`
+        // - so neither is "outside": leaving a library out must add no finding.
+        var findings = Check("""
+            model Test
+              Missing.Interfaces.RealInput u annotation(Placement(transformation(extent={{-140,-20},{-100,20}})));
+              input Real v annotation(Placement(transformation(extent={{-140,30},{-100,70}})));
+              P.Two outside annotation(Placement(transformation(extent={{100,-10},{120,10}})));
+            end Test;
+            """, RuleIds.ComponentOutsideDiagram);
+
+        Assert.Equal("outside", Assert.Single(findings).ElementPath);
+    }
+
+    [Fact]
     public void TwoOwnComponentsOverEachOther_AreReportedOnce_AtTheSecond()
     {
         var findings = Check("""

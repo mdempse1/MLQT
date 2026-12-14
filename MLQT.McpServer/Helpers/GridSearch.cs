@@ -6,8 +6,8 @@ namespace MLQT.McpServer.Helpers;
 
 /// <summary>
 /// The connection route that goes round components and other connections' lines: an A* search over
-/// (grid point, heading) on the class's grid, where a bend costs a few steps (B534,
-/// <c>Design/connection-routing.md</c> §1 to §3).
+/// (grid point, heading) on the class's grid, where a bend costs a few steps (B534;
+/// <c>MLQT.McpServer/CLAUDE.md</c>, <em>How the router works</em>).
 /// </summary>
 /// <remarks>
 /// <para><b>What it may not do.</b> Pass through a component's box, except along the lead out of a
@@ -70,8 +70,8 @@ internal static class GridSearch
     internal const int Rounds = 3;
 
     /// <summary>
-    /// Lines routed one after another, each knowing only those before it, untangled (§5 of
-    /// <c>Design/connection-routing.md</c>): for a few rounds, each line that crosses another net's line
+    /// Lines routed one after another, each knowing only those before it, untangled (B534;
+    /// <c>MLQT.McpServer/CLAUDE.md</c>, <em>How the router works</em>): for a few rounds, each line that crosses another net's line
     /// is routed again against all the others, and the new route is kept only where it crosses fewer
     /// and lies along no more of them. So the first line's free choice - which of two equal ways round - no longer forces a later line
     /// across it. A route is never kept for crossing as many, so the total falls each time one changes

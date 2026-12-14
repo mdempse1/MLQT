@@ -150,7 +150,9 @@ public sealed record ClassListResult(
     int Total,
     int Offset,
     int Count,
-    IReadOnlyList<ClassListItem> Items);
+    IReadOnlyList<ClassListItem> Items,
+    // Set when the reply's character budget, not the limit, ended the page.
+    string? Note = null);
 
 /// <summary>A search hit enriched with the class's description and a short documentation snippet, so the
 /// caller can judge relevance (e.g. "use this for kinematic loops") without a follow-up call per result.</summary>
@@ -165,7 +167,10 @@ public sealed record ClassSearchItem(
 public sealed record ClassSearchResult(
     int Total,
     int Count,
-    IReadOnlyList<ClassSearchItem> Items);
+    IReadOnlyList<ClassSearchItem> Items,
+    int Offset = 0,
+    // Set when the reply's character budget, not the limit, ended the page.
+    string? Note = null);
 
 public sealed record PackageTreeNode(
     string Id,

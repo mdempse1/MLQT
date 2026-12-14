@@ -481,9 +481,14 @@ does. A line is through a component only where it runs more than one unit inside
 component's icon, as an end is off its connector only more than one unit outside it. A line drawn
 along the edge of a component, a fraction of a unit inside, reads as along the edge.
 
-Each rule gives one finding for each `connect`, on the `connect`'s line, however many places on that
-line are wrong; the message lists them, in diagram coordinates. A line along several others is one
-finding naming them all, and it goes on the later of each pair of `connect`s, so a trunk of lines
+A line drawn with `smooth = Smooth.Bezier` is judged only at its ends. Its points are the control
+points of a curve, not the corners of the line a viewer draws, so where the curve runs, whether it is
+diagonal and what it runs along cannot be told from them.
+
+Each rule gives one finding for each `connect` and each component or connector it is about, on the
+`connect`'s line, however many places on that line are wrong; the message lists them, in diagram
+coordinates. So a line through two components is two findings, and a line with both ends off their
+connectors is two. A line along several others is one finding naming them all, and it goes on the later of each pair of `connect`s, so a trunk of lines
 drawn on top of each other is a finding for each line after the first. A base class's lines are the base
 class's findings, reported when it is checked. The exception is a base class's line through a
 component the extending class declares. The extending class can only move that component, so the
@@ -497,10 +502,10 @@ connectors (132 of them the transformers' lines to `core`, drawn to the edge of 
 to its connectors at the corners), 52 along another line (39 of them lines to different signals of a
 bus drawn as one trunk, in the robot and battery examples; with lines gathered into a bus accepted,
 20 along another line remain), 19 through a component and 5 diagonal.
-Over Buildings, with MSL loaded, they report 1,183: 731 along another line, mostly control diagrams
+Over Buildings, with MSL loaded, they report 1,182: 730 along another line, mostly control diagrams
 that run several signal lines down one shared vertical or into a bus, 368 through a component, 82
-off their connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reports 871, every
-one of them among the 1,183. A library that draws lines to an icon's edge on purpose can turn
+off their connectors and 2 diagonal. Checked with MSL left unloaded, Buildings reported 871, every
+one of them among those it reports with MSL. A library that draws lines to an icon's edge on purpose can turn
 `MLQT.Diagram.LineEndOffConnector` off and keep the others. Over MSL the four line rules add about 2
 seconds to a check that otherwise takes about 3. The two placement rules,
 `MLQT.Diagram.ComponentOutsideDiagram` and `MLQT.Diagram.ComponentOverlap`, judge components'

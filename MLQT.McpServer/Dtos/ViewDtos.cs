@@ -180,13 +180,17 @@ public sealed record UnresolvedReference(
 /// <summary>A class matched by mlqt_find, with where it matched and a short snippet.</summary>
 public sealed record TextSearchItem(string Id, string Name, string ClassType, string MatchedIn, string Snippet);
 
-public sealed record TextSearchResult(int Total, int Count, IReadOnlyList<TextSearchItem> Items);
+/// <summary>The classes found, a page at a time; <c>Note</c> says when the reply's character budget, not the
+/// limit, ended the page.</summary>
+public sealed record TextSearchResult(int Total, int Count, IReadOnlyList<TextSearchItem> Items, int Offset = 0, string? Note = null);
 
 /// <summary>A class matched by mlqt_find with match 'interface', with its parameter/connector counts.</summary>
 public sealed record InterfaceSearchItem(
     string Id, string Name, string ClassType, int ParameterCount, int ConnectorCount, bool HasExperiment);
 
-public sealed record InterfaceSearchResult(int Total, int Count, IReadOnlyList<InterfaceSearchItem> Items);
+/// <summary>The classes found, a page at a time; <c>Note</c> says when the reply's character budget, not the
+/// limit, ended the page.</summary>
+public sealed record InterfaceSearchResult(int Total, int Count, IReadOnlyList<InterfaceSearchItem> Items, int Offset = 0, string? Note = null);
 
 /// <summary>A component's diagram placement: its bounding extent [x1,y1,x2,y2] and optional rotation.</summary>
 /// <summary>

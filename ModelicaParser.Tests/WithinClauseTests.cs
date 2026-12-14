@@ -14,6 +14,9 @@ public class WithinClauseTests
     [InlineData("// licence\nwithin  My . Package /* here */ ;\nmodel M\nend M;", "My.Package")]
     [InlineData("within Lib.'a b'.P;\nmodel M\nend M;", "Lib.'a b'.P")]
     [InlineData("within Lib.'unclosed;\nmodel M\nend M;", "Lib.'unclosed")]
+    [InlineData("within /* see; below */ Lib.P;\nmodel M\nend M;", "Lib.P")]
+    [InlineData("within Lib // the library; its package\n  .P;\nmodel M\nend M;", "Lib.P")]
+    [InlineData("within Lib.'a;b'.P;\nmodel M\nend M;", "Lib.'a;b'.P")]
     public void NameOf_GivesThePackageTheClauseNames(string source, string expected)
         => Assert.Equal(expected, WithinClause.NameOf(source));
 

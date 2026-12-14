@@ -118,7 +118,8 @@ public sealed class ClassQueryTools
         string? libraryId = null,
         string? classType = null,
         int limit = 100,
-        int offset = 0)
+        int offset = 0,
+        int maxCharacters = ReplyBudget.DefaultCharacters)
     {
         if (ToolDiagnostics.RequireLibrary(_libraries, "listing classes") is { } noLib)
             return noLib;
@@ -146,17 +147,19 @@ public sealed class ClassQueryTools
             models = models.Where(m => string.Equals(m.ClassType, classType, StringComparison.OrdinalIgnoreCase));
 
         var ordered = models.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
-        var page = ordered.Skip(offset).Take(limit)
+        var (page, note) = ReplyBudget.Page(ordered.Skip(offset).Take(limit)
             .Select(m => new ClassListItem(m.Id, m.Name, m.ClassType, m.ParentModelName))
-            .ToList();
+            .ToList(), offset, maxCharacters);
 
-        return new ClassListResult(ordered.Count, offset, page.Count, page);
+        return new ClassListResult(ordered.Count, offset, page.Count, page, note);
     }
 
     internal object SearchClasses(
         string query,
         int limit = 50,
-        string? libraryId = null)
+        string? libraryId = null,
+        int offset = 0,
+        int maxCharacters = ReplyBudget.DefaultCharacters)
     {
         if (string.IsNullOrWhiteSpace(query))
             return new ToolError("query must be a non-empty search string.");
@@ -174,6 +177,7 @@ public sealed class ClassQueryTools
         }
 
         limit = Math.Clamp(limit, 1, MaxListLimit);
+        offset = Math.Max(offset, 0);
 
         var matches = _libraries.GetAllModels()
             .Where(m => inLibrary is null || inLibrary.Contains(m.Id))
@@ -181,18 +185,19 @@ public sealed class ClassQueryTools
             .ToList();
 
         var total = matches.Count;
-        var page = matches
+        var (page, note) = ReplyBudget.Page(matches
             .OrderByDescending(m => string.Equals(m.Name, query, StringComparison.OrdinalIgnoreCase))
             .ThenBy(m => m.Id, StringComparer.Ordinal)
+            .Skip(offset)
             .Take(limit)
             .Select(m =>
             {
                 var (description, snippet) = DescriptionAndSnippet(m);
                 return new ClassSearchItem(m.Id, m.Name, m.ClassType, m.ParentModelName, description, snippet);
             })
-            .ToList();
+            .ToList(), offset, maxCharacters);
 
-        return new ClassSearchResult(total, page.Count, page);
+        return new ClassSearchResult(total, page.Count, page, offset, note);
     }
 
     // The class's one-line description plus a short plain-text snippet of its Documentation(info) HTML, so

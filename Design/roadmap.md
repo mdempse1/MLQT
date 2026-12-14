@@ -94,8 +94,8 @@ that material. **Phase 1 (release feedback) followed on 2026-09-25**: its plan
 Defect), the skills, and the code — the classifier, `ClassSource` and `CodeReview.Show` carry their
 own measurements. **Obfuscation readiness (B502) followed on 2026-10-14**: `obfuscation.md` was
 retired into `CODING_GUIDELINES.md` §Names That Must Survive Obfuscation (the rules, each with its
-guard test) and `Design/release-checklist.md` §7 (the protected-build comparison and its reference
-measurements). **The MCP tool consolidation (B503) followed on 2026-10-20**: `mcp-tool-consolidation.md`
+guard test) and `build/obfuscation/mcp_session.py` (the protected-build comparison; its reference
+measurements are in git history). **The MCP tool consolidation (B503) followed on 2026-10-20**: `mcp-tool-consolidation.md`
 was retired into `Documentation/mcp-server.md` (the 16 tools, and the mapping from the 66 for hosts
 and clients), `.claude/skills/mcp-library-loading/SKILL.md` (how dependencies are found and a startup
 script read, and what the measurements taught about getting agents to use the tools), and the server
@@ -103,7 +103,15 @@ instructions and guidance. **Phase 2 (the Wave-2 analyses) followed on 2026-12-0
 it: `phase-2-analyses.md` was retired into `ModelicaGraph/CLAUDE.md` (each analyzer, its three-state
 limits and its measurements), the `external-resources` skill (`ResourceProblems` and the two
 `MLQT.Resource.*` rules), and the [Wave 2](#wave-2--resolution-dependent-built-on-the-confidence-aware-resolver--phase-2)
-rows below, which keep each increment not done and why. Git history has the notes themselves if the
+rows below, which keep each increment not done and why. **Connection routing (B534) and the line
+check (B535) followed on 2026-12-14**, built and waiting for the release, at the user's request:
+`connection-routing.md` was retired into `MLQT.McpServer/CLAUDE.md` *How the router works* (the
+search, nets, untangling and nudging, and the user's four decisions), `Documentation/mcp-server.md`
+(what each operation and `routeFaults` do), *Decided against* below (our own router over MSAGL or
+libavoid) and B536 (the agent evaluation it planned and nobody built); `diagram-line-check.md` into
+`ModelicaGraph/CLAUDE.md` (the analyzer, its three-state limits, the cache and its measurements),
+`Documentation/settings-reference.md` (the rules, their findings and suppression) and *Decided
+against* (a desktop action that routes a line again). Git history has the notes themselves if the
 reasoning behind a delivered decision is ever needed.
 
 ---
@@ -175,8 +183,8 @@ check`, could not be baselined and could not fail a build.
 ### What the 2026.6.0 release settled, and what it left
 
 The list agreed on 2026-10-29 for that release is in git history. The protected-build comparison
-against the 16 MCP tools was run (`Design/release-checklist.md` §7 has its timings) and the PublicAPI
-files were moved into `Shipped`. What outlives it:
+against the 16 MCP tools was run (`build/obfuscation/mcp_session.py`; its timings are in git history)
+and the PublicAPI files were moved into `Shipped`. What outlives it:
 
 - **Every rule defaults to off** (decided 2026-10-29). A project gating CI with `mlqt check` and a
   baseline gets every new finding as new debt on upgrade, so a rule that ships on turns its builds
@@ -201,8 +209,8 @@ run time - MCP argument and result names, the committed `.mlqt/` files, the sett
 finding export, Dymola's JSON-RPC, enum text - is now independent of names by construction, and no
 enum's metadata is read. Verified by a protected build answering a session over all 66 tools exactly
 as the plain one does. The rules and their guard tests are in `CODING_GUIDELINES.md` §Names That
-Must Survive Obfuscation; the verification is `Design/release-checklist.md` §7. The design note was
-retired with it.
+Must Survive Obfuscation; the verification is `build/obfuscation/mcp_session.py`, run against a
+protected build. The design note was retired with it.
 
 ### Alongside: MCP tool consolidation (B503) — ✅ shipped 2026-11-11 (2026.6.0)
 
@@ -215,18 +223,18 @@ the harness on the 16 is better on aggregate, and both real-world scenarios are 
 and writes with the 66 at their best. `Documentation/mcp-server.md` §Moving from the 66 tools maps
 each old tool for hosts and clients; `.claude/skills/mcp-library-loading/SKILL.md` keeps how loading
 works and what the measurements taught. The plan, `Design/mcp-tool-consolidation.md`, was retired
-when it landed, and its history has every measurement. The protected-build comparison of
-`Design/release-checklist.md` §7 was re-run against the 16 before the release.
+when it landed, and its history has every measurement. The protected-build comparison
+(`build/obfuscation/mcp_session.py`) was re-run against the 16 before the release.
 
 ### Alongside: connection routing for the MCP server (B534) — all 6 increments done, waiting for the release
 
 Agents report that the connection lines `mlqt_edit_class` draws are not a usable starting point: each
 is routed on its own, from its two connectors alone, so lines run through components and lie on other
-connections' lines, and the only way to re-draw one is a text `replace`. **Design:
-`Design/connection-routing.md`**: a grid router that avoids components and other lines, shares a
+connections' lines, and the only way to re-draw one is a text `replace`. **Design** (retired
+2026-12-14, see [Retired design notes](#retired-design-notes)): a grid router that avoids components and other lines, shares a
 fan-out's trunk, keeps every sound line an edit did not touch as written, and two new operations
 (`route_connections`, `set_connection_points`) plus a route-fault report in the layout view. The
-user's four decisions (2026-12-05) are recorded in it. **Done:** the route-fault report (increment 1)
+user's four decisions (2026-12-05) are in `MLQT.McpServer/CLAUDE.md`. **Done:** the route-fault report (increment 1)
 and the grid router behind `add_connection` and the image (increment 2), which routes every connect
 in MSL again with none falling back and 15 faults against MSL's own 191; and nets (increment 3): a
 fan-out's lines share a trunk, routed shortest first, and the image dots where they part, which took
@@ -238,15 +246,16 @@ the rest mostly forced by placement; and nudging (increment 6), which moves each
 of its channel, taking lines running close beside each other from 523 to 225 and beside components
 from 2,005 to 712. A review of the whole branch then made the router and the fault report agree
 (frames, centre ports, leads with the facings let go), stopped untangling trading a crossing for an
-overlap, wrote routes unrounded, and closed gaps in the tools' answers, which took the 13 to 9. Retire
-the design note when it ships. Automatic placement of
-components is a separate design, after this one.
+overlap, wrote routes unrounded, and closed gaps in the tools' answers, which took the 13 to 9. The
+agent evaluation the design planned was not built (B536). Automatic placement of components is a
+separate design, after this one.
 
 ### Alongside: a check for badly drawn connection lines (B535) — built, waiting for the release
 
 The route-fault report built for B534 finds 197 faults in MSL 4.1.0's hand-drawn diagrams - lines
 through components, along other lines, off their connectors - and a library's authors hear of none of
-them, because only the MCP server's layout view runs it. **Design: `Design/diagram-line-check.md`**:
+them, because only the MCP server's layout view runs it. **Design** (retired 2026-12-14, see
+[Retired design notes](#retired-design-notes)):
 move the half of the router that locates connectors, and the report, down into ModelicaGraph, and
 register a graph analyzer so the desktop app, `mlqt check` and `mlqt_check` report it as rules, off
 by default, with a component MLQT cannot see as "cannot tell". Its five decisions are taken (one
@@ -256,7 +265,11 @@ merged into `main` in PR #38** (2026-12-05): `ModelicaGraph.Diagrams`, `DiagramL
 `MLQT.Diagram.*` rules, with the MSL corpus unchanged by the move, and traced: a cache for the run
 took the analyzer from 6.7 s to 1.9 s over MSL, about 2 s on a 3 s check. Checked over Buildings with
 MSL left out: it adds no finding there (546 against 744 with MSL), and the documentation has its
-generated picture. Retire the design note when it ships.
+generated picture. **Two placement rules ship with it** (PR #43, 2026-12-08):
+`DiagramPlacementAnalyzer`, `MLQT.Diagram.ComponentOutsideDiagram` and `.ComponentOverlap`, judged on
+`Placement` boxes, 164 findings over MSL 4.1, off by default like the line rules. The 2026-12-14
+release review made a smoothed line judged only at its ends; re-measured that day, MSL is unchanged
+(225) and Buildings with MSL gives 1,182 (one line along another fewer).
 
 ### Alongside: a shared UI theme (`MLQT.UI.Theme`) — steps 1 to 3 done
 
@@ -357,6 +370,18 @@ Each of these was looked at and deliberately left alone. Reopen one only with wh
   (`MLQT.Diagram.*`), components off the canvas (`ComponentOutsideDiagram`) and stacked on each
   other (`ComponentOverlap`). A score says a layout got worse, not where, and nothing in MLQT would
   act on it. Reopen with a layout an agent made worse that none of the diagram rules reports.
+- **A routing library instead of our own router** (B534, 2026-12-05). MSAGL's rectilinear router is
+  MIT and .NET, but a large dependency built for general graph layout, unconfirmed on leaving a
+  connector the way it faces or on deterministic output, and its routes would still need snapping to
+  the grid. libavoid, the reference for diagram editors, is C++, and its JavaScript port is
+  LGPL-2.1-or-later: a native or LGPL component in both installers. ELK/KIELER is Java and a placer
+  more than a router. A Modelica diagram is small, so a grid search of our own is cheap, deterministic
+  and keeps Modelica's conventions. Reopen MSAGL if the search proves too slow on a real diagram, or
+  nudging needs more than the grid gives; adding it goes through the `nuget-packages` skill.
+- **A desktop action that routes a line again** (B535). The desktop app and the CLI report the
+  `MLQT.Diagram.*` rules and do not mend them: the router is the MCP server's, and putting it in the
+  app is a design of its own. An agent mends with `route_connections` and `set_connection_points`, a
+  person in their modelling tool. Reopen if users of the check ask the app to mend what it reports.
 
 ---
 
@@ -371,7 +396,8 @@ change of design is in place, and the rest is a design item.
 B520 is a small defect found tokenising the theme (2026-10-29) and left as it was, because that change
 was not to alter how anything looks. B523 is a pair of intermittent failures seen on one day and not
 reproduced; like B492 and B496, find the cause from its evidence if it recurs. B524 is a limitation
-of resource tracking found reviewing phase 2 (2026-10-30), not a failure anyone has seen.
+of resource tracking found reviewing phase 2 (2026-10-30), not a failure anyone has seen. B536 is a
+gap the 2026-12-14 release review found: work the routing design planned and nobody built.
 | # | Issue | What to do if it recurs |
 |---|-------|-------------------------|
 | B492 | `CodeSearchJourney.TheMatchCountSaysHowManyLinesMatched` timed out waiting for its findings row. It happened in one local full run, before the `ProgressDialog` fix, and did not reproduce in 24 runs, 3 of them under full CPU load. Instrumenting it showed that only a journey's own `ClearLogMessages` removes the injected finding, and that the `tbody tr` locator always meets a real row | Keep the run's trace (`MLQT_JOURNEY_TRACE`) and host log (`MLQT_LOG_CONSOLE=Info`) |
@@ -381,6 +407,7 @@ of resource tracking found reviewing phase 2 (2026-10-30), not a failure anyone 
 | B520 | The find-in-code match wash (`--mlqt-highlight-match`) dims for a dark theme under `@media (prefers-color-scheme: dark)`, which is the operating system's setting, not MLQT's. MLQT's Dark theme is chosen in its own settings and set through `MudThemeProvider.IsDarkMode`. So MLQT in Dark on a light desktop draws the bright wash the comment says glares on near-black, and MLQT in Light on a dark desktop draws the dim one on white. Not reported; found by reading | Key the dark value off MLQT's mode instead: a class on the layout root from `_isDarkMode`, or a MudBlazor palette variable that already differs between the two palettes. Then check `code-review` screenshots in both themes |
 | B523 | On 2026-10-29, while phase 2 was being built on the developer's machine: `build/check-coverage.ps1` stopped at `RevisionControl.Tests` as "did not pass" while every test in it reported passing, so the process exited non-zero after its results; and one run of `MLQT.Cli.Tests` failed 18 tests across `MultipleReportTests`, `ChangedFromChecksLessTests`, `CheckCommandTests`, `ReviewCommandTests` and three more, all of which drive the CLI over a git working copy in a temp folder. Neither reproduced: the gate passed when run again, and the CLI suite passed four times after, alone and after the MCP suite as before. The machine was slow that day (a journey run of 10+ minutes against the usual 2.5). The failures' messages were not kept - the output had been filtered. A third, later that day: in the coverage gate's run of `MLQT.Shared.Tests`, `ReferenceOnlyToggleTests.UntickingReferenceOnly_ShowsTheRepositorysChanges` timed out in a bUnit `WaitForAssertion` (line 80, waiting for one changed file after `OnRepositoriesChanged`), having passed in the ordinary run minutes before; the gate passed when run again. Its services are mocks, so it is timing under coverage instrumentation, not behaviour. **Recurred 2026-11-04**, in a full run before the release: `MLQT.Shared.Tests` reported three "failed (canceled)" at 20-25 s each - `ReferenceOnlyToggleTests.UntickingReferenceOnly_ShowsTheRepositorysChanges` again, plus `LibraryBrowserChangeMarkerTests.AChangeThatAffectsSimulationIsMarkedDifferentlyFromACosmeticOne` and `DiffViewerRowLimitTests.AWholeFileAgainstAFewLinesSaysSoInsteadOfRenderingEveryRow(SideBySideFull)` - and the suite took 47 s against 9 s run alone, where all 1,087 pass; it passed again under coverage instrumentation in the gate. In the same run `DymolaInterface.Tests.DymolaInterfaceTests.DymolaVersion_WhenConnected_ReturnsVersionString` failed after 1 m 34 s and passes alone in 31 s, which may be the same contention or may be its own thing. **Nothing was learnt from either day, because `run-all-tests.ps1` printed only the "failed <name>" lines and dropped the run it had captured** - fixed on 2026-11-04: a failing suite's whole output is now kept at `AllTestResults/failures/<Suite>.log` and named on screen (`TestRunnerScriptTests.AFailingSuitesWholeOutputIsKept`) | Read `AllTestResults/failures/<Suite>.log` from the run that failed - it is written now, and a run that passes is no evidence. For the CLI suite keep the output whole as well: `dotnet test MLQT.Cli.Tests -c Release --no-build --report-trx --report-trx-filename cli.trx`, and the coverage gate's full log. Look first at what the CLI tests share - the git temp folders and their clean-up - at a test host exiting non-zero after its last test, and at what else was on the machine: every instance so far is a bUnit `WaitForAssertion` or a live-tool connection timing out, never an assertion about behaviour |
 | B524 | Whether a resolved resource is a file or a directory is decided when the graph is built, from what is on disk then. A `loadResource` naming a directory that was missing at load becomes a file node, and once the directory is restored the file test stays false, so `MLQT.Resource.Missing` and the tab keep reporting it; and an `IncludeDirectory` restored after load is reported present but its files are not listed, since its contents were scanned only at load. The Refresh re-check reads existence again and nothing else. Both are put right by reloading the project | Re-resolve a re-checked class's resource references (`AnalyzeDependenciesForModelsAsync` for it) instead of re-reading existence alone, so the node is rebuilt from what is on disk now |
+| B536 | The connection router (B534) has been judged with agents only in hand sessions. Its design planned a task in `TestFixtures/McpEval/` that builds a control loop through the diagram tools and counts the `replace` edits of `Line` annotations and the route faults left at the end, run before and after a router change; it was not built. The corpus tests measure the router against MSL's own diagrams, not whether agents still re-draw its lines | Add the task to `TestFixtures/McpEval/` (prove with `python build/mcp-eval.py check-tasks` that it fails on the untouched fixture) and run it by hand around the next router change. It calls the model and costs money, so nothing runs it automatically |
 
 ---
 
@@ -393,7 +420,7 @@ deleted. **The ids are cited throughout the code, tests, scripts and workflows**
 their meaning: `git log --diff-filter=D -- Design/backlog.md` finds the commit that deleted it, and
 its parent has the full record, including each item's closing note.
 
-**An id is never reused.** A new item that needs one continues from **B536**. It goes under *Known
+**An id is never reused.** A new item that needs one continues from **B537**. It goes under *Known
 open issues* if it is a defect, and among the candidates if it is work. `MLQT.Cli.Tests/MarkdownTableTests.cs`
 reads the next id from the sentence above. It checks that every item id in this file's tables is
 unique and below that number. When you add an item, move the number up with it. A closed item's row

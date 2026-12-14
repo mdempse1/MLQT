@@ -10,8 +10,8 @@ using Wire = MLQT.McpServer.Helpers.GridSearch.Wire;
 namespace MLQT.McpServer.Tests;
 
 /// <summary>
-/// The route that goes round components and other nets' lines (B534, <c>Design/connection-routing.md</c>
-/// §1 to §3), on its own: given boxes, lines and two ends, what it draws. Each property is stated once
+/// The route that goes round components and other nets' lines (B534; <c>MLQT.McpServer/CLAUDE.md</c>,
+/// <em>How the router works</em>), on its own: given boxes, lines and two ends, what it draws. Each property is stated once
 /// over generated layouts, and the cases that taught it are stated alone.
 /// </summary>
 public class GridSearchTests

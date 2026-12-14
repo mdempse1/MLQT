@@ -234,9 +234,9 @@ reads may take its form from a .NET name at run time, and nothing may ask an enu
 
 The tests run on the plain build. The proof is an obfuscated one: `build/obfuscation/mcp_session.py`
 calls every MCP tool against a server, and an obfuscated build's transcript must match the plain
-build's (`Design/release-checklist.md` §7, which says how to protect it). Judge a protected build by
-running it, never by inspecting it: its metadata on disk can be emptied and scrambled and restored as
-it loads.
+build's. A consumer protects the stack at its strongest settings before shipping, outside this
+repository; the comparison is theirs to run. Judge a protected build by running it, never by
+inspecting it: its metadata on disk can be emptied and scrambled and restored as it loads.
 
 ---
 

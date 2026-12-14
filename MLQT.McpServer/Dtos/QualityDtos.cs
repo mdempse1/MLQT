@@ -314,9 +314,12 @@ public sealed record CheckResult(
 
 /// <summary>Findings counted by rule id and by class, most first: what a library-wide check is worth
 /// reading before any one finding.</summary>
+/// <param name="ClassesNotShown">Classes with findings left out of <c>ByClass</c> to keep the reply to its
+/// character budget - those with the fewest; narrow with classPrefix to see them.</param>
 public sealed record FindingCounts(
     IReadOnlyList<FindingTally> ByRule,
-    IReadOnlyList<FindingTally> ByClass);
+    IReadOnlyList<FindingTally> ByClass,
+    int ClassesNotShown = 0);
 
 /// <summary>One rule id or class, and how many findings it has.</summary>
 public sealed record FindingTally(string Name, int Count);

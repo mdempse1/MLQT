@@ -358,8 +358,8 @@ public class ConnectionLineOwnershipTests
         var moved = ToolAssert.Ok<StructureEditResult>(await diagram.SetComponentPlacement("D.Sys", "sink2", 40, -50, 60, -30, rotation: 180));
 
         Assert.Contains("{61,-40}}", SmallSource(host));
-        // The kept route then ran back across sink2 to reach it, so it was routed again (decision 1 of
-        // Design/connection-routing.md), and the answer says which line.
+        // The kept route then ran back across sink2 to reach it, so it was routed again (the user's
+        // first routing decision, MLQT.McpServer/CLAUDE.md), and the answer says which line.
         Assert.Contains("Routed again", moved.Note);
         Assert.Contains("connect(source1.y, sink2.u)", moved.Note);
         Assert.Empty(RouteFaults.Find(host.Libraries, "D.Sys", SmallSource(host)));

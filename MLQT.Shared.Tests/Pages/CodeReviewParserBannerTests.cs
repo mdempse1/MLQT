@@ -73,4 +73,18 @@ public class CodeReviewParserBannerTests : CodeReviewTestBase
         Assert.Equal("This model has 1 parser error (first at line 1). See the Findings panel for details.",
             CodeReview.ParserErrorBannerText(node));
     }
+
+    [Fact]
+    public void AReferenceLibrarysClass_IsNotSentToTheFindingsPanel()
+    {
+        // Its parse errors are left out of the panel, which the banner sent the user to, empty.
+        var node = new ModelNode("Lib.C", "C", "model C end C;") { StartLine = 1 };
+        node.Definition.ParserErrors.Add(new ParserError { Line = 1, Message = "one" });
+
+        var text = CodeReview.ParserErrorBannerText(node, usersClass: false);
+
+        Assert.StartsWith("This model has 1 parser error (first at line 1).", text);
+        Assert.DoesNotContain("See the Findings panel", text);
+        Assert.Contains("loaded for reference", text);
+    }
 }

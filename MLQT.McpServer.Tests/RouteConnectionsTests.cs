@@ -8,8 +8,8 @@ using Pt = ModelicaGraph.Diagrams.DiagramPoint;
 namespace MLQT.McpServer.Tests;
 
 /// <summary>
-/// <c>mlqt_edit_class</c>'s <c>route_connections</c> and <c>set_connection_points</c> (B534,
-/// <c>Design/connection-routing.md</c> §7, increment 4): the two ways an agent changes a line without a
+/// <c>mlqt_edit_class</c>'s <c>route_connections</c> and <c>set_connection_points</c> (B534;
+/// <c>MLQT.McpServer/CLAUDE.md</c>, <em>How the router works</em>): the two ways an agent changes a line without a
 /// text replace. Given nothing, route_connections mends only what breaks a rule (decision 2); a line it
 /// does not route is left byte for byte as written.
 /// </summary>

@@ -22,6 +22,20 @@ public class ExtendsClausesAtTop : VisitorWithModelNameTracking
     {
     }
 
+    /// <summary>
+    /// The constructor this class had before <c>extendsFirst</c> was removed, kept for a release so code
+    /// built against it still compiles (<c>CODING_GUIDELINES.md</c> §Public API).
+    /// </summary>
+    /// <param name="extendsFirst">Must be false: the order it asked for no longer exists.</param>
+    /// <param name="basePackage">The package prefix to use when the code doesn't have a within clause</param>
+    /// <exception cref="NotSupportedException"><paramref name="extendsFirst"/> is true.</exception>
+    [Obsolete("Use ExtendsClausesAtTop(string basePackage). extendsFirst is gone: imports always come first. Removed in the release after 2026.7.")]
+    public ExtendsClausesAtTop(bool extendsFirst, string basePackage = "") : this(basePackage)
+    {
+        if (extendsFirst)
+            throw new NotSupportedException("Extends clauses before imports is no longer an order MLQT checks or writes.");
+    }
+
     protected override void OnClassEntered()
     {
         _foundOtherElement.Push(false);
