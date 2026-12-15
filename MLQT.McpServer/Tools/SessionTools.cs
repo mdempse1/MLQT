@@ -355,18 +355,23 @@ public sealed class SessionTools
     /// readable source for a supplied library retires the supplied copy as it registers - and the session
     /// compared before and after is what says so, whichever branch did it.
     /// </summary>
+    /// <param name="cancellationToken">Stops a reload of everything between repositories and libraries,
+    /// never inside one, and throws; what was reloaded by then has its settings re-read and the analysis
+    /// is reset, as a finished reload's are. A reload of one target runs to its end.</param>
     internal async Task<object> Reload(
-        string? target = null)
+        string? target = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var before = _libraries.Libraries.ToList();
-        var answer = await ReloadInScope(target);
+        var answer = await ReloadInScope(target, cancellationToken);
         if (answer is not ReloadResult result)
             return answer;
         var replaced = DependencyLoader.ReplacedBetween(before, _libraries.Libraries.ToList());
         return replaced.Count == 0 ? result : result with { Replaced = replaced };
     }
 
-    private async Task<object> ReloadInScope(string? target)
+    private async Task<object> ReloadInScope(string? target, CancellationToken cancellationToken)
     {
         // Single file.
         if (!string.IsNullOrWhiteSpace(target) &&
@@ -413,22 +418,36 @@ public sealed class SessionTools
         var reloaded = new List<string>();
         var notReloaded = new List<string>();
         var repositoryIds = _repositories.Repositories.Select(r => r.Id).ToList();
-        foreach (var repoId in repositoryIds)
+        var repositoriesReloaded = new List<string>();
+        try
         {
-            await ReloadRepositoryAsync(repoId);
-            reloaded.AddRange(_libraries.Libraries.Where(l => l.RepositoryId == repoId).Select(l => l.Name));
+            foreach (var repoId in repositoryIds)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await ReloadRepositoryAsync(repoId);
+                repositoriesReloaded.Add(repoId);
+                reloaded.AddRange(_libraries.Libraries.Where(l => l.RepositoryId == repoId).Select(l => l.Name));
+            }
+            foreach (var lib in _libraries.Libraries.Where(l => l.RepositoryId is null).ToList())
+            {
+                if (IsSupplied(lib))
+                {
+                    notReloaded.Add(lib.Name);
+                    continue;
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                reloaded.Add(lib.Name);
+                await ReloadLibraryAsync(lib);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped part way: what was reloaded is in the state a finished reload leaves it in.
+            ReloadSettings(repositoriesReloaded);
+            ResetAnalysis();
+            throw;
         }
         var settingsNote = ReloadSettings(repositoryIds);
-        foreach (var lib in _libraries.Libraries.Where(l => l.RepositoryId is null).ToList())
-        {
-            if (IsSupplied(lib))
-            {
-                notReloaded.Add(lib.Name);
-                continue;
-            }
-            reloaded.Add(lib.Name);
-            await ReloadLibraryAsync(lib);
-        }
         ResetAnalysis();
         var note = notReloaded.Count == 0
             ? AnalysisResetNote

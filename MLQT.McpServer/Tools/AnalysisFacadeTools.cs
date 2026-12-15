@@ -75,7 +75,8 @@ public sealed class AnalysisFacadeTools
         [Description("For style: " + StyleTools.ClassPrefixParameter)] string? classPrefix = null,
         [Description("For style: " + StyleTools.SummaryParameter)] bool summary = false,
         [Description(ReplyBudget.Parameter + " Every check in the reply shares it, in the order style, spelling " +
-                     "and its suggestions, references, resources; each gets at least 2000.")] int? maxCharacters = null)
+                     "and its suggestions, references, resources; each gets at least 2000.")] int? maxCharacters = null,
+        CancellationToken cancellationToken = default)
     {
         var targets = new[] { classId, libraryId, source }.Count(t => !string.IsNullOrWhiteSpace(t));
         if (targets > 1)
@@ -106,12 +107,14 @@ public sealed class AnalysisFacadeTools
         {
             style = hasClass ? _style.CheckClass(classId!, settings, baseline, query)
                 : hasSource ? _style.CheckStyle(source!, settings, query)
-                : await _style.CheckLibrary(libraryId, settings, baseline, query);
+                : await _style.CheckLibrary(libraryId, settings, baseline, query, cancellationToken);
             if (style is CheckResult checkedStyle)
                 Spend(checkedStyle.Findings);
         }
+        // Between the checks too: each one is whole, and a cancelled call has no one to answer.
         if (wanted.Contains("spelling"))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // The call's languages reach the spelling check as they reach the style rules (B529).
             var languages = settings?.SpellCheckLanguages;
             spelling = hasClass || hasSource
@@ -142,6 +145,7 @@ public sealed class AnalysisFacadeTools
         }
         if (wanted.Contains("references"))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             references = hasSource
                 ? new ToolError("References are checked in loaded classes, not in source text; give classId or libraryId.")
                 : _views.ValidateClassReferences(classId, libraryId, limit, offset);
@@ -163,11 +167,12 @@ public sealed class AnalysisFacadeTools
         }
         if (wanted.Contains("resources"))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // The target is checked before the analysis, which can be slow, so a refusal costs nothing.
             resources = hasSource
                 ? new ToolError("Resources are checked in loaded classes, not in source text; give classId or libraryId.")
                 : _resources.Scope(classId, libraryId).Refused
-                  ?? await AnalyseFirstAsync()
+                  ?? await AnalyseFirstAsync(cancellationToken)
                   ?? _resources.ResourceWarningsOf(classId, libraryId, limit, offset);
             if (resources is ResourceWarningsResult checkedResources)
             {
@@ -214,7 +219,8 @@ public sealed class AnalysisFacadeTools
         string? revision = null,
         [Description("Optional: a file's resolved path, for the classes that refer to it.")] string? resourcePath = null,
         [Description("For transitive answers: most classes (default 100).")] int limit = 100,
-        [Description("For transitive answers: classes to skip (default 0).")] int offset = 0)
+        [Description("For transitive answers: classes to skip (default 0).")] int offset = 0,
+        CancellationToken cancellationToken = default)
     {
         var hasClasses = classIds is { Count: > 0 };
         var targets = (hasClasses ? 1 : 0) + (string.IsNullOrWhiteSpace(repositoryId) ? 0 : 1) +
@@ -228,7 +234,7 @@ public sealed class AnalysisFacadeTools
             return new ToolError("transitive is for 'used_by': what changing these classes affects. For what a " +
                                  "class uses, ask with direction 'uses' for each level.");
 
-        if (await AnalyseFirstAsync() is { } notAnalysed)
+        if (await AnalyseFirstAsync(cancellationToken) is { } notAnalysed)
             return notAnalysed;
 
         if (!string.IsNullOrWhiteSpace(resourcePath))
@@ -246,5 +252,6 @@ public sealed class AnalysisFacadeTools
 
     /// <summary>Runs what the session lacks of the dependency and resource analysis; null once both have
     /// run, else its error.</summary>
-    private Task<ToolError?> AnalyseFirstAsync() => _dependencies.EnsureAnalyzedAsync();
+    private Task<ToolError?> AnalyseFirstAsync(CancellationToken cancellationToken) =>
+        _dependencies.EnsureAnalyzedAsync(cancellationToken);
 }

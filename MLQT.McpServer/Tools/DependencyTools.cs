@@ -49,19 +49,23 @@ public sealed class DependencyTools
     /// were analysed then went on to refuse with "run mlqt_dependencies first". The one answer for every
     /// facade, as there were two copies of the wrong one.
     /// </remarks>
-    internal async Task<ToolError?> EnsureAnalyzedAsync()
+    /// <param name="cancellationToken">The call's: a cancelled call stops the analysis where
+    /// <see cref="GraphBuilder.AnalyzeDependenciesAsync"/> can stop it, and throws, with neither flag set,
+    /// so the next call that needs it runs it again.</param>
+    internal async Task<ToolError?> EnsureAnalyzedAsync(CancellationToken cancellationToken = default)
     {
         if (!_session.DependenciesAnalyzed)
-            return await AnalyzeDependencies() as ToolError;
+            return await AnalyzeDependencies(cancellationToken) as ToolError;
         if (!_session.ResourcesAnalyzed)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             await _resources.AnalyzeResourcesAsync(_libraries.CombinedGraph);
             _session.ResourcesAnalyzed = true;
         }
         return null;
     }
 
-    internal async Task<object> AnalyzeDependencies()
+    internal async Task<object> AnalyzeDependencies(CancellationToken cancellationToken = default)
     {
         if (_libraries.Libraries.Count == 0)
             return new ToolError(ToolDiagnostics.NothingLoaded("analysing dependencies"));
@@ -72,7 +76,10 @@ public sealed class DependencyTools
         var libraryInfos = _libraries.GetLibraryInfos();
 
         var sw = Stopwatch.StartNew();
-        await GraphBuilder.AnalyzeDependenciesAsync(graph, libraryInfos);
+        await GraphBuilder.AnalyzeDependenciesAsync(graph, libraryInfos, cancellationToken: cancellationToken);
+        // The resource analysis is not stopped part way: it is the last of the run, and a stop before it
+        // leaves the dependency flag down with the edges built, which the next call builds on again.
+        cancellationToken.ThrowIfCancellationRequested();
         await _resources.AnalyzeResourcesAsync(graph);
         sw.Stop();
 

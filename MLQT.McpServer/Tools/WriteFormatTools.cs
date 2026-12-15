@@ -183,7 +183,8 @@ public sealed class WriteFormatTools
         [Description("Move import statements to the top. Default: the repository's setting, else false.")] bool? importStatementsFirst = null,
         [Description("Order component declarations before nested class definitions. Default: the repository's setting, else false.")] bool? componentsBeforeClasses = null,
         [Description(FormattingTools.DeclarationOrderDescription)] bool? declarationOrder = null,
-        [Description("Format without writing; default false.")] bool preview = false)
+        [Description("Format without writing; default false.")] bool preview = false,
+        CancellationToken cancellationToken = default)
     {
         var given = new[] { classId, library, source }.Count(x => !string.IsNullOrWhiteSpace(x));
         if (given != 1)
@@ -218,8 +219,10 @@ public sealed class WriteFormatTools
         var failures = new List<FormatFailureItem>();
         // Every class of a library shares its repository, and so its layout: said once, not per file.
         string? note = null;
+        // A cancelled format stops between files, each written whole; the files done by then stay done.
         foreach (var id in oneClassPerFile)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             switch (await _formatting.FormatClass(id, oneOfEachSection, importStatementsFirst, componentsBeforeClasses, declarationOrder, preview))
             {
                 case FormatClassResult formatted:

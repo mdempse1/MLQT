@@ -70,29 +70,42 @@ internal sealed class DependencyLoader
     /// <param name="foundInTheInstall">Those of <paramref name="paths"/> a startup script found by name in the
     /// tool install's own library folder: explicit, but replaced as a search's are when the install
     /// changes (<see cref="SessionState.FoundInTheInstall"/>).</param>
+    /// <param name="cancellationToken">Stops the load between libraries, never inside one, and throws:
+    /// what was loaded by then stays loaded, and the analysis is forgotten if that changed anything.</param>
     public async Task<LoadResult> LoadAsync(IReadOnlyList<string> paths, bool withDependencies, bool replace, ToolFolders tool,
-        IReadOnlyCollection<string>? foundInTheInstall = null)
+        IReadOnlyCollection<string>? foundInTheInstall = null, CancellationToken cancellationToken = default)
     {
         var before = _libraries.Libraries.ToList();
         var reportedAlready = new HashSet<string>(StringComparer.Ordinal);
 
-        // Before the explicit loads: a script read against the new install opens that install's copies, and
-        // the old install's, still loaded as explicit, would refuse them as other copies.
-        var unloaded = withDependencies ? SearchAgainIfTheInstallChanged(tool.Install) : new List<(string Id, string Name, string? Version, string Path)>();
-        reportedAlready.UnionWith(unloaded.Select(u => u.Id));
-
-        var tied = new HashSet<string>(foundInTheInstall ?? [], OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var path in paths)
-            await LoadExplicitAsync(path, replace, tied.Contains(path));
-
-        if (withDependencies)
+        // Whether it ends or is stopped: a load that changed which libraries are loaded, however far it got,
+        // has left the edges describing the libraries loaded before it (B506).
+        try
         {
-            await LoadDependenciesAsync(tool);
-            ReportWhatTheNewSearchFound(unloaded);
+            // Before the explicit loads: a script read against the new install opens that install's copies, and
+            // the old install's, still loaded as explicit, would refuse them as other copies.
+            var unloaded = withDependencies ? SearchAgainIfTheInstallChanged(tool.Install) : new List<(string Id, string Name, string? Version, string Path)>();
+            reportedAlready.UnionWith(unloaded.Select(u => u.Id));
+
+            var tied = new HashSet<string>(foundInTheInstall ?? [], OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var path in paths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await LoadExplicitAsync(path, replace, tied.Contains(path));
+            }
+
+            if (withDependencies)
+            {
+                await LoadDependenciesAsync(tool, cancellationToken);
+                ReportWhatTheNewSearchFound(unloaded);
+            }
+        }
+        finally
+        {
+            ForgetAnalysisIfTheLibrariesChanged(before);
         }
 
         ReportReplaced(before, reportedAlready);
-        ForgetAnalysisIfTheLibrariesChanged(before);
 
         // A tool was named but nothing of it was found: say so, since the search was narrower than asked.
         if (withDependencies && tool.Note is { } note && tool.Folders.Count == 0)
@@ -530,7 +543,7 @@ internal sealed class DependencyLoader
                         "package.mo, a single .mo file, or a working copy whose libraries live in subfolders.");
     }
 
-    private async Task LoadDependenciesAsync(ToolFolders tool)
+    private async Task LoadDependenciesAsync(ToolFolders tool, CancellationToken cancellationToken)
     {
         var modelicaPath = (_environment("MODELICAPATH") ?? string.Empty)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -567,6 +580,7 @@ internal sealed class DependencyLoader
                     continue;
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 var loaded = await TryLoadAsync(chosen.Path);
                 if (loaded is null)
                     continue;

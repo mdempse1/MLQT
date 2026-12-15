@@ -567,9 +567,14 @@ public static class GraphBuilder
     /// <param name="postAnalysisAction">Optional callback invoked for each model after dependency
     /// analysis while the parse tree is still available. This allows callers to piggyback on the
     /// parse (e.g., run style checking) without requiring a separate re-parse pass.</param>
-    public static async Task AnalyzeDependenciesAsync(DirectedGraph graph, IEnumerable<LibraryInfo>? libraries = null, Action<string>? progressLog = null, Action<ModelNode>? postAnalysisAction = null, Action<ModelNode, Exception>? onModelFailed = null)
+    /// <param name="cancellationToken">Stops the run between batches of classes, or inside one, and
+    /// throws <see cref="OperationCanceledException"/>. A stopped run leaves the graph as a run that
+    /// never started would: not marked analysed, no resource nodes, and - when the graph was not
+    /// analysed before - none of the edges it had added, so a later run is not built on half of one.</param>
+    public static async Task AnalyzeDependenciesAsync(DirectedGraph graph, IEnumerable<LibraryInfo>? libraries = null, Action<string>? progressLog = null, Action<ModelNode>? postAnalysisAction = null, Action<ModelNode, Exception>? onModelFailed = null, CancellationToken cancellationToken = default)
     {
         const int batchSize = 500;
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Read before the set of classes is taken: a library loaded after this point is not in it, and
         // its load moves the generation on, so the run below does not claim to have covered it (B352).
@@ -612,8 +617,25 @@ public static class GraphBuilder
         var ancestors = new Analysis.TypeResolver.AncestorCache();
         var interfaces = new Analysis.ClassElementResolver.InterfaceCache();
 
+        // The classes this run has given edges to, for taking them back if it is stopped. Asked between
+        // batches - a batch is a second or so of a large library - and never while edges are being added.
+        var withEdges = new List<string>();
+        void StopIfCancelled()
+        {
+            if (!cancellationToken.IsCancellationRequested)
+                return;
+            // A graph analysed before keeps its edges: this run was adding the same ones again. One that
+            // was not would otherwise keep half a run's, which nothing marks and the next run only adds to.
+            if (!graph.DependenciesAnalyzed)
+                foreach (var id in withEdges)
+                    graph.RemoveModelDependencyEdges(id);
+            progressLog?.Invoke("Dependency analysis stopped: cancelled");
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         foreach (var batch in Batch(allModels, batchSize))
         {
+            StopIfCancelled();
             var batchResults = new ConcurrentBag<(string sourceId, HashSet<string> dependencies, List<ExternalResourceInfo> resources)>();
 
             Parallel.ForEach(batch, model =>
@@ -658,6 +680,7 @@ public static class GraphBuilder
             // Add edges from this batch (single-threaded for graph consistency)
             foreach (var (sourceId, dependencies, resources) in batchResults)
             {
+                withEdges.Add(sourceId);
                 foreach (var referencedModelId in dependencies)
                 {
                     // Asked, not thrown and caught. AddModelUsesModel throws when either end is
@@ -686,6 +709,7 @@ public static class GraphBuilder
         // Now that all loadSelector and loadResource parameters are known across the graph,
         // re-scan the models that could modify one. Every model, once: a second parse of the whole
         // graph, 40s of a check of a large user library to find two resources (B282). See MayModifyATrackedParameter.
+        StopIfCancelled();
         var phase3Models = allModels.Where(m => MayModifyATrackedParameter(graph, m)).ToList();
         progressLog?.Invoke($"Phase 3: LoadSelector pass 2 over {phase3Models.Count} of {allModels.Count} models");
 
@@ -696,6 +720,7 @@ public static class GraphBuilder
             totalProcessed = 0;
             foreach (var batch in Batch(phase3Models, batchSize))
             {
+                StopIfCancelled();
                 var pass2Results = new ConcurrentBag<(string modelId, List<ExternalResourceInfo> resources)>();
 
                 Parallel.ForEach(batch, model =>
@@ -753,7 +778,9 @@ public static class GraphBuilder
             }
         }
 
-        // Phase 4: Resolve paths and create resource nodes with edges
+        // Phase 4: Resolve paths and create resource nodes with edges. The last place to stop: from
+        // here the run finishes, so the resource nodes are made all or not at all.
+        StopIfCancelled();
         progressLog?.Invoke($"Phase 4: Resolving {modelResources.Count} models with external resources");
         var libraryList = libraries?.ToList() ?? new List<LibraryInfo>();
         foreach (var kvp in modelResources)

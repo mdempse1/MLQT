@@ -91,13 +91,6 @@ public static class MlqtMcpServerExtensions
         // One per server: every call of this server's session goes through it.
         var gate = new ToolCallGate();
 
-        // An answer can load libraries as well as a load, so each call is noted after it as well as before.
-        CallToolResult Noted(CallToolResult result, IServiceProvider? provider)
-        {
-            Note(provider);
-            return result;
-        }
-
         static void Note(IServiceProvider? provider)
         {
             if (provider?.GetService<SessionState>() is { } session && provider.GetService<ILibraryDataService>() is { } libraries)
@@ -141,12 +134,12 @@ public static class MlqtMcpServerExtensions
                 context.Services?.GetService<SessionState>()?.Attach(context.Services.GetService<IRepositoryService>());
 
                 if (toolUsageLogger is null)
-                    return Noted(await Invoke(), context.Services);
+                    return await Invoke();
 
                 var stopwatch = Stopwatch.StartNew();
                 try
                 {
-                    var result = Noted(await Invoke(), context.Services);
+                    var result = await Invoke();
                     toolUsageLogger.Record(toolName, context.Params?.Arguments, stopwatch.ElapsedMilliseconds, result.IsError ?? false);
                     return result;
                 }
@@ -168,6 +161,12 @@ public static class MlqtMcpServerExtensions
                     catch (Exception ex) when (ex is not OperationCanceledException and not McpException)
                     {
                         return UnexpectedFailure(toolName, ex);
+                    }
+                    finally
+                    {
+                        // An answer can load libraries as well as a load, so each call is noted after it as
+                        // well as before - a cancelled one too, which keeps what it loaded before it stopped.
+                        Note(context.Services);
                     }
                 }
             }));

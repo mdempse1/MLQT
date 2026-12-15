@@ -210,6 +210,8 @@ An MCP server runs as long as its client keeps it. Claude Code keeps its servers
 
 **Calls sent together are taken in the order they were sent.** An agent sends the tool calls of one message at once, and the calls that only read - reading a class, drawing a diagram, finding, browsing, listing findings, the session's status - run side by side. Every other call (a load, a reload, an edit, a check) waits for the calls before it and runs alone, and a call sent after it waits for it. So a diagram sent in the same message as a reload shows what the reload read. Before this, it could be drawn while the reload had the library's classes out, and their components came out as dashed boxes, as though their types were not loaded.
 
+**Stopping a long call frees the session.** When the agent's client cancels a call (MCP's `notifications/cancelled`, which a client sends when the call it is waiting on is stopped), a load, reload, check, dependency question, library format or rename stops at the next point where nothing is half done: between libraries, between batches of classes, between files. The calls after it then run at once instead of waiting for it to finish. What a stopped call had finished stays: libraries it loaded stay loaded, files it formatted stay formatted. A stopped check records no findings, and a stopped analysis is run again by the next call that needs it.
+
 **Tasks that edit their own copies of one library at the same time each need a server of their own** - a separate `claude` process for each. Sharing one server, they share one copy (B505).
 
 ## Working beside a simulator

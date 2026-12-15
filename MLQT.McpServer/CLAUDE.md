@@ -24,6 +24,14 @@ stdio; reuses the service layer with no UI at all.
   and only a tool that changes nothing in the session may go there - not even recorded findings or the
   dependency flag, which is why `mlqt_check` is not on it. The tools' `ReadOnly` annotations do not
   answer this: they are about the user's files, and `mlqt_load` is `ReadOnly`
+- **A call keeps its turn until it returns**, so a cancel frees a running call only if the tool stops.
+  **Every tool takes the call's `CancellationToken`** unless it answers at once (the list in
+  `ToolCancellationTests`, which holds the rule), and stops where the session is whole: between
+  libraries, between batches of classes (`GraphBuilder.AnalyzeDependenciesAsync`, which takes back a
+  stopped run's edges), between files, and before a check records findings - never inside a load or a
+  write, and with the analysis forgotten when a stopped load or reload changed what is loaded. The C#
+  client does not send `notifications/cancelled` when its token is cancelled, so a test of the protocol
+  sends it by hand
 - **Every write formats through `EditFormatting.Apply`** (`Helpers/`), with the repository's rules and
   only where its settings have `ApplyFormattingRules` on, or inside `EditFormatting.Force()`, which
   `mlqt_write_class` holds so a whole class is always formatted - never a tool's own call to the renderer, or

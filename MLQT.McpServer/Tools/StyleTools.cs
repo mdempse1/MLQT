@@ -290,7 +290,8 @@ public sealed class StyleTools
         string? libraryId = null,
         StyleSettingsInput? settings = null,
         string? baseline = null,
-        FindingQuery? query = null)
+        FindingQuery? query = null,
+        CancellationToken cancellationToken = default)
     {
         var (view, badView) = BaselineView(baseline);
         if (badView is not null)
@@ -357,12 +358,16 @@ public sealed class StyleTools
                 // the argument the CLI passes here and GraphRefresh passes on the edit path. Left out,
                 // this one call built the resource edges from unresolved URIs, so whether a resource
                 // resolved depended on whether mlqt_dependencies or mlqt_check ran first.
-                await GraphBuilder.AnalyzeDependenciesAsync(graph, GraphRefresh.BuildLibraryInfos(_libraries));
+                await GraphBuilder.AnalyzeDependenciesAsync(graph, GraphRefresh.BuildLibraryInfos(_libraries),
+                    cancellationToken: cancellationToken);
                 _session.DependenciesAnalyzed = true;
             }
 
+            // A cancelled check stops between classes and throws before anything below records a
+            // finding: the findings of the last whole check stand, and the finally restores the source.
             foreach (var library in targets)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 // Placeholders (files that failed to parse) are included: LibraryCheckSession skips
                 // them for the per-class rules but needs them to report the parse failure. Excluding
                 // them here meant the worst case — a file MLQT could not read — was reported as
@@ -410,7 +415,8 @@ public sealed class StyleTools
                 var findings = LibraryCheckSession.Check(
                     graph, models, effective, _customDictionary, _dictionaryManager,
                     honorSuppressions: true,
-                    repositoryRoot: DictionaryScope.RootForLibrary(_repositories, library));
+                    repositoryRoot: DictionaryScope.RootForLibrary(_repositories, library),
+                    cancellationToken: cancellationToken);
                 foreach (var finding in findings)
                     // Finding.ToLogMessage renders a style finding's severity as "Style error/warning/
                     // info"; a parse diagnostic has to keep the bare Error/Fatal and its "Parser"
@@ -423,6 +429,7 @@ public sealed class StyleTools
             if (checkable == 0)
                 return new ToolError("No checkable classes are loaded (all failed to parse, or none present).");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var reported = all.ToList();
             _codeReview.RemoveLogMessagesForModels(checkedIds);
             _codeReview.AddLogMessages(reported);

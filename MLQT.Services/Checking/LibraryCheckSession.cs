@@ -23,6 +23,9 @@ public static class LibraryCheckSession
     /// off unless the caller is going to report coverage.</param>
     /// <param name="timings">Collects where the run's time went, or null (backlog B128). Costs two
     /// timestamp reads per phase, so passing one is not a decision that needs weighing.</param>
+    /// <param name="cancellationToken">Stops the run - no class is started after it is cancelled, and the
+    /// whole-graph analyses are not begun - and throws <see cref="OperationCanceledException"/>. Nothing
+    /// is returned from a stopped run, so no caller can record half a check's findings as the whole.</param>
     public static IReadOnlyList<Finding> Check(
         DirectedGraph graph,
         IEnumerable<ModelNode> models,
@@ -33,8 +36,10 @@ public static class LibraryCheckSession
         bool? dependenciesAnalyzed = null,
         string? repositoryRoot = null,
         bool collectCoverage = false,
-        CheckTimings? timings = null)
+        CheckTimings? timings = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         // Classes recovered from an encrypted library's documentation are dropped here, at the one
         // place every surface goes through, rather than left to each caller to remember. They are
         // loaded so that references into them resolve — not so they can be judged: their "source"
@@ -63,7 +68,11 @@ public static class LibraryCheckSession
             honorSuppressions, timings);
         var all = new System.Collections.Concurrent.ConcurrentBag<Finding>();
 
-        var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1),
+            CancellationToken = cancellationToken,
+        };
         Parallel.ForEach(modelList, options, node =>
         {
             if (node is null || node.IsParseFailurePlaceholder)
@@ -91,6 +100,7 @@ public static class LibraryCheckSession
 
         // Whole-graph analyses (Phase 6): run once over the checked model set and merge. A no-op until
         // graph analyzers are registered and their rules enabled, so it never affects a per-class-only run.
+        cancellationToken.ThrowIfCancellationRequested();
         var checkable = modelList.Where(m => m is not null && !m.IsParseFailurePlaceholder).ToList();
         var graphContext = new GraphAnalysisContext(graph, settings, checkable, dependenciesAnalyzed)
         {

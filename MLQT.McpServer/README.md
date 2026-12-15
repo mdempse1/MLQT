@@ -102,6 +102,12 @@ builder.Services
   `mlqt_find`, `mlqt_browse`, `mlqt_list_findings`, `mlqt_session`'s `status`) run together, and every
   other call runs alone, in the order they arrived. **A host's own tools run alone**, since the gate
   cannot tell what they touch, and a host's filters run inside the call's turn.
+- **A call keeps its turn until it returns, cancelled or not**: a cancel frees a call still waiting
+  for its turn, and a running one only by stopping it. So **a host's tool that can run for long takes
+  the call's `CancellationToken` and stops when it is cancelled**, at a point where the session is
+  whole; one that ignores it keeps every later call of the session waiting until it ends. MLQT's own
+  long tools do this (load, reload, check, dependencies, format, and the analysis a rename or
+  resources view runs first).
 - **It does not** choose a transport, add a logger, start the NLog file log, or construct a
   `ToolUsageLogger` (which reads its marker file from MLQT's folder) unless the options pass one.
 - **Set `<ServerGarbageCollection>true</ServerGarbageCollection>` in the host's project**, as every

@@ -46,7 +46,8 @@ public sealed class SessionFacadeTools
         [Description("For 'unload': the library's name or id.")] string? library = null,
         [Description("For 'reload': a .mo file, or a library or repository name or id. Omit for everything.")]
         string? target = null,
-        [Description("For 'status': list every declared dependency, loaded or not. Default false.")] bool detailed = false)
+        [Description("For 'status': list every declared dependency, loaded or not. Default false.")] bool detailed = false,
+        CancellationToken cancellationToken = default)
     {
         switch (action?.Trim().ToLowerInvariant())
         {
@@ -57,7 +58,7 @@ public sealed class SessionFacadeTools
                     ? new ToolError("'unload' needs library: the name (e.g. 'Modelica') or id of the library to unload.")
                     : _sessionTools.UnloadLibrary(library);
             case "reload":
-                return await _sessionTools.Reload(target);
+                return await _sessionTools.Reload(target, cancellationToken);
             case "reset":
                 return _sessionTools.Reset();
             default:

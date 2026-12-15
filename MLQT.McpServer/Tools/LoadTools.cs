@@ -73,7 +73,8 @@ public sealed class LoadTools
                      "script's own folder.")]
         string? startDirectory = null,
         [Description("List the libraries in each repository path without loading anything. Default false.")]
-        bool discoverOnly = false)
+        bool discoverOnly = false,
+        CancellationToken cancellationToken = default)
     {
         if ((paths is null || paths.Count == 0) && string.IsNullOrWhiteSpace(script))
             return new ToolError("Name at least one library in paths, or a startup script in script.");
@@ -120,7 +121,7 @@ public sealed class LoadTools
         if (paths is not null)
             all.AddRange(paths);
 
-        var result = await loader.LoadAsync(all, withDependencies && !discoverOnly, replace, folders, foundInTheInstall);
+        var result = await loader.LoadAsync(all, withDependencies && !discoverOnly, replace, folders, foundInTheInstall, cancellationToken);
         return result with { Script = reading };
     }
 

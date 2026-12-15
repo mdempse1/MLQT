@@ -84,7 +84,8 @@ public sealed class ClassFacadeTools
         [Description("For 'source': the line to start from, when an earlier answer cut a long source short; it applies " +
                      "to every class named, so ask for that class alone. It counts lines of the text as returned, with the same " +
                      "includeAnnotations. Default 1.")]
-        int sourceFromLine = 1)
+        int sourceFromLine = 1,
+        CancellationToken cancellationToken = default)
     {
         if (classIds is null || classIds.Count == 0)
             return new ToolError("classIds must name at least one class.");
@@ -98,7 +99,7 @@ public sealed class ClassFacadeTools
 
         // The resources view reads the resource index, which the analysis builds; the consolidated set has
         // no tool to run it, so the view runs it (B503).
-        if (wanted.Contains("resources") && await AnalyseFirstAsync() is { } notAnalysed)
+        if (wanted.Contains("resources") && await AnalyseFirstAsync(cancellationToken) is { } notAnalysed)
             return notAnalysed;
 
         var classes = new List<ClassViews>();
@@ -280,7 +281,8 @@ public sealed class ClassFacadeTools
         [Description("For 'rename' and 'rename_component': the new short name, not a full id.")] string? newName = null,
         [Description("For 'move': the full id of the package to move it into.")] string? newParentId = null,
         [Description("For 'rename_component': the component's current name, as declared in the class.")] string? component = null,
-        [Description("Return what would change without writing. Default false.")] bool preview = false)
+        [Description("Return what would change without writing. Default false.")] bool preview = false,
+        CancellationToken cancellationToken = default)
     {
         // First, as every editing tool does: a read-only class is refused whatever was asked of it.
         if (ReadOnlyClassGuard.Refuse(_libraries, _repositories, classId, "rename, move or delete this class") is { } readOnlyClass)
@@ -288,8 +290,10 @@ public sealed class ClassFacadeTools
 
         // Each finds the classes to rewrite, or to report, from the dependency graph; the consolidated set
         // has no tool to build it, so this does (B503).
-        if (action?.Trim().ToLowerInvariant() is "rename" or "move" or "delete" or "rename_component" && await AnalyseFirstAsync() is { } notAnalysed)
+        if (action?.Trim().ToLowerInvariant() is "rename" or "move" or "delete" or "rename_component" && await AnalyseFirstAsync(cancellationToken) is { } notAnalysed)
             return notAnalysed;
+        // The last place to stop: past it the refactoring writes files, and runs to the end.
+        cancellationToken.ThrowIfCancellationRequested();
 
         switch (action?.Trim().ToLowerInvariant())
         {
@@ -314,5 +318,6 @@ public sealed class ClassFacadeTools
 
     /// <summary>Runs what the session lacks of the dependency and resource analysis; null once both have
     /// run, else its error.</summary>
-    private Task<ToolError?> AnalyseFirstAsync() => _dependencies.EnsureAnalyzedAsync();
+    private Task<ToolError?> AnalyseFirstAsync(CancellationToken cancellationToken) =>
+        _dependencies.EnsureAnalyzedAsync(cancellationToken);
 }
