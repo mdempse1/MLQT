@@ -46,6 +46,12 @@ internal static class McpServerJson
                 McpJsonUtilities.DefaultOptions.TypeInfoResolver!),
         };
         options.MakeReadOnly();
+
+        // Asked for a contract now, before any copy exists, so that the metadata cache the runtime
+        // shares among equal options is made by this instance and names it. The cache keeps the options
+        // that made it: left to the first use, that was the first server's copy, which these options
+        // then joined and so held for the life of the process, with that server (ForServer says how).
+        options.GetTypeInfo(typeof(Dtos.ToolError));
         return options;
     }
 }
