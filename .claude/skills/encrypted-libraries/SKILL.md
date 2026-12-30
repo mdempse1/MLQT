@@ -24,6 +24,16 @@ each documented class, its description, its base classes and whether it has an i
 and synthesizes a minimal Modelica declaration per class, so that every parse-tree-based consumer
 resolves those classes **with no rule changes at all**.
 
+**From Dymola 2027x the directory may be packed**: 20 of its 53 encrypted libraries ship a
+`help.zip` beside `package.moe` and no `help/` (the other 33 still ship the directory, and no
+earlier release ships a zip). The archive holds a `help/` folder with the same pages and images.
+`EncryptedLibraryDetector` reports it as `EncryptedLibraryInfo.HelpArchive` only when there is no
+directory, `DymolaHelpReader.ReadArchive` reads it without unpacking anything - a vendor's folder is
+not the user's to write in - and `EncryptedDirectoryClassSource.ReadDocumentation` is the one place
+that picks between the two. A `ZipArchive` is read by one thread at a time, so pages are taken out
+one by one and parsed in parallel. `Detect_EveryInstalledEncryptedLibrary_IsRecognised` is what
+noticed: it fails when more than a tenth of the newest install's libraries have no documentation.
+
 ## The one architectural decision: synthesize stubs, never a parallel metadata path
 
 `ExternalStubBuilder` turns a `DocumentedClass` into a `ModelNode` whose `ModelicaCode` is
@@ -335,7 +345,9 @@ in state 2.
 
 ## Format stability — measured, not assumed
 
-Surveyed across 13 installed Dymola releases (2021 → 2026x Refresh 1), using MSL as the common corpus:
+Surveyed across 13 installed Dymola releases (2021 → 2026x Refresh 1), using MSL as the common corpus
+(2027x, which packs some libraries' help as `help.zip`, was measured after: 39,660 classes from 52 of
+53 libraries, every stub parsing, and MSL 4.1.0 from its zip with 0 invented classes):
 
 | Comparison | Result |
 |---|---|

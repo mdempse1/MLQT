@@ -81,6 +81,80 @@ public class EncryptedLibraryDetectorTests : IDisposable
         Assert.False(EncryptedLibraryDetector.Detect(path)!.HasDocumentation);
     }
 
+    // ── help.zip: the same documentation, packed, as Dymola 2027x ships it ──
+
+    private static void WriteHelpArchive(string library, params string[] entryNames)
+    {
+        using var archive = System.IO.Compression.ZipFile.Open(
+            Path.Combine(library, "help.zip"), System.IO.Compression.ZipArchiveMode.Create);
+        foreach (var name in entryNames)
+        {
+            using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+            writer.Write(
+                "<html><head><meta name=\"HTML-Generator\" content=\"Dymola\"></head><body>" +
+                "<h2><a name=\"Packed\"></a>Packed</h2></body></html>");
+        }
+    }
+
+    [Fact]
+    public void Detect_HelpArchive_CountsAsDocumentation()
+    {
+        var path = MakeLibrary("Packed 1.0.0");
+        WriteHelpArchive(path, "help/Packed.html");
+
+        var detected = EncryptedLibraryDetector.Detect(path)!;
+
+        Assert.True(detected.HasDocumentation);
+        Assert.Null(detected.HelpDirectory);
+        Assert.Equal(Path.Combine(Path.GetFullPath(path), "help.zip"), detected.HelpArchive);
+    }
+
+    [Fact]
+    public void Detect_HelpArchive_IsWhatTheLibrarysClassesAreReadFrom()
+    {
+        var path = MakeLibrary("Packed 1.0.0");
+        WriteHelpArchive(path, "help/Packed.html");
+
+        var document = EncryptedDirectoryClassSource.ReadDocumentation(EncryptedLibraryDetector.Detect(path)!);
+
+        Assert.Contains(document.Classes, c => c.FullName == "Packed");
+    }
+
+    [Fact]
+    public void Detect_HelpDirectoryBesideAnArchive_IsTheOneRead()
+    {
+        // A library that ships both is read as it always was, so nothing changes for a release
+        // that has the directory.
+        var path = MakeLibrary("Both 1.0.0", withHelp: true);
+        WriteHelpArchive(path, "help/Packed.html");
+
+        var detected = EncryptedLibraryDetector.Detect(path)!;
+
+        Assert.NotNull(detected.HelpDirectory);
+        Assert.Null(detected.HelpArchive);
+    }
+
+    [Fact]
+    public void Detect_HelpArchiveWithNoPages_CountsAsNoDocumentation()
+    {
+        var path = MakeLibrary("Opaque 1.0.0");
+        WriteHelpArchive(path, "help/readme.txt");
+
+        var detected = EncryptedLibraryDetector.Detect(path)!;
+
+        Assert.False(detected.HasDocumentation);
+        Assert.Null(detected.HelpArchive);
+    }
+
+    [Fact]
+    public void Detect_HelpArchiveThatIsNotAZipFile_CountsAsNoDocumentation()
+    {
+        var path = MakeLibrary("Broken 1.0.0");
+        File.WriteAllText(Path.Combine(path, "help.zip"), "not a zip archive");
+
+        Assert.False(EncryptedLibraryDetector.Detect(path)!.HasDocumentation);
+    }
+
     #endregion
 
     #region Version resolution

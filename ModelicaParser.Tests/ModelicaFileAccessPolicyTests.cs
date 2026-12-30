@@ -73,8 +73,9 @@ public class ModelicaFileAccessPolicyTests
 
         // Not Modelica source, though both are Modelica-adjacent.
         ["MLQT.Services/EncryptedLibraryDetector.cs"] = (1, "reads libraryinfo.mos, a Modelica *script*, for a name and version"),
-        ["ModelicaParser/ExternalDocs/DymolaHelpDocument.cs"] = (2, "reads a vendor's generated help HTML — see "
-            + ".claude/skills/encrypted-libraries/SKILL.md — and hashes the same file's bytes to detect a changed help set"),
+        ["ModelicaParser/ExternalDocs/DymolaHelpDocument.cs"] = (3, "reads a vendor's generated help HTML, from its "
+            + "directory and from a page of the help.zip that packs it — see "
+            + ".claude/skills/encrypted-libraries/SKILL.md — and hashes an icon image's bytes to tell a placeholder"),
 
         // Bytes, not text: there is no encoding to get wrong.
         ["MLQT.Services/LibraryDataService.cs"] = (1, "reads an image file's bytes for a data: URI"),

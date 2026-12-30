@@ -1,1 +1,3 @@
 #nullable enable
+static ModelicaParser.ExternalDocs.DymolaHelpReader.ArchiveHasPages(string! helpArchivePath) -> bool
+static ModelicaParser.ExternalDocs.DymolaHelpReader.ReadArchive(string! helpArchivePath) -> ModelicaParser.ExternalDocs.DymolaHelpDocument!

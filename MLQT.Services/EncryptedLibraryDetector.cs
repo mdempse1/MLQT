@@ -1,4 +1,5 @@
 using MLQT.Services.DataTypes;
+using ModelicaParser.ExternalDocs;
 
 namespace MLQT.Services;
 
@@ -12,6 +13,7 @@ public static class EncryptedLibraryDetector
     public const string EncryptedPackageFileName = "package.moe";
 
     private const string HelpDirectoryName = "help";
+    private const string HelpArchiveFileName = "help.zip";
     private const string LibraryInfoFileName = "libraryinfo.mos";
 
     /// <summary>
@@ -37,6 +39,11 @@ public static class EncryptedLibraryDetector
         var hasHelp = Directory.Exists(helpDirectory) &&
                       Directory.EnumerateFiles(helpDirectory, "*.html").Any();
 
+        // Dymola 2027x ships the same documentation packed, as help.zip, for some libraries. The
+        // directory is read where there is one, as it always was.
+        var helpArchive = Path.Combine(root, HelpArchiveFileName);
+        var hasHelpArchive = !hasHelp && DymolaHelpReader.ArchiveHasPages(helpArchive);
+
         var (infoName, infoVersion) = ReadLibraryInfo(Path.Combine(root, LibraryInfoFileName));
         var (directoryBaseName, directoryVersion) = SplitVersionedDirectoryName(directoryName);
 
@@ -55,7 +62,10 @@ public static class EncryptedLibraryDetector
             Path.Combine(root, EncryptedPackageFileName),
             hasHelp ? helpDirectory : null,
             name,
-            version);
+            version)
+        {
+            HelpArchive = hasHelpArchive ? helpArchive : null,
+        };
     }
 
     /// <summary>

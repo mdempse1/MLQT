@@ -7,7 +7,8 @@ namespace MLQT.Services.DataTypes;
 /// <param name="RootPath">The library's root directory.</param>
 /// <param name="EncryptedPackagePath">Full path of the encrypted <c>package.moe</c>.</param>
 /// <param name="HelpDirectory">Full path of the generated documentation directory, or null when
-/// the library ships none. Without it nothing about the library's classes can be recovered.</param>
+/// the library ships none as a directory. Without it or a <see cref="HelpArchive"/> nothing about the
+/// library's classes can be recovered.</param>
 /// <param name="Name">Best guess at the library's top-level package name, from the directory name
 /// or <c>libraryinfo.mos</c>. The documentation's own root class is more authoritative and should
 /// be preferred once parsed.</param>
@@ -24,5 +25,12 @@ public sealed record EncryptedLibraryInfo(
     /// no documentation at all, which stays entirely opaque and must be treated as an external
     /// namespace rather than as a set of classes we can check against.
     /// </summary>
-    public bool HasDocumentation => !string.IsNullOrEmpty(HelpDirectory);
+    public bool HasDocumentation => !string.IsNullOrEmpty(HelpDirectory) || !string.IsNullOrEmpty(HelpArchive);
+
+    /// <summary>
+    /// Full path of the <c>help.zip</c> holding the generated documentation, for a library that
+    /// ships it packed (Dymola 2027x onwards) and has no <see cref="HelpDirectory"/>. Null otherwise:
+    /// a library with both is read from the directory.
+    /// </summary>
+    public string? HelpArchive { get; init; }
 }

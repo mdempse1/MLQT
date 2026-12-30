@@ -35,6 +35,10 @@ PowerCells 2.9.0/
 
 MLQT treats any directory containing a `package.moe` as an encrypted library.
 
+From Dymola 2027x some libraries ship the `help/` folder packed, as a `help.zip` file beside
+`package.moe`. MLQT reads the pages straight out of it, with the same results, and unpacks nothing
+into the library's folder. A library that has both is read from the folder.
+
 ## What MLQT recovers, and what it cannot
 
 | Recovered | Not recovered |
@@ -161,7 +165,7 @@ elements views, and a class carrying it is never writable.
 
 ## When a library ships no documentation
 
-A few libraries ship no `help/` folder at all. MLQT says so and carries on:
+A few libraries ship neither a `help/` folder nor a `help.zip`. MLQT says so and carries on:
 
 ```
 warning: encrypted library 'VendorMultiBody' ships no usable documentation, so its classes cannot be

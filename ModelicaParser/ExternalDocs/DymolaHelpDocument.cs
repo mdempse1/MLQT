@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Security.Cryptography;
 
 namespace ModelicaParser.ExternalDocs;
@@ -19,8 +20,9 @@ public sealed record DymolaHelpDocument(
 }
 
 /// <summary>
-/// Reads a library's whole <c>help/</c> directory, resolving the one piece of information a single
-/// file cannot supply on its own: whether a <b>package</b> has an icon.
+/// Reads a library's whole <c>help/</c> directory, or the <c>help.zip</c> that holds it, resolving
+/// the one piece of information a single file cannot supply on its own: whether a <b>package</b>
+/// has an icon.
 ///
 /// <para>A class's heading carries its rendered icon, so its presence answers the question
 /// directly — except for the package that owns each page, whose heading never carries one. That
@@ -75,6 +77,138 @@ public static class DymolaHelpReader
             parsed.Add(result);
         });
 
+        return Assemble(parsed, files.Length, skipped, imageName =>
+        {
+            var path = Path.Combine(helpDirectory, imageName);
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        });
+    }
+
+    /// <summary>
+    /// Reads a library's help from the <c>help.zip</c> that Dymola 2027x ships in place of the
+    /// directory: the same pages and images, in a <c>help/</c> folder inside the archive. Nothing is
+    /// unpacked to disk - a vendor's library folder is usually not the user's to write in.
+    ///
+    /// <para>Returns <see cref="DymolaHelpDocument.Empty"/> when the file is not there, is not a zip
+    /// archive or holds nothing recognisable, as <see cref="Read"/> does for a directory.</para>
+    /// </summary>
+    public static DymolaHelpDocument ReadArchive(string helpArchivePath)
+    {
+        if (string.IsNullOrWhiteSpace(helpArchivePath) || !File.Exists(helpArchivePath))
+            return DymolaHelpDocument.Empty;
+
+        try
+        {
+            using var archive = ZipFile.OpenRead(helpArchivePath);
+            var files = HelpFilesOf(archive);
+            var pages = files.Where(file => IsPage(file.Key)).Select(file => file.Value).ToList();
+
+            // An archive is read by one thread at a time, so the pages are taken out of it one by one
+            // - the partitioner asks for the next under its own lock, and unbuffered, so only the
+            // pages being parsed are held as text - while the parsing, which is the work, is shared.
+            var parsed = new ConcurrentBag<ParsedHelpFile>();
+            var skipped = 0;
+            Parallel.ForEach(
+                Partitioner.Create(pages.Select(ReadText), EnumerablePartitionerOptions.NoBuffering),
+                text =>
+                {
+                    var result = text is null ? null : DymolaHelpParser.ParseFile(text);
+                    if (result is null || result.Classes.Count == 0)
+                    {
+                        Interlocked.Increment(ref skipped);
+                        return;
+                    }
+
+                    parsed.Add(result);
+                });
+
+            return Assemble(parsed, pages.Count, skipped, imageName =>
+                files.TryGetValue(imageName, out var entry) ? ReadBytes(entry) : null);
+        }
+        catch (Exception unreadable) when (IsUnreadable(unreadable))
+        {
+            return DymolaHelpDocument.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Whether a <c>help.zip</c> holds any page at all, which is what makes a library one with
+    /// documentation. Reads the archive's list of entries and none of their content.
+    /// </summary>
+    public static bool ArchiveHasPages(string helpArchivePath)
+    {
+        if (string.IsNullOrWhiteSpace(helpArchivePath) || !File.Exists(helpArchivePath))
+            return false;
+
+        try
+        {
+            using var archive = ZipFile.OpenRead(helpArchivePath);
+            return HelpFilesOf(archive).Keys.Any(IsPage);
+        }
+        catch (Exception unreadable) when (IsUnreadable(unreadable))
+        {
+            return false;
+        }
+    }
+
+    private static bool IsPage(string fileName) => fileName.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsUnreadable(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or InvalidDataException;
+
+    /// <summary>
+    /// The files of the archive's help folder by file name: the entries directly inside
+    /// <c>help/</c>, or directly at the top of an archive that has no such folder. Names are matched
+    /// without regard to case, as a page's image reference is against a directory on Windows.
+    /// </summary>
+    private static Dictionary<string, ZipArchiveEntry> HelpFilesOf(ZipArchive archive)
+    {
+        const string folder = "help/";
+        var entries = archive.Entries
+            .Select(entry => (Name: entry.FullName.Replace('\\', '/'), Entry: entry))
+            .ToList();
+        var prefix = entries.Any(e => e.Name.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) ? folder : "";
+
+        var files = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, entry) in entries)
+        {
+            if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var fileName = name[prefix.Length..];
+            if (fileName.Length > 0 && !fileName.Contains('/'))
+                files.TryAdd(fileName, entry);
+        }
+
+        return files;
+    }
+
+    /// <summary>A page's text, or null for an entry that cannot be unpacked: one bad page must not
+    /// cost the library every other class, as one unreadable file in a directory does not.</summary>
+    private static string? ReadText(ZipArchiveEntry entry)
+    {
+        try
+        {
+            using var reader = new StreamReader(entry.Open());
+            return reader.ReadToEnd();
+        }
+        catch (Exception unreadable) when (IsUnreadable(unreadable))
+        {
+            return null;
+        }
+    }
+
+    private static byte[] ReadBytes(ZipArchiveEntry entry)
+    {
+        using var content = entry.Open();
+        using var buffer = new MemoryStream();
+        content.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private static DymolaHelpDocument Assemble(
+        ConcurrentBag<ParsedHelpFile> parsed, int files, int skipped, Func<string, byte[]?> readImage)
+    {
         var byName = new Dictionary<string, DocumentedClass>(StringComparer.Ordinal);
         var iconByClass = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var file in parsed)
@@ -86,9 +220,9 @@ public static class DymolaHelpReader
                 iconByClass.TryAdd(name, icon);
         }
 
-        var classes = ResolvePackageIcons(byName, iconByClass, helpDirectory);
+        var classes = ResolvePackageIcons(byName, iconByClass, readImage);
 
-        return new DymolaHelpDocument(classes, files.Length - skipped, skipped);
+        return new DymolaHelpDocument(classes, files - skipped, skipped);
     }
 
     private static ParsedHelpFile? ParseOne(string file)
@@ -110,7 +244,7 @@ public static class DymolaHelpReader
     private static List<DocumentedClass> ResolvePackageIcons(
         Dictionary<string, DocumentedClass> byName,
         Dictionary<string, string> iconByClass,
-        string helpDirectory)
+        Func<string, byte[]?> readImage)
     {
         var hashes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         string? HashOf(string imageName)
@@ -118,7 +252,7 @@ public static class DymolaHelpReader
             if (hashes.TryGetValue(imageName, out var cached))
                 return cached;
 
-            var hash = HashImage(helpDirectory, imageName);
+            var hash = HashImage(readImage, imageName);
             hashes[imageName] = hash;
             return hash;
         }
@@ -163,7 +297,7 @@ public static class DymolaHelpReader
         return resolved;
     }
 
-    private static string? HashImage(string helpDirectory, string imageName)
+    private static string? HashImage(Func<string, byte[]?> readImage, string imageName)
     {
         try
         {
@@ -172,17 +306,9 @@ public static class DymolaHelpReader
             if (imageName.Contains('/') || imageName.Contains('\\') || Path.IsPathRooted(imageName))
                 return null;
 
-            var path = Path.Combine(helpDirectory, imageName);
-            if (!File.Exists(path))
-                return null;
-
-            return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+            return readImage(imageName) is { } content ? Convert.ToHexString(SHA256.HashData(content)) : null;
         }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception unreadable) when (IsUnreadable(unreadable))
         {
             return null;
         }

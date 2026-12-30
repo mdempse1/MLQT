@@ -38,11 +38,15 @@ public class DocumentationAccuracyTests
         if (libraryPath is null)
             return;   // No Dymola on this machine.
 
+        // A directory up to Dymola 2026x Refresh 1, help.zip from 2027x.
         var helpDirectory = Path.Combine(libraryPath, "help");
-        if (!Directory.Exists(helpDirectory))
+        var helpArchive = Path.Combine(libraryPath, "help.zip");
+        if (!Directory.Exists(helpDirectory) && !File.Exists(helpArchive))
             return;
 
-        var document = DymolaHelpReader.Read(helpDirectory);
+        var document = Directory.Exists(helpDirectory)
+            ? DymolaHelpReader.Read(helpDirectory)
+            : DymolaHelpReader.ReadArchive(helpArchive);
         Assert.NotEmpty(document.Classes);
 
         var service = new LibraryDataService();
@@ -248,12 +252,12 @@ public class DocumentationAccuracyTests
         foreach (var path in libraries)
         {
             var detected = EncryptedLibraryDetector.Detect(path);
-            if (detected?.HelpDirectory is null)
+            if (detected is not { HasDocumentation: true })
                 continue;
 
             try
             {
-                var document = DymolaHelpReader.Read(detected.HelpDirectory);
+                var document = EncryptedDirectoryClassSource.ReadDocumentation(detected);
                 totalClasses += document.Classes.Count;
                 if (document.Classes.Count > 0)
                     withClasses++;
@@ -307,8 +311,8 @@ public class DocumentationAccuracyTests
 
         var documented = libraries
             .Select(EncryptedLibraryDetector.Detect)
-            .Where(detected => detected?.HelpDirectory is not null)
-            .SelectMany(detected => DymolaHelpReader.Read(detected!.HelpDirectory!).Classes)
+            .Where(detected => detected is { HasDocumentation: true })
+            .SelectMany(detected => EncryptedDirectoryClassSource.ReadDocumentation(detected!).Classes)
             .ToList();
 
         Assert.NotEmpty(documented);
