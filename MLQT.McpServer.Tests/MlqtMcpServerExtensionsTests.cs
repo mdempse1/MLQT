@@ -80,6 +80,43 @@ public sealed class MlqtMcpServerExtensionsTests
         Assert.DoesNotContain("An error occurred invoking", text);
     }
 
+    /// <summary>
+    /// A host that is stopped and disposed can be collected, with the libraries it loaded. Every server
+    /// once registered its tools with one static <see cref="JsonSerializerOptions"/>, and
+    /// Microsoft.Extensions.AI keeps its tool descriptors in a table keyed by the options object: each
+    /// holds a delegate that captures the server's service provider, so options that live for the
+    /// process kept every server a process had ever made, and every library graph with them.
+    /// </summary>
+    [Fact]
+    public async Task ADisposedServerIsCollectedWithItsLibraries()
+    {
+        var libraries = await LoadALibraryAndDisposeAsync();
+
+        // Off the stack the server was made on, so nothing of it is left in a frame still running.
+        await Task.Yield();
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(libraries.IsAlive, "the disposed server's library data service is still referenced");
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task<WeakReference> LoadALibraryAndDisposeAsync()
+    {
+        await using var server = await InProcessServer.StartAsync();
+
+        var result = await server.CallAsync("mlqt_create_library",
+            new() { ["name"] = "Lib", ["directory"] = server.TempDirectory() });
+        Assert.NotEqual(true, result.IsError);
+
+        var libraries = server.Services.GetRequiredService<ILibraryDataService>();
+        Assert.NotEmpty(libraries.Libraries);
+        return new WeakReference(libraries);
+    }
+
     [Fact]
     public async Task AHostsFilterRunsInsideTheCoercion()
     {

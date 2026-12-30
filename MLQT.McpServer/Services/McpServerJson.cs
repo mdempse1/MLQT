@@ -22,6 +22,21 @@ internal static class McpServerJson
 {
     public static JsonSerializerOptions Options { get; } = Create();
 
+    /// <summary>
+    /// A copy of <see cref="Options"/> for one server to register its tools with, never the shared
+    /// instance. Microsoft.Extensions.AI keeps its tool descriptors in a static table keyed by the
+    /// options object, and each descriptor holds a delegate the SDK makes that captures the server's
+    /// service provider. Keyed by options that live for the process, every server ever made stayed in
+    /// memory after it was disposed, with the graph of every library it had loaded; keyed by a copy,
+    /// its entries go when the server does.
+    /// </summary>
+    public static JsonSerializerOptions ForServer()
+    {
+        var options = new JsonSerializerOptions(Options);
+        options.MakeReadOnly();
+        return options;
+    }
+
     private static JsonSerializerOptions Create()
     {
         var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
