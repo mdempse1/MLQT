@@ -428,6 +428,9 @@ using ModelicaParser.ExternalDocs;
 // Read a whole library's help directory
 DymolaHelpDocument document = DymolaHelpReader.Read(@"C:\...\VendorLib 1.0.0\help");
 
+// Or the help.zip that Dymola 2027x ships in its place, read without unpacking it
+DymolaHelpDocument packed = DymolaHelpReader.ReadArchive(@"C:\...\VendorLib 1.0.1\help.zip");
+
 foreach (DocumentedClass documented in document.Classes)
 {
     Console.WriteLine(documented.FullName);        // VendorLib.Interfaces.Limiter

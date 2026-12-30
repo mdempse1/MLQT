@@ -72,7 +72,7 @@ count. A change belongs in the primitive, not in one tool's path.
 | Helper | Purpose |
 |--------|---------|
 | `LibraryDiscovery` | Finds the library roots under a path — a directory holding a `package.mo` *or* a `package.moe` |
-| `EncryptedLibraryDetector` | Recognises an encrypted library and reads its name, version and help directory. Version comes from the versioned directory name first (`VendorLib 1.0.0`) and `libraryinfo.mos` only as a fallback: the directory name is what a tool resolves against, so it states which copy is actually installed |
+| `EncryptedLibraryDetector` | Recognises an encrypted library and reads its name, version and help directory, or the `help.zip` a library ships in its place from Dymola 2027x. Version comes from the versioned directory name first (`VendorLib 1.0.0`) and `libraryinfo.mos` only as a fallback: the directory name is what a tool resolves against, so it states which copy is actually installed |
 
 Encrypted libraries are loaded through `ILibraryDataService.AddEncryptedLibraryFromDirectoryAsync`,
 which reconstructs their classes from the vendor's documentation via `ModelicaParser.ExternalDocs`

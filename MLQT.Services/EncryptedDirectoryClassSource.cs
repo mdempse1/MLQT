@@ -41,9 +41,16 @@ internal sealed class EncryptedDirectoryClassSource(EncryptedLibraryInfo detecte
     public ReadOnlySourceContent Read(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Document = detected.HasDocumentation
-            ? DymolaHelpReader.Read(detected.HelpDirectory!)
-            : DymolaHelpDocument.Empty;
+        Document = ReadDocumentation(detected);
         return new ReadOnlySourceContent { Documented = Document.Classes };
     }
+
+    /// <summary>
+    /// The library's generated documentation, from its help directory or, where it ships that
+    /// packed, from its <c>help.zip</c>. Empty for a library with neither.
+    /// </summary>
+    internal static DymolaHelpDocument ReadDocumentation(EncryptedLibraryInfo detected) =>
+        !string.IsNullOrEmpty(detected.HelpDirectory) ? DymolaHelpReader.Read(detected.HelpDirectory)
+        : !string.IsNullOrEmpty(detected.HelpArchive) ? DymolaHelpReader.ReadArchive(detected.HelpArchive)
+        : DymolaHelpDocument.Empty;
 }
