@@ -128,9 +128,12 @@ public class SpellChecker
 
         foreach (var code in bundled)
         {
-            using var affStream = OpenBundled(resources, $"{code}.aff");
-            using var dicStream = OpenBundled(resources, $"{code}.dic");
-            dictionaries.Add(WordList.CreateFromStreams(dicStream, affStream));
+            dictionaries.Add(SharedWordLists.GetOrLoad($"bundled|{resources.FullName}|{code}", () =>
+            {
+                using var affStream = OpenBundled(resources, $"{code}.aff");
+                using var dicStream = OpenBundled(resources, $"{code}.dic");
+                return WordList.CreateFromStreams(dicStream, affStream);
+            }));
         }
 
         // Load additional dictionaries from file paths
@@ -140,8 +143,8 @@ public class SpellChecker
             {
                 if (File.Exists(source.AffixFilePath) && File.Exists(source.DictionaryFilePath))
                 {
-                    var wordList = WordList.CreateFromFiles(source.DictionaryFilePath, source.AffixFilePath);
-                    dictionaries.Add(wordList);
+                    dictionaries.Add(SharedWordLists.GetOrLoad(SharedWordLists.FileKey(source), () =>
+                        WordList.CreateFromFiles(source.DictionaryFilePath, source.AffixFilePath)));
                 }
             }
         }
@@ -166,6 +169,59 @@ public class SpellChecker
             LoadTerms(resources, $"modelica_terms_{code}.txt", words);
 
         return new SpellChecker(dictionaries, words);
+    }
+
+    /// <summary>
+    /// Whether this checker and <paramref name="other"/> read the same loaded dictionaries, object for
+    /// object, which is what holds <see cref="SharedWordLists"/> to its purpose in a test.
+    /// </summary>
+    internal bool SharesDictionariesWith(SpellChecker other) =>
+        _dictionaries.Count == other._dictionaries.Count
+        && _dictionaries.Zip(other._dictionaries).All(pair => ReferenceEquals(pair.First, pair.Second));
+
+    /// <summary>
+    /// The language dictionaries loaded now, one copy of each for every checker that uses it.
+    /// </summary>
+    /// <remarks>
+    /// <para>A loaded dictionary is about ten megabytes and is only ever read - a checker's own words
+    /// are kept apart, in its custom list - so nothing is gained by a copy for each checker. The
+    /// desktop app builds a checker for every repository, and each loaded both bundled dictionaries
+    /// for itself: 21 MB a repository, measured, all of it the same.</para>
+    ///
+    /// <para>Held weakly: a dictionary lives while a checker uses it and goes with the last one, so
+    /// this keeps nothing a process has finished with. A dictionary file is keyed by its size and
+    /// write time as well as its path, so one imported again is read again.</para>
+    /// </remarks>
+    private static class SharedWordLists
+    {
+        private static readonly Dictionary<string, WeakReference<WordList>> Loaded = new(StringComparer.Ordinal);
+
+        public static WordList GetOrLoad(string key, Func<WordList> load)
+        {
+            // Loaded under the lock, so two checkers built at once share the one read. It is a
+            // fraction of a second, and nothing but another build waits for it.
+            lock (Loaded)
+            {
+                if (Loaded.TryGetValue(key, out var held) && held.TryGetTarget(out var shared))
+                    return shared;
+
+                foreach (var gone in Loaded.Where(entry => !entry.Value.TryGetTarget(out _)).Select(entry => entry.Key).ToList())
+                    Loaded.Remove(gone);
+
+                var wordList = load();
+                Loaded[key] = new WeakReference<WordList>(wordList);
+                return wordList;
+            }
+        }
+
+        public static string FileKey(DictionarySource source) =>
+            $"file|{Stamp(source.DictionaryFilePath)}|{Stamp(source.AffixFilePath)}";
+
+        private static string Stamp(string path)
+        {
+            var file = new FileInfo(path);
+            return $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+        }
     }
 
     /// <summary>
