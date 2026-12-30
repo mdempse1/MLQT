@@ -234,6 +234,30 @@ public class StyleCheckingService : IStyleCheckingService
             lock (_spellCheckerLock)
                 _spellCheckers.Clear();
         };
+
+        // A checker holds its own copy of the language dictionaries, about 20 MB, and was kept for
+        // every repository the session had ever checked: one removed, or left behind by a project
+        // switch, held its copy until the application closed.
+        _repositoryService.OnRepositoriesChanged += DropSpellCheckersOfRepositoriesGone;
+    }
+
+    /// <summary>
+    /// Forgets the checker of every root that is no longer a repository's, bar the one kept for a
+    /// class in no repository. A check still running with one keeps it until it finishes; the next
+    /// request for a root that comes back builds it again.
+    /// </summary>
+    private void DropSpellCheckersOfRepositoriesGone()
+    {
+        var roots = _repositoryService.Repositories
+            .Select(r => r.LocalPath)
+            .Where(path => !string.IsNullOrEmpty(path))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        lock (_spellCheckerLock)
+        {
+            foreach (var root in _spellCheckers.Keys.Where(key => key.Length > 0 && !roots.Contains(key)).ToList())
+                _spellCheckers.Remove(root);
+        }
     }
 
     /// <inheritdoc/>

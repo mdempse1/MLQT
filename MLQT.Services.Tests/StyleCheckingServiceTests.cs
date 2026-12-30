@@ -582,6 +582,45 @@ epos\Alpha", new[] { "en_GB" });
     }
 
     [Fact]
+    public async Task ARepositoryThatIsRemoved_TakesItsSpellCheckerWithIt()
+    {
+        // A checker holds its own copy of the language dictionaries, about 20 MB. Kept for every
+        // repository a session had ever checked, each project switch left the last project's behind.
+        var service = CreateService();
+        var kept = NewTempDirectory();
+        var removed = NewTempDirectory();
+        try
+        {
+            const string code = "within;\npackage P\nend P;\n";
+            await AddRegisteredRepositoryAsync(kept, new StyleCheckingSettings(), code);
+            var leaving = await AddRegisteredRepositoryAsync(removed, new StyleCheckingSettings(), code);
+
+            var keptChecker = service.EnsureSpellChecker(kept);
+            var noRepository = service.EnsureSpellChecker(null);
+            var gone = CheckerOf(service, removed);
+
+            _repositoryService.RemoveRepository(leaving.Id);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.False(gone.IsAlive, "the removed repository's spell checker is still held");
+            Assert.Same(keptChecker, service.EnsureSpellChecker(kept));
+            Assert.Same(noRepository, service.EnsureSpellChecker(null));
+        }
+        finally
+        {
+            try { Directory.Delete(kept, recursive: true); } catch (IOException) { }
+            try { Directory.Delete(removed, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    // Not inlined, so no local of the test holds the checker it asks about.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference CheckerOf(StyleCheckingService service, string root) =>
+        new(service.EnsureSpellChecker(root));
+
+    [Fact]
     public async Task CheckModelsAsync_GroupsModelsByRepository()
     {
         var service = CreateService();
