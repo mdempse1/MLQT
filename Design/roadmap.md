@@ -447,7 +447,7 @@ not MAUI plus a second host.
 | **GUI test harness** (the code-behind sweep, unit + bUnit tests, the Playwright test host, `/selftest`) | ⭐⭐⭐ | L | **✅ shipped** — and it is what made the host swap a small change. See `.claude/skills/gui-testing/SKILL.md` |
 | **macOS** | ⭐ | ? | **Deferred.** Photino supports it and `FilePickerService` already had an NSOpenPanel branch under MAUI, so the intent predates this. No machine, no dependency on it |
 | **arm64** | ⭐ | S/M | **Not built.** The host is a plain `net10.0` application with no platform-specific project, so this is a runner and a test pass rather than a port |
-| **Code signing** | ⭐⭐ | S | **Wired for Windows, not yet proven by a release.** `release.yml` signs the tools and the installer with Azure Artifact Signing on a tag (`RELEASING.md` §Code signing); the first signed release is its first run. The `.deb` and the Inno uninstaller are unsigned |
+| **Code signing** | ⭐⭐ | S | **✅ shipped for Windows.** `release.yml` signs the tools and the installer with Azure Artifact Signing on a tag (`RELEASING.md` §Code signing), and a tagged run has signed and verified all of them. The `.deb` and the Inno uninstaller are unsigned |
 
 ---
 

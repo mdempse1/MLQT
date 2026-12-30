@@ -139,10 +139,22 @@ nothing to steal.
 1. Create an app registration in Microsoft Entra ID (*App registrations → New registration*), with no
    redirect URI and **no client secret**. Note its *Application (client) ID* and the *Directory
    (tenant) ID*.
-2. On it, *Certificates & secrets → Federated credentials → Add credential*, scenario *GitHub Actions
-   deploying Azure resources*: the organisation and repository of this repository, entity type
-   **Environment**, environment name `release`. The subject it shows must read
-   `repo:<owner>/<repository>:environment:release`, and matching is case-sensitive.
+2. On it, *Certificates & secrets → Federated credentials → Add credential*, scenario **Other
+   issuer**, filled in by hand:
+
+   | Field | Value |
+   |-------|-------|
+   | Issuer | `https://token.actions.githubusercontent.com` |
+   | Subject identifier | `repo:<owner>/<repository>:environment:release` |
+   | Audience | `api://AzureADTokenExchange` |
+
+   `<owner>` is the account the repository lives under, a personal username included. Matching is
+   case-sensitive. **Not the *GitHub Actions deploying Azure resources* scenario**: that form asks
+   for numeric organisation and repository ids and builds GitHub's id-based subject
+   (`repo:<owner>@<id>/<repository>@<id>:...`), which a repository created before 15 July 2026 does
+   not send unless it has opted in. The name-based subject above is the one this repository sends
+   and the one that signed. Should that ever change, the failed sign-in quotes the subject it was
+   given: put that string here.
 3. On the **certificate profile** (*Access control (IAM) → Add role assignment*), give the app
    registration's service principal the role **Artifact Signing Certificate Profile Signer**. Scope
    it to the profile rather than the account or the subscription. No other role is needed: *Artifact
@@ -182,8 +194,9 @@ nothing to steal.
 - **SmartScreen can still warn at first.** A signature gives the download a publisher name and lets
   reputation build against that name instead of starting again with every file; it does not by itself
   promise a new publisher no warning.
-- **The first signed release is the first test.** Nothing signs before a tag does, so the steps are
-  held in shape by `ReleaseSigningTests` and proven only by a release. If the first one fails at
+- **Only a tag tests it.** A tagged run has signed and verified every file, so the arrangement is
+  proven; but nothing signs before a tag does, so between releases the steps are held in shape by
+  `ReleaseSigningTests` alone and a change to them is proven only by the next release. If one fails at
   *Sign in to Azure*, the federated credential's subject is the first thing to compare; at *Sign the
   tools*, the role assignment and the endpoint's region. Fix the configuration and re-run the job —
   none of it lives in the tagged workflow file, so the tag does not have to move.
