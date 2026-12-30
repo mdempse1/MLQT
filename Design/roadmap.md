@@ -79,8 +79,8 @@ phase they described had shipped, and phase 1's plan and its viewer-fidelity ana
 `.claude/skills/`.
 
 **What is not done from phase 7:** macOS (7b-9), deferred and unsized — nothing in the plan assumed
-it and no macOS machine has been mentioned as available. Code signing (no supplier decided, so both
-installers are unsigned) and arm64 (nobody has a machine to test on) are deliberate omissions rather
+it and no macOS machine has been mentioned as available. Signing the `.deb` (the Windows installer is
+signed from a tag, see `RELEASING.md`) and arm64 (nobody has a machine to test on) are deliberate omissions rather
 than outstanding work.
 
 ### Retired design notes
@@ -447,7 +447,7 @@ not MAUI plus a second host.
 | **GUI test harness** (the code-behind sweep, unit + bUnit tests, the Playwright test host, `/selftest`) | ⭐⭐⭐ | L | **✅ shipped** — and it is what made the host swap a small change. See `.claude/skills/gui-testing/SKILL.md` |
 | **macOS** | ⭐ | ? | **Deferred.** Photino supports it and `FilePickerService` already had an NSOpenPanel branch under MAUI, so the intent predates this. No machine, no dependency on it |
 | **arm64** | ⭐ | S/M | **Not built.** The host is a plain `net10.0` application with no platform-specific project, so this is a runner and a test pass rather than a port |
-| **Code signing** | ⭐⭐ | S | **Not done.** Both installers are unsigned and SmartScreen warns on first run; a certificate and a supplier are still to be decided |
+| **Code signing** | ⭐⭐ | S | **Wired for Windows, not yet proven by a release.** `release.yml` signs the tools and the installer with Azure Artifact Signing on a tag (`RELEASING.md` §Code signing); the first signed release is its first run. The `.deb` and the Inno uninstaller are unsigned |
 
 ---
 
