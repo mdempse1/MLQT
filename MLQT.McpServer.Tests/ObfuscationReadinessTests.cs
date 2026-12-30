@@ -62,7 +62,13 @@ public sealed class ObfuscationReadinessTests
         {
             var function = tool.GetType().GetProperty("AIFunction", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(tool) as AIFunction;
             Assert.NotNull(function);
-            Assert.Same(McpServerJson.Options, function.JsonSerializerOptions);
+            // A copy for each server, never the shared instance, which kept every disposed server in
+            // memory (DisposedServerTests). What
+            // matters here is that the copy answers from the compiled contracts as the original does.
+            Assert.NotSame(McpServerJson.Options, function.JsonSerializerOptions);
+            Assert.True(function.JsonSerializerOptions.IsReadOnly);
+            Assert.Same(McpServerJsonContext.Default,
+                function.JsonSerializerOptions.GetTypeInfo(typeof(ToolError)).OriginatingResolver);
         });
     }
 
