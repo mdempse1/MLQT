@@ -22,10 +22,10 @@ The version in the Debian filename is the semver with a pre-release marker rewri
 becomes `1.2.3~rc1`, which sorts before `1.2.3` exactly as the semver does. One job computes both
 spellings and both build jobs take them from it.
 
-**Both installers are unsigned.** Windows SmartScreen warns on first run, and
-[Documentation/installation.md](Documentation/installation.md) tells users what they will see. A code
-signing certificate is a decision that has not been taken; the zips this replaced were flagged
-identically, so it is not a cost of having an installer.
+**The Windows installer is signed, and so are the tools inside it**, with Azure Artifact Signing, when
+the release is cut from a tag in a repository that has signing set up — see [Code signing](#code-signing).
+A dry run, a local build and a fork's release produce the same installer unsigned. The `.deb` is not
+signed.
 
 ## Versioning
 
@@ -52,7 +52,9 @@ which is what backlog B145 was.
    git push origin 2026.4.0
    ```
 
-3. The Windows job first runs the seven core test suites. Each platform's job then publishes the
+3. **Approve the Windows job.** With signing set up it runs in the `release` environment and waits
+   for a required reviewer before it starts; the Linux job does not wait.
+4. The Windows job first runs the seven core test suites. Each platform's job then publishes the
    three tools and **runs all three from the tree it will package** — the CLI answers `--version`, the
    MCP server completes an `initialize` handshake, and the GUI runs its 16 `/selftest` probes (on
    Linux `package-deb.sh` does this from the packaged tree, under `xvfb-run`). It builds its
@@ -60,11 +62,12 @@ which is what backlog B145 was.
    **installs the same artefact a second time, over itself**, because that is what every user after
    the first release does and it is where a `.deb` that will not merge a conffile, a maintainer script
    that assumed nothing was there, or a file in use shows up. Both jobs finally uninstall and check
-   nothing was left behind.
-4. The Windows job opens a **draft** release with generated notes; the Linux job adds the `.deb` to
+   nothing was left behind. On Windows the tools are signed after they are published and the
+   installer after it is built, and every signature is checked, before any of the installing.
+5. The Windows job opens a **draft** release with generated notes; the Linux job adds the `.deb` to
    it. Review it and publish.
 
-Step 3 is the point of the whole arrangement. Building an installer around a tree nobody has run is
+Step 4 is the point of the whole arrangement. Building an installer around a tree nobody has run is
 how this phase produced a host that resolved no web assets (B133) and one that shipped no svn client
 (B144) — both of which built, published and installed perfectly.
 
@@ -78,7 +81,112 @@ gh workflow run release.yml -f version=2026.4.0 --ref main
 
 That builds, installs and exercises both installers and uploads them as *workflow artifacts*, kept
 for five days, but does **not** create a release — the release steps run only for a tag. It is the way to prove a
-release will build without committing to one.
+release will build without committing to one. **A dry run is never signed**: it runs in the `dry-run`
+environment, which Azure does not trust, so it proves everything about a release except its
+signature.
+
+## Code signing
+
+The Windows job signs with [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/)
+(the service that was called Trusted Signing), through `azure/artifact-signing-action`. It signs twice:
+
+| When | What | Why then |
+|------|------|----------|
+| After `publish-tools.sh`, before the installer is built | `MLQT.Photino.exe`, `mlqt.exe`, `MLQT.McpServer.exe` and MLQT's own assemblies (`MLQT.*.dll`, `mlqt.dll`, `ModelicaParser.dll`, `ModelicaGraph.dll`, `RevisionControl.dll`, `DymolaInterface.dll`, `OpenModelicaInterface.dll`) | So the files the installer packs are the signed ones. Third-party assemblies are left as their authors shipped them |
+| After the installer is built, before it is installed | `MLQT-<version>-win-x64-setup.exe` | So the file that is installed, exercised and attached to the release is the signed one |
+
+A step then asks Windows, not the action, whether each file verifies and carries a timestamp. The
+timestamp is what matters most: an Artifact Signing certificate lives for three days, and only a
+timestamped signature outlives it.
+
+**Signing runs when both of these hold, and never otherwise:** the run is for a tag, and the
+repository variable `SIGNING_ACCOUNT_NAME` is set. A fork has no variables, so its releases build
+unsigned and say so in a notice on the run. The same is true of this repository if the variable is
+ever removed — **an unsigned release is a notice, not a failure**, so look for the *Check every
+signature* step in the run before publishing the draft.
+
+### How the login details stay out of a public repository
+
+There is no password, client secret or certificate file anywhere, in the repository or in GitHub. The
+job signs in with **OpenID Connect**: GitHub issues the run a short-lived token that says which
+repository and which environment it is running in, and Azure exchanges it for an Azure token only if
+that description matches a *federated credential* created in advance. Four things each have to hold:
+
+- **The federated credential names one subject**, `repo:<owner>/<repository>:environment:release`. A
+  pull request, a branch build, a dry run and any fork present a different subject and are refused by
+  Azure, whatever their workflow file says.
+- **The `release` environment decides who gets that subject.** Its required reviewer approves each
+  run, and its *Deployment branches and tags* rule admits tags only. Its secrets are not handed to a
+  job until it is approved.
+- **Pull requests from forks get no secrets at all** — GitHub withholds them, and their token is
+  read-only — and `release.yml` has no `pull_request` trigger in the first place, so a proposed change
+  to the workflow is never run with anything.
+- **The identity can do one thing.** Its only role is *Artifact Signing Certificate Profile Signer*,
+  scoped to the one certificate profile: it cannot read, create or change anything else in Azure.
+
+The three Azure identifiers are not credentials — knowing them gets nobody a signature — but they are
+kept as environment secrets anyway, so they are masked in logs and never appear in this repository.
+
+The alternative, a client secret stored as a GitHub secret (`azure-client-secret`), works and was not
+chosen: it is a long-lived password that signs from anywhere it is copied to, it expires and has to
+be rotated, and a step that prints or uploads it leaks the ability to sign. With OIDC there is
+nothing to steal.
+
+### Setting it up, once
+
+**In Azure** (the signing account, identity validation and certificate profile already exist):
+
+1. Create an app registration in Microsoft Entra ID (*App registrations → New registration*), with no
+   redirect URI and **no client secret**. Note its *Application (client) ID* and the *Directory
+   (tenant) ID*.
+2. On it, *Certificates & secrets → Federated credentials → Add credential*, scenario *GitHub Actions
+   deploying Azure resources*: the organisation and repository of this repository, entity type
+   **Environment**, environment name `release`. The subject it shows must read
+   `repo:<owner>/<repository>:environment:release`, and matching is case-sensitive.
+3. On the **certificate profile** (*Access control (IAM) → Add role assignment*), give the app
+   registration's service principal the role **Artifact Signing Certificate Profile Signer**. Scope
+   it to the profile rather than the account or the subscription. No other role is needed: *Artifact
+   Signing Identity Verifier* is for managing identity validation in the portal, not for signing.
+
+**In GitHub** (*Settings* of the repository):
+
+4. *Environments → New environment*, named `release` exactly. Add yourself under **Required
+   reviewers**; under **Deployment branches and tags** choose *Selected branches and tags* and add
+   two **tag** rules, `[0-9]*` and `v*`, and no branch rule. Leave *Allow administrators to bypass*
+   off if you want the approval to be real for you as well.
+5. In that environment, add three **environment secrets**:
+
+   | Secret | Value |
+   |--------|-------|
+   | `AZURE_CLIENT_ID` | The app registration's Application (client) ID |
+   | `AZURE_TENANT_ID` | The Directory (tenant) ID |
+   | `AZURE_SUBSCRIPTION_ID` | The subscription that holds the signing account |
+
+6. Under *Secrets and variables → Actions → Variables*, add three **repository variables** (they are
+   names, not secrets, and the first is what switches signing on):
+
+   | Variable | Value |
+   |----------|-------|
+   | `SIGNING_ACCOUNT_NAME` | The Artifact Signing account's name |
+   | `SIGNING_CERTIFICATE_PROFILE` | The certificate profile's name |
+   | `SIGNING_ENDPOINT` | The endpoint of the account's region, for example `https://weu.codesigning.azure.net/` for West Europe or `https://eus.codesigning.azure.net/` for East US. It must be the region the account and the profile were created in; a mismatch is a `403 Forbidden` |
+
+7. Do **not** create the `dry-run` environment by hand or give it anything. GitHub creates it on the
+   first dry run; it exists so a run that must not sign has an environment that cannot.
+
+### What is not covered
+
+- **The uninstaller** Inno Setup generates is not signed. Signing it means giving Inno a sign command
+  to run during the compile rather than signing the finished file. Uninstalling a per-machine install
+  therefore still shows an unknown publisher on its UAC prompt.
+- **SmartScreen can still warn at first.** A signature gives the download a publisher name and lets
+  reputation build against that name instead of starting again with every file; it does not by itself
+  promise a new publisher no warning.
+- **The first signed release is the first test.** Nothing signs before a tag does, so the steps are
+  held in shape by `ReleaseSigningTests` and proven only by a release. If the first one fails at
+  *Sign in to Azure*, the federated credential's subject is the first thing to compare; at *Sign the
+  tools*, the role assignment and the endpoint's region. Fix the configuration and re-run the job —
+  none of it lives in the tagged workflow file, so the tag does not have to move.
 
 ## Before you tag
 
@@ -163,8 +271,9 @@ the failed job fills the gap.
 
 ## Deliberately not automated
 
-- **Code signing.** Both installers are unsigned; a certificate and a supplier are still to be
-  decided.
+- **Signing the `.deb`, and the Windows uninstaller.** The Windows installer and tools are signed
+  (see [Code signing](#code-signing)); the Debian package is not, and there is no apt repository
+  whose key would give a signature meaning.
 - **arm64, and macOS.** Only `win-x64` and `linux-x64` are built. The desktop host is a plain
   `net10.0` application with no platform-specific project, so arm64 is a runner and a test pass
   rather than a port; macOS is phase 7b-9, deferred and unsized.

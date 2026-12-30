@@ -60,8 +60,31 @@ jobs:
     # first tag-triggered release, because the trigger itself had never fired before. Declared here
     # rather than by making the repository-wide default read/write: only this job writes anything,
     # and a setting in the web UI is not visible to anyone reading this file.
+    #
+    # 'id-token: write' lets the job ask GitHub for an OIDC token, which is what the Azure sign-in
+    # below exchanges for a short-lived Azure one. It grants nothing in this repository, and nothing
+    # in Azure unless the token's subject is one Azure has been told to trust - see 'environment'.
     permissions:
       contents: write
+      id-token: write
+
+    # Code signing (Azure Artifact Signing). A tag pushed to a repository that has the signing account
+    # configured runs in the 'release' environment, and that name is the whole of the access control:
+    # the Azure federated credential trusts the subject 'repo:<owner>/<repo>:environment:release' and
+    # no other, so a pull request, a branch, a dispatched dry run and a fork can all run this file
+    # and none of them can sign. The environment's own rules (required reviewers, tags only) are what
+    # decide who may enter it; RELEASING.md says how both ends are set up.
+    #
+    # Everything else runs in 'dry-run', which exists only so that this is a name rather than an
+    # empty string - the documentation does not say what an empty environment name does. It must
+    # never be given a secret or a protection rule.
+    environment: ${{ (startsWith(github.ref, 'refs/tags/') && vars.SIGNING_ACCOUNT_NAME != '') && 'release' || 'dry-run' }}
+
+    env:
+      # 'true' only for a tag, and only where the account is configured: a fork has no variables, so
+      # its tags build the same installer unsigned. Every signing step below is gated on this, and
+      # ReleaseSigningTests holds that none of them loses the gate.
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/') && vars.SIGNING_ACCOUNT_NAME != '' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -158,6 +181,59 @@ jobs:
           --version ${{ needs.version.outputs.version }}
           --output publish/win-x64
 
+      # ---- signing, part one: the tools, before they are packed ---------------------------------
+      #
+      # What is signed is what this repository builds: the three executables and MLQT's own
+      # assemblies. The third-party assemblies beside them are left exactly as their authors shipped
+      # them - most carry their author's signature already, and putting this publisher's name on
+      # somebody else's code would be a claim nobody here can back.
+      #
+      # After the publish script's smoke tests rather than before, because that script is also what
+      # a developer runs and it must not need Azure. The signed files are still exercised: the
+      # install step below runs the CLI and the GUI's probes from the signed installer.
+      - name: List what to sign
+        id: signable
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $tree = Join-Path $PWD 'publish\win-x64'
+          $ours = '^(MLQT\..+|mlqt|ModelicaParser|ModelicaGraph|RevisionControl|DymolaInterface|OpenModelicaInterface)\.(exe|dll)$'
+          $files = @(Get-ChildItem $tree -File | Where-Object { $_.Name -match $ours })
+
+          foreach ($exe in 'MLQT.Photino.exe','mlqt.exe','MLQT.McpServer.exe') {
+            if ($files.Name -notcontains $exe) { throw "$exe is not in the list of files to sign" }
+          }
+
+          $files | ForEach-Object { Write-Host "  $($_.Name)" }
+          "files=$($files.FullName -join ',')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      # OpenID Connect: no password or client secret is stored anywhere. The three values are
+      # identifiers, not credentials - they say which Azure identity to ask for, and Azure grants it
+      # only to a token whose subject is this repository's 'release' environment. They are held as
+      # secrets of that environment all the same, so they are masked in logs and are not handed to
+      # the job until its reviewers have approved it.
+      - name: Sign in to Azure
+        if: env.SIGN == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Timestamped, which is not optional: an Artifact Signing certificate is valid for three days,
+      # and it is the timestamp that keeps a signature valid after the certificate has expired.
+      - name: Sign the tools
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
+          files: ${{ steps.signable.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
       - name: Build the installer
         shell: pwsh
         run: |
@@ -168,6 +244,61 @@ jobs:
             "/DOutputDir=$PWD\artifacts" `
             build/installer/mlqt.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC exited $LASTEXITCODE" }
+
+      # ---- signing, part two: the installer, after it is built ----------------------------------
+      #
+      # The installer is the file a user downloads, so its signature is the one SmartScreen and the
+      # UAC prompt read. Signed before the install step, so what is installed, upgraded, uninstalled
+      # and attached to the release is the signed file and nothing else.
+      #
+      # Not signed: the uninstaller Inno Setup generates inside the installer. Signing that means
+      # handing Inno a sign command to run during the compile, which is a different arrangement
+      # from this action; RELEASING.md records it as the known gap.
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
+          files: ${{ github.workspace }}\artifacts\MLQT-${{ needs.version.outputs.version }}-win-x64-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # A signing step that succeeds is the action's opinion. This is Windows' own: every file that
+      # was meant to be signed verifies against the machine's trust store and carries a timestamp.
+      # The installed copies are checked too, further down, by running them.
+      - name: Check every signature
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $files = @('${{ steps.signable.outputs.files }}' -split ',')
+          $files += Join-Path $PWD 'artifacts\MLQT-${{ needs.version.outputs.version }}-win-x64-setup.exe'
+
+          $bad = 0
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            $name = Split-Path $file -Leaf
+            if ($signature.Status -ne 'Valid') {
+              Write-Host "::error::$name is not validly signed: $($signature.Status) - $($signature.StatusMessage)"
+              $bad++
+            } elseif (-not $signature.TimeStamperCertificate) {
+              Write-Host "::error::$name is signed but not timestamped, so the signature dies with its three-day certificate"
+              $bad++
+            } else {
+              Write-Host "  $name  $($signature.SignerCertificate.Subject)"
+            }
+          }
+          if ($bad) { throw "$bad of $($files.Count) files failed the signature check" }
+          Write-Host "$($files.Count) files signed and timestamped"
+
+      # Said out loud, because an unsigned build is correct for a dry run and for a fork and wrong
+      # for a release from the home repository - and the two look the same from the job list.
+      - name: Note that this build is unsigned
+        if: env.SIGN != 'true'
+        shell: pwsh
+        run: Write-Host "::notice::This build is unsigned. Signing runs only for a tag, in a repository with the SIGNING_ACCOUNT_NAME variable set."
 
       # The same question the Linux job asks of its .deb: not "does the installer contain the right
       # files" but "does what it installed run". Installed per-user and silently, exercised, removed.
@@ -260,10 +391,8 @@ jobs:
 
       # Any tag, not only 'v'-prefixed ones - see the trigger above for why that mattered.
       #
-      # The installer is **unsigned**, so Windows SmartScreen warns on first run. Deliberate for now:
-      # a certificate is a decision that has not been taken, and an unsigned zip would have been
-      # flagged identically - so it is not a cost of having an installer.
-      # Documentation/installation.md tells users what they will see.
+      # Signed by the steps above when this repository has signing configured, unsigned otherwise -
+      # a fork's release is the same installer without a publisher's name on it.
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2

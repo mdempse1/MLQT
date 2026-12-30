@@ -85,6 +85,23 @@ means here** — `build/package-deb.sh` exists to prove it rather than to produc
 
 The Windows half is better covered, because `desktop-selftest` runs the same probes on every push.
 
+## 5a. Look at the signature before publishing the draft
+
+Signing runs for a tag and for nothing else, so no push and no dry run has ever exercised it, and
+**a release that was not signed is a notice on the run rather than a failure**. In the Windows job,
+*Check every signature* must have run (not been skipped) and listed the installer. Then download the
+installer from the draft release and ask Windows on a machine that is not the runner:
+
+```powershell
+Get-AuthenticodeSignature .\MLQT-<version>-win-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+`Status` is `Valid`, the signer's subject is the publisher name from the identity validation, and
+there is a timestamper certificate. The last is the one that cannot be seen later: a signature with
+no timestamp verifies today and stops in three days, when its certificate expires. Install it once
+and check the same of `mlqt.exe` where it landed, which proves the tools were signed before they
+were packed rather than only the wrapper around them.
+
 ## 6. Read the coverage ledger, do not just pass the gate
 
 ```powershell
